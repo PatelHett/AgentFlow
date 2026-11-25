@@ -22,15 +22,15 @@ credentials: it only holds an `LLMProvider`.
 
 User text and model output are both untrusted.
 
-| Threat                                | Control                                                                                                  |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Model invents node types or tools     | `ModelNode.type` is a `Literal` of the registered types; unknown fields (`tool`, `tools`...) are forbidden |
-| Model output claims permissions/roles | `ModelOutput` forbids unknown keys, so `permissions`, `role`, `organization_id`, `execute`, ... reject   |
-| Model picks credentials or models     | `connection_id` and `model` in a node config reject; people choose them later                            |
-| Malformed or oversized output         | strict pydantic schema, node/edge/warning caps; any failure is `InvalidModelOutputError`, nothing used    |
-| Prompt injection in the description   | constant system prompt; text only in the user message inside `<user_request>` tags it cannot close; the delimiter strings are stripped from it |
-| Model vouches for its own graph       | the validation report is computed by ADR-007 from the assembled graph, never read from the model        |
-| Auto-execution                        | the generator and endpoint have no execution path; the response is data only                            |
+| Threat                                | Control                                                                                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model invents node types or tools     | `ModelNode.type` is a `Literal` of the registered types; unknown fields (`tool`, `tools`...) are forbidden                                              |
+| Model output claims permissions/roles | `ModelOutput` forbids unknown keys, so `permissions`, `role`, `organization_id`, `execute`, ... reject                                                  |
+| Model picks credentials or models     | `connection_id` and `model` in a node config reject; people choose them later                                                                           |
+| Malformed or oversized output         | strict pydantic schema, node/edge/warning caps; any failure is `InvalidModelOutputError`, nothing used                                                  |
+| Prompt injection in the description   | constant system prompt; text only in the user message inside `<user_request>` tags it cannot close; the delimiter strings are stripped from it          |
+| Model vouches for its own graph       | the validation report is computed by ADR-007 from the assembled graph, never read from the model                                                        |
+| Auto-execution                        | the generator and endpoint have no execution path; the response is data only                                                                            |
 | Authorization                         | the endpoint requires the `workflow:write` permission (Editor and above) from the membership row; checked before the provider configuration is revealed |
 
 Prompt injection cannot be "detected"; it is contained: whatever the model says, only schema-valid
@@ -55,14 +55,14 @@ so a silent model still produces the warning. It never adds nodes.
 `POST /organizations/{organization_id}/workflows/generate` with `{"description": "..."}` (1..4000
 characters after trimming).
 
-| Status | Meaning                                                              |
-| ------ | -------------------------------------------------------------------- |
-| 200    | proposal                                                              |
-| 401    | not authenticated                                                     |
-| 403    | viewer                                                                |
-| 404    | not a member of that organization (also unknown organization)         |
-| 422    | invalid description                                                   |
-| 502    | model output unusable (fixed message, no model text echoed)           |
+| Status | Meaning                                                                |
+| ------ | ---------------------------------------------------------------------- |
+| 200    | proposal                                                               |
+| 401    | not authenticated                                                      |
+| 403    | viewer                                                                 |
+| 404    | not a member of that organization (also unknown organization)          |
+| 422    | invalid description                                                    |
+| 502    | model output unusable (fixed message, no model text echoed)            |
 | 503    | no LLM provider configured (`AGENTFLOW_OPENAI_API_KEY`) or unreachable |
 
 ## Evaluation
