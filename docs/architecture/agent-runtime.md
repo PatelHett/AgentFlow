@@ -31,15 +31,15 @@ A call is blocked, audited as `denied`, and raises `AgentToolPermissionError` wh
 
 All derive from `AgentError`, which carries `state` (an `AgentRunState` snapshot: iterations, usage, tool audit, error type/message) so the engine can persist failed runs too.
 
-| Error | Cause |
-| --- | --- |
-| `AgentInputError` | input does not match the input schema (no model call made) |
-| `AgentInvalidOutputError` | reply is not a valid step, or final output fails the output schema |
-| `AgentToolPermissionError` | tool not allowed, not registered, or denied by the gateway |
-| `AgentToolTimeoutError` / `AgentToolError` | tool exceeded its timeout / raised |
-| `AgentMaxIterationsError` | no final output within `max_iterations` LLM calls |
-| `AgentTimeoutError` | overall run timeout |
-| `AgentProviderError` | LLM provider failed (after the provider's own retries) |
+| Error                                      | Cause                                                              |
+| ------------------------------------------ | ------------------------------------------------------------------ |
+| `AgentInputError`                          | input does not match the input schema (no model call made)         |
+| `AgentInvalidOutputError`                  | reply is not a valid step, or final output fails the output schema |
+| `AgentToolPermissionError`                 | tool not allowed, not registered, or denied by the gateway         |
+| `AgentToolTimeoutError` / `AgentToolError` | tool exceeded its timeout / raised                                 |
+| `AgentMaxIterationsError`                  | no final output within `max_iterations` LLM calls                  |
+| `AgentTimeoutError`                        | overall run timeout                                                |
+| `AgentProviderError`                       | LLM provider failed (after the provider's own retries)             |
 
 ## Tests
 
