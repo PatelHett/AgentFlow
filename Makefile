@@ -26,7 +26,9 @@ format:
 	pnpm format
 
 typecheck:
-	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests apps/api/migrations packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests packages/llm/src packages/llm/tests
+	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests apps/api/migrations packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests
+	# separate run: both apps/api/tests/db and packages/llm/tests have a top-level conftest.py
+	uv run mypy packages/llm/src packages/llm/tests
 	pnpm typecheck
 
 # Includes database tests, which need Postgres (started here).
