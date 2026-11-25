@@ -58,7 +58,8 @@
       "category": "action",
       "config": {
         "method": "GET",
-        "url": "https://example.com/api"
+        "url": "https://example.com/api",
+        "connection_id": null
       },
       "inputs": [
         {
@@ -164,7 +165,8 @@
       "category": "agent",
       "config": {
         "prompt": "Summarize the items",
-        "model": null
+        "model": null,
+        "connection_id": null
       },
       "inputs": [
         {

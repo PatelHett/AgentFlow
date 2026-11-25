@@ -74,6 +74,7 @@ class ScheduleTriggerConfig(_Model):
 class HttpActionConfig(_Model):
     method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"]
     url: Annotated[str, Field(min_length=1)]
+    connection_id: Identifier | None = None
 
 
 class TransformActionConfig(_Model):
@@ -87,6 +88,7 @@ class BranchConditionConfig(_Model):
 class LlmAgentConfig(_Model):
     prompt: Annotated[str, Field(min_length=1)]
     model: str | None = None
+    connection_id: Identifier | None = None
 
 
 class HumanApprovalConfig(_Model):

@@ -9,6 +9,7 @@ members = [
     "agentflow-llm",
     "agentflow-worker",
     "agentflow-workflow-schema",
+    "agentflow-workflow-validation",
 ]
 
 [[package]]
@@ -109,6 +110,21 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "pydantic", specifier = "==2.12.3" }]
+
+[[package]]
+name = "agentflow-workflow-validation"
+version = "0.1.0"
+source = { editable = "packages/workflow-validation-py" }
+dependencies = [
+    { name = "agentflow-workflow-schema" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agentflow-workflow-schema", editable = "packages/workflow-schema-py" },
+    { name = "pydantic", specifier = "==2.12.3" },
+]
 
 [[package]]
 name = "alembic"

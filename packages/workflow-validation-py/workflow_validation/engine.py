@@ -1,0 +1,63 @@
+"""Validation entry point: runs every rule over the raw workflow definition.
+
+The definition is a plain mapping (parsed JSON), not a ``WorkflowGraph``: invalid workflows
+(cycles, dangling edges, bad config) cannot be constructed as models, but they are exactly what
+this engine must diagnose.
+"""
+
+from collections.abc import Mapping
+from typing import Any
+
+from workflow_schema.validation_report import Severity, ValidationIssue, ValidationReport
+from workflow_validation.context import ValidationContext
+from workflow_validation.rules import (
+    check_connections,
+    check_cycles,
+    check_duplicate_ids,
+    check_edge_semantics,
+    check_edge_types,
+    check_integrations,
+    check_node_configs,
+    check_reachability,
+    check_trigger_configs,
+    check_trigger_present,
+)
+
+
+def _build_report(unordered: list[ValidationIssue]) -> ValidationReport:
+    """Total order (errors first, then code, node, edge, message) so output never depends on
+    input ordering."""
+    issues = sorted(
+        unordered,
+        key=lambda i: (
+            i.severity is not Severity.ERROR,
+            i.code.value,
+            i.node_id or "",
+            i.edge_id or "",
+            i.message,
+        ),
+    )
+    errors = sum(1 for issue in issues if issue.severity is Severity.ERROR)
+    return ValidationReport(
+        valid=errors == 0,
+        error_count=errors,
+        warning_count=len(issues) - errors,
+        issues=tuple(issues),
+    )
+
+
+def validate(
+    workflow_definition: Mapping[str, Any], context: ValidationContext
+) -> ValidationReport:
+    issues: list[ValidationIssue] = []
+    issues.extend(check_trigger_present(workflow_definition))
+    issues.extend(check_connections(workflow_definition))
+    issues.extend(check_reachability(workflow_definition))
+    issues.extend(check_cycles(workflow_definition))
+    issues.extend(check_node_configs(workflow_definition))
+    issues.extend(check_trigger_configs(workflow_definition))
+    issues.extend(check_edge_types(workflow_definition))
+    issues.extend(check_integrations(workflow_definition, context))
+    issues.extend(check_duplicate_ids(workflow_definition))
+    issues.extend(check_edge_semantics(workflow_definition))
+    return _build_report(issues)

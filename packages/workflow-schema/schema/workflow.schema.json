@@ -114,6 +114,18 @@
     "HttpActionConfig": {
       "additionalProperties": false,
       "properties": {
+        "connection_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "method": {
           "enum": [
             "GET",
@@ -259,9 +271,41 @@
       "title": "HumanApprovalNode",
       "type": "object"
     },
+    "IssueCode": {
+      "enum": [
+        "MISSING_TRIGGER",
+        "BROKEN_CONNECTION",
+        "UNREACHABLE_NODE",
+        "UNSUPPORTED_CYCLE",
+        "MISSING_REQUIRED_FIELD",
+        "INVALID_NODE_CONFIG",
+        "UNKNOWN_NODE_TYPE",
+        "INVALID_TRIGGER_CONFIG",
+        "INCOMPATIBLE_EDGE_TYPES",
+        "UNFED_INPUT",
+        "DUPLICATE_ID",
+        "INVALID_EDGE",
+        "MISSING_CREDENTIALS",
+        "MISSING_PERMISSION"
+      ],
+      "title": "IssueCode",
+      "type": "string"
+    },
     "LlmAgentConfig": {
       "additionalProperties": false,
       "properties": {
+        "connection_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "model": {
           "anyOf": [
             {
@@ -541,6 +585,14 @@
       "title": "ScheduleTriggerNode",
       "type": "object"
     },
+    "Severity": {
+      "enum": [
+        "error",
+        "warning"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
     "TransformActionConfig": {
       "additionalProperties": false,
       "properties": {
@@ -607,6 +659,85 @@
         "config"
       ],
       "title": "TransformActionNode",
+      "type": "object"
+    },
+    "ValidationIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/IssueCode"
+        },
+        "edge_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "node_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "suggested_resolution": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "severity",
+        "message",
+        "suggested_resolution"
+      ],
+      "title": "ValidationIssue",
+      "type": "object"
+    },
+    "ValidationReport": {
+      "additionalProperties": false,
+      "properties": {
+        "error_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/ValidationIssue"
+          },
+          "type": "array"
+        },
+        "valid": {
+          "type": "boolean"
+        },
+        "warning_count": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "valid",
+        "error_count",
+        "warning_count",
+        "issues"
+      ],
+      "title": "ValidationReport",
       "type": "object"
     },
     "WorkflowEdge": {

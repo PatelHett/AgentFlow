@@ -15,8 +15,13 @@ from workflow_schema.models import (
     WorkflowVersion,
     validate_version_update,
 )
+from workflow_schema.validation_report import IssueCode, Severity, ValidationIssue, ValidationReport
 
 __all__ = [
+    "IssueCode",
+    "Severity",
+    "ValidationIssue",
+    "ValidationReport",
     "SCHEMA_VERSION",
     "DataType",
     "InvalidVersionUpdateError",

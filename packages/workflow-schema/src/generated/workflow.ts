@@ -5,6 +5,30 @@
  * via the `definition` "DataType".
  */
 export type DataType = "string" | "number" | "integer" | "boolean" | "object" | "array" | "any";
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "IssueCode".
+ */
+export type IssueCode =
+  | "MISSING_TRIGGER"
+  | "BROKEN_CONNECTION"
+  | "UNREACHABLE_NODE"
+  | "UNSUPPORTED_CYCLE"
+  | "MISSING_REQUIRED_FIELD"
+  | "INVALID_NODE_CONFIG"
+  | "UNKNOWN_NODE_TYPE"
+  | "INVALID_TRIGGER_CONFIG"
+  | "INCOMPATIBLE_EDGE_TYPES"
+  | "UNFED_INPUT"
+  | "DUPLICATE_ID"
+  | "INVALID_EDGE"
+  | "MISSING_CREDENTIALS"
+  | "MISSING_PERMISSION";
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "Severity".
+ */
+export type Severity = "error" | "warning";
 
 export interface WorkflowGraph {
   edges?: WorkflowEdge[];
@@ -127,6 +151,7 @@ export interface HttpActionNode {
  * via the `definition` "HttpActionConfig".
  */
 export interface HttpActionConfig {
+  connection_id?: string | null;
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   url: string;
 }
@@ -206,6 +231,7 @@ export interface LlmAgentNode {
  * via the `definition` "LlmAgentConfig".
  */
 export interface LlmAgentConfig {
+  connection_id?: string | null;
   model?: string | null;
   prompt: string;
 }
@@ -250,6 +276,28 @@ export interface ExecutionConfig7 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
+}
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "ValidationIssue".
+ */
+export interface ValidationIssue {
+  code: IssueCode;
+  edge_id?: string | null;
+  message: string;
+  node_id?: string | null;
+  severity: Severity;
+  suggested_resolution: string;
+}
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "ValidationReport".
+ */
+export interface ValidationReport {
+  error_count: number;
+  issues: ValidationIssue[];
+  valid: boolean;
+  warning_count: number;
 }
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema

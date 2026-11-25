@@ -1,0 +1,63 @@
+# Workflow validation engine (ADR-007)
+
+A pure, deterministic validator: `validate(workflow_definition, context) -> ValidationReport`.
+No LLM, network, database or environment access.
+
+```text
+workflow_validation (packages/workflow-validation-py)   <- the engine, depends on workflow_schema
+workflow_schema.validation_report                        <- ValidationIssue / ValidationReport / IssueCode
+        | make schema
+workflow.schema.json -> src/generated/workflow.ts        <- published to the frontend
+```
+
+`workflow_validation` must not import `app` or `worker` (import-linter contract).
+
+## Interface
+
+```python
+from workflow_validation import IntegrationConnection, ValidationContext, validate
+
+context = ValidationContext(connections=(
+    IntegrationConnection(id="crm-prod", provider="crm", permissions=frozenset({"http.request"})),
+))
+report = validate(version.graph_json, context)   # raw dict: invalid workflows still parse
+```
+
+- `workflow_definition` is a raw mapping (parsed JSON), not a `WorkflowGraph`: cyclic or dangling
+  graphs cannot be built as models, but they are what the engine must diagnose.
+- Validating a workflow version means the caller passes that version's definition.
+- The context is the only outside knowledge: available connections and the permissions they grant.
+
+## Report format
+
+`ValidationReport { valid, error_count, warning_count, issues[] }`; each issue has `code`,
+`severity` (`error` | `warning`), `message`, `node_id`, `edge_id` (nullable) and
+`suggested_resolution`. `valid` is true when there are no errors; warnings never block.
+Issues are totally ordered (errors first, then code, node id, edge id, message), so output does not
+depend on node or edge order in the input.
+
+## Rules
+
+| Code                      | Severity | Meaning                                                                                                |
+| ------------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `MISSING_TRIGGER`         | error    | No `trigger.*` node                                                                                    |
+| `BROKEN_CONNECTION`       | error    | Edge endpoint is not an existing node                                                                  |
+| `INVALID_EDGE`            | error    | Edge into a trigger, or a `source_handle` other than `true`/`false` on a condition                     |
+| `DUPLICATE_ID`            | error    | Repeated node or edge id                                                                               |
+| `UNREACHABLE_NODE`        | error    | Not reachable from any trigger (not reported when there is no trigger)                                 |
+| `UNSUPPORTED_CYCLE`       | error    | One issue per cycle (strongly connected component), self-loops included                                |
+| `UNKNOWN_NODE_TYPE`       | error    | Type not in the ADR-005 catalogue                                                                      |
+| `MISSING_REQUIRED_FIELD`  | error    | Missing `config` or a required config field (message names the `config.<path>`)                        |
+| `INVALID_NODE_CONFIG`     | error    | Config value invalid for the node type, wrong category, or unknown node field                          |
+| `INVALID_TRIGGER_CONFIG`  | error    | `trigger.schedule`: bad five-field cron or unknown IANA timezone                                       |
+| `INCOMPATIBLE_EDGE_TYPES` | error    | Same-named ports on an edge have incompatible types                                                    |
+| `UNFED_INPUT`             | warning  | Required input that no incoming edge's source outputs (by name)                                        |
+| `MISSING_CREDENTIALS`     | error    | `config.connection_id` not among the context's connections                                             |
+| `MISSING_PERMISSION`      | error    | Connection lacks the node type's permission (`action.http`: `http.request`, `agent.llm`: `llm.invoke`) |
+
+Type compatibility: equal types, `any` on either side, or `integer` produced for `number`.
+`connection_id` (optional) was added to the `action.http` and `agent.llm` configs for this.
+
+## Not implemented yet
+
+The HTTP endpoint (validate a stored workflow version) is deferred until ADR-004 (auth) lands.

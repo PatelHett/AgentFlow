@@ -1,0 +1,517 @@
+"""Individual validation rules. Each rule is a pure function returning issues."""
+
+from collections.abc import Mapping
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+from workflow_schema.models import (
+    BranchConditionConfig,
+    HttpActionConfig,
+    HumanApprovalConfig,
+    LlmAgentConfig,
+    ManualTriggerConfig,
+    ScheduleTriggerConfig,
+    TransformActionConfig,
+)
+from workflow_schema.validation_report import IssueCode, Severity, ValidationIssue
+from workflow_validation.context import ValidationContext
+from workflow_validation.cron import is_valid_cron, is_valid_timezone
+
+CONFIG_MODELS: dict[str, type[BaseModel]] = {
+    "trigger.manual": ManualTriggerConfig,
+    "trigger.schedule": ScheduleTriggerConfig,
+    "action.http": HttpActionConfig,
+    "action.transform": TransformActionConfig,
+    "approval.human": HumanApprovalConfig,
+    "condition.branch": BranchConditionConfig,
+    "agent.llm": LlmAgentConfig,
+}
+
+
+def _issue(
+    code: IssueCode,
+    severity: Severity,
+    message: str,
+    suggested_resolution: str,
+    node_id: str | None = None,
+    edge_id: str | None = None,
+) -> ValidationIssue:
+    return ValidationIssue(
+        code=code,
+        severity=severity,
+        message=message,
+        node_id=node_id,
+        edge_id=edge_id,
+        suggested_resolution=suggested_resolution,
+    )
+
+
+def _nodes(definition: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    raw = definition.get("nodes")
+    if not isinstance(raw, list):
+        return []
+    return [n for n in raw if isinstance(n, Mapping)]
+
+
+def _edges(definition: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    raw = definition.get("edges")
+    if not isinstance(raw, list):
+        return []
+    return [e for e in raw if isinstance(e, Mapping)]
+
+
+def _node_ids(definition: Mapping[str, Any]) -> set[str]:
+    return {n["id"] for n in _nodes(definition) if isinstance(n.get("id"), str)}
+
+
+def check_trigger_present(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    if any(str(n.get("type", "")).startswith("trigger.") for n in _nodes(definition)):
+        return []
+    return [
+        _issue(
+            IssueCode.MISSING_TRIGGER,
+            Severity.ERROR,
+            "Workflow has no trigger node, so nothing can start it.",
+            "Add a trigger node such as trigger.manual or trigger.schedule.",
+        )
+    ]
+
+
+def check_connections(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    known = _node_ids(definition)
+    issues: list[ValidationIssue] = []
+    for edge in _edges(definition):
+        for end in ("source", "target"):
+            endpoint = edge.get(end)
+            if isinstance(endpoint, str) and endpoint not in known:
+                issues.append(
+                    _issue(
+                        IssueCode.BROKEN_CONNECTION,
+                        Severity.ERROR,
+                        f"Edge {edge.get('id')!r} {end} references unknown node {endpoint!r}.",
+                        "Reconnect the edge to an existing node or delete it.",
+                        node_id=endpoint,
+                        edge_id=str(edge.get("id")),
+                    )
+                )
+    return issues
+
+
+def _successors(definition: Mapping[str, Any]) -> dict[str, list[str]]:
+    known = _node_ids(definition)
+    successors: dict[str, list[str]] = {node_id: [] for node_id in known}
+    for edge in _edges(definition):
+        source, target = edge.get("source"), edge.get("target")
+        if (
+            isinstance(source, str)
+            and isinstance(target, str)
+            and source in known
+            and target in known
+        ):
+            successors[source].append(target)
+    return successors
+
+
+def check_reachability(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    triggers = [
+        n["id"]
+        for n in _nodes(definition)
+        if isinstance(n.get("id"), str) and str(n.get("type", "")).startswith("trigger.")
+    ]
+    if not triggers:
+        return []  # MISSING_TRIGGER already explains why nothing is reachable
+    successors = _successors(definition)
+    seen: set[str] = set()
+    stack = list(triggers)
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        stack.extend(successors[current])
+    return [
+        _issue(
+            IssueCode.UNREACHABLE_NODE,
+            Severity.ERROR,
+            f"Node {node_id!r} cannot be reached from any trigger.",
+            "Connect the node to the flow starting at a trigger, or remove it.",
+            node_id=node_id,
+        )
+        for node_id in sorted(_node_ids(definition) - seen)
+    ]
+
+
+def _strongly_connected_components(successors: dict[str, list[str]]) -> list[list[str]]:
+    """Iterative Tarjan over nodes visited in sorted order (deterministic, no recursion limit)."""
+    index_of: dict[str, int] = {}
+    low: dict[str, int] = {}
+    on_stack: set[str] = set()
+    stack: list[str] = []
+    components: list[list[str]] = []
+    counter = 0
+    for root in sorted(successors):
+        if root in index_of:
+            continue
+        work: list[tuple[str, int]] = [(root, 0)]
+        while work:
+            node_id, child_pos = work.pop()
+            if child_pos == 0:
+                index_of[node_id] = low[node_id] = counter
+                counter += 1
+                stack.append(node_id)
+                on_stack.add(node_id)
+            children = sorted(successors[node_id])
+            descended = False
+            for pos in range(child_pos, len(children)):
+                child = children[pos]
+                if child not in index_of:
+                    work.append((node_id, pos + 1))
+                    work.append((child, 0))
+                    descended = True
+                    break
+                if child in on_stack:
+                    low[node_id] = min(low[node_id], index_of[child])
+            if descended:
+                continue
+            if low[node_id] == index_of[node_id]:
+                component: list[str] = []
+                while True:
+                    member = stack.pop()
+                    on_stack.discard(member)
+                    component.append(member)
+                    if member == node_id:
+                        break
+                components.append(sorted(component))
+            if work:
+                parent = work[-1][0]
+                low[parent] = min(low[parent], low[node_id])
+    return components
+
+
+def check_cycles(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    successors = _successors(definition)
+    issues: list[ValidationIssue] = []
+    for component in sorted(_strongly_connected_components(successors)):
+        first = component[0]
+        if len(component) == 1 and first not in successors[first]:
+            continue
+        issues.append(
+            _issue(
+                IssueCode.UNSUPPORTED_CYCLE,
+                Severity.ERROR,
+                f"Nodes {component} form a cycle; loops are not supported.",
+                "Remove an edge so the flow only moves forward.",
+                node_id=first,
+            )
+        )
+    return issues
+
+
+def _str_id(node: Mapping[str, Any]) -> str | None:
+    node_id = node.get("id")
+    return node_id if isinstance(node_id, str) else None
+
+
+NODE_KEYS = {"id", "type", "category", "config", "inputs", "outputs", "metadata", "execution"}
+CATEGORY_OF = {t: t.split(".")[0] for t in CONFIG_MODELS}
+CATEGORY_OF["approval.human"] = "action"
+
+
+def _check_node_shape(
+    node: Mapping[str, Any], node_type: str, node_id: str | None
+) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    if node.get("category") != CATEGORY_OF[node_type]:
+        issues.append(
+            _issue(
+                IssueCode.INVALID_NODE_CONFIG,
+                Severity.ERROR,
+                f"Node {node_id!r} of type {node_type!r} must have category "
+                f"{CATEGORY_OF[node_type]!r}, got {node.get('category')!r}.",
+                f"Set category to {CATEGORY_OF[node_type]!r}.",
+                node_id=node_id,
+            )
+        )
+    for key in sorted(set(node) - NODE_KEYS):
+        issues.append(
+            _issue(
+                IssueCode.INVALID_NODE_CONFIG,
+                Severity.ERROR,
+                f"Node {node_id!r} has unknown field {key!r}.",
+                f"Remove {key!r}; nodes only support {', '.join(sorted(NODE_KEYS))}.",
+                node_id=node_id,
+            )
+        )
+    return issues
+
+
+def check_node_configs(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    for node in _nodes(definition):
+        node_id = _str_id(node)
+        node_type = node.get("type")
+        if node_type not in CONFIG_MODELS:
+            issues.append(
+                _issue(
+                    IssueCode.UNKNOWN_NODE_TYPE,
+                    Severity.ERROR,
+                    f"Node {node_id!r} has unknown type {node_type!r}.",
+                    "Use one of the supported node types: " + ", ".join(sorted(CONFIG_MODELS)),
+                    node_id=node_id,
+                )
+            )
+            continue
+        issues.extend(_check_node_shape(node, str(node_type), node_id))
+        config = node.get("config")
+        if config is None:
+            issues.append(
+                _issue(
+                    IssueCode.MISSING_REQUIRED_FIELD,
+                    Severity.ERROR,
+                    f"Node {node_id!r} is missing required field config.",
+                    "Add a config object for the node.",
+                    node_id=node_id,
+                )
+            )
+            continue
+        try:
+            CONFIG_MODELS[node_type].model_validate(config)
+        except ValidationError as exc:
+            for error in exc.errors():
+                path = ".".join(["config", *(str(part) for part in error["loc"])])
+                missing = error["type"] == "missing"
+                issues.append(
+                    _issue(
+                        IssueCode.MISSING_REQUIRED_FIELD
+                        if missing
+                        else IssueCode.INVALID_NODE_CONFIG,
+                        Severity.ERROR,
+                        f"Node {node_id!r} {path}: {error['msg']}.",
+                        f"Provide a value for {path}."
+                        if missing
+                        else f"Fix {path} to match the {node_type} schema.",
+                        node_id=node_id,
+                    )
+                )
+    return issues
+
+
+def check_trigger_configs(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    for node in _nodes(definition):
+        config = node.get("config")
+        if node.get("type") != "trigger.schedule" or not isinstance(config, Mapping):
+            continue
+        cron, timezone = config.get("cron"), config.get("timezone", "UTC")
+        if isinstance(cron, str) and cron and not is_valid_cron(cron):
+            issues.append(
+                _issue(
+                    IssueCode.INVALID_TRIGGER_CONFIG,
+                    Severity.ERROR,
+                    f"Schedule trigger {_str_id(node)!r} has an invalid cron expression {cron!r}.",
+                    "Use five fields (minute hour day-of-month month day-of-week), "
+                    "e.g. '0 9 * * 1-5'.",
+                    node_id=_str_id(node),
+                )
+            )
+        if isinstance(timezone, str) and timezone and not is_valid_timezone(timezone):
+            issues.append(
+                _issue(
+                    IssueCode.INVALID_TRIGGER_CONFIG,
+                    Severity.ERROR,
+                    f"Schedule trigger {_str_id(node)!r} has unknown timezone {timezone!r}.",
+                    "Use an IANA timezone name such as 'UTC' or 'Europe/Berlin'.",
+                    node_id=_str_id(node),
+                )
+            )
+    return issues
+
+
+def _ports(node: Mapping[str, Any], key: str) -> dict[str, str]:
+    """Port name -> data type for well-formed ports; malformed entries are ignored."""
+    raw = node.get(key)
+    if not isinstance(raw, list):
+        return {}
+    return {
+        p["name"]: p["type"]
+        for p in raw
+        if isinstance(p, Mapping)
+        and isinstance(p.get("name"), str)
+        and isinstance(p.get("type"), str)
+    }
+
+
+def _required_inputs(node: Mapping[str, Any]) -> set[str]:
+    raw = node.get("inputs")
+    if not isinstance(raw, list):
+        return set()
+    return {
+        p["name"]
+        for p in raw
+        if isinstance(p, Mapping) and isinstance(p.get("name"), str) and p.get("required", True)
+    }
+
+
+def _types_compatible(produced: str, expected: str) -> bool:
+    return (
+        produced == expected
+        or "any" in (produced, expected)
+        or (produced == "integer" and expected == "number")
+    )
+
+
+def check_edge_types(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    """Match ports by name along each edge; a target input is fed if any incoming edge matches."""
+    by_id = {n["id"]: n for n in _nodes(definition) if isinstance(n.get("id"), str)}
+    issues: list[ValidationIssue] = []
+    fed: dict[str, set[str]] = {}
+    for edge in _edges(definition):
+        source, target = by_id.get(edge.get("source")), by_id.get(edge.get("target"))
+        if source is None or target is None:
+            continue
+        outputs, inputs = _ports(source, "outputs"), _ports(target, "inputs")
+        fed.setdefault(target["id"], set()).update(outputs)
+        for name, expected in sorted(inputs.items()):
+            produced = outputs.get(name)
+            if produced is not None and not _types_compatible(produced, expected):
+                issues.append(
+                    _issue(
+                        IssueCode.INCOMPATIBLE_EDGE_TYPES,
+                        Severity.ERROR,
+                        f"Edge {edge.get('id')!r}: {source['id']!r} outputs {name!r} as "
+                        f"{produced} but {target['id']!r} expects {expected}.",
+                        "Change one of the port types or insert a transform node between them.",
+                        node_id=target["id"],
+                        edge_id=str(edge.get("id")),
+                    )
+                )
+    for node_id, provided in sorted(fed.items()):
+        for name in sorted(_required_inputs(by_id[node_id]) - provided):
+            issues.append(
+                _issue(
+                    IssueCode.UNFED_INPUT,
+                    Severity.WARNING,
+                    f"Required input {name!r} of node {node_id!r} is not provided by any "
+                    "incoming edge.",
+                    f"Connect a node that outputs {name!r}, or mark the input as not required.",
+                    node_id=node_id,
+                )
+            )
+    return issues
+
+
+# Permission a connection must grant for a node type that can reference one.
+REQUIRED_PERMISSION = {"action.http": "http.request", "agent.llm": "llm.invoke"}
+
+
+def check_integrations(
+    definition: Mapping[str, Any], context: ValidationContext
+) -> list[ValidationIssue]:
+    connections = {c.id: c for c in context.connections}
+    issues: list[ValidationIssue] = []
+    for node in _nodes(definition):
+        config, node_type = node.get("config"), node.get("type")
+        if not isinstance(config, Mapping) or node_type not in REQUIRED_PERMISSION:
+            continue
+        connection_id = config.get("connection_id")
+        if not isinstance(connection_id, str):
+            continue
+        node_id = _str_id(node)
+        connection = connections.get(connection_id)
+        if connection is None:
+            issues.append(
+                _issue(
+                    IssueCode.MISSING_CREDENTIALS,
+                    Severity.ERROR,
+                    f"Node {node_id!r} references connection {connection_id!r}, which is not "
+                    "available.",
+                    "Connect the integration in settings, or select another connection.",
+                    node_id=node_id,
+                )
+            )
+            continue
+        permission = REQUIRED_PERMISSION[str(node_type)]
+        if permission not in connection.permissions:
+            issues.append(
+                _issue(
+                    IssueCode.MISSING_PERMISSION,
+                    Severity.ERROR,
+                    f"Connection {connection_id!r} used by node {node_id!r} does not grant "
+                    f"permission {permission!r}.",
+                    f"Grant {permission!r} to the connection or use a connection that has it.",
+                    node_id=node_id,
+                )
+            )
+    return issues
+
+
+def check_duplicate_ids(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    seen_nodes: set[str] = set()
+    for node in _nodes(definition):
+        node_id = _str_id(node)
+        if node_id is None:
+            continue
+        if node_id in seen_nodes:
+            issues.append(
+                _issue(
+                    IssueCode.DUPLICATE_ID,
+                    Severity.ERROR,
+                    f"Node id {node_id!r} is used more than once.",
+                    "Give every node a unique id.",
+                    node_id=node_id,
+                )
+            )
+        seen_nodes.add(node_id)
+    seen_edges: set[str] = set()
+    for edge in _edges(definition):
+        edge_id = edge.get("id")
+        if not isinstance(edge_id, str):
+            continue
+        if edge_id in seen_edges:
+            issues.append(
+                _issue(
+                    IssueCode.DUPLICATE_ID,
+                    Severity.ERROR,
+                    f"Edge id {edge_id!r} is used more than once.",
+                    "Give every edge a unique id.",
+                    edge_id=edge_id,
+                )
+            )
+        seen_edges.add(edge_id)
+    return issues
+
+
+def check_edge_semantics(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    types = {n["id"]: n.get("type") for n in _nodes(definition) if isinstance(n.get("id"), str)}
+    issues: list[ValidationIssue] = []
+    for edge in _edges(definition):
+        edge_id = str(edge.get("id"))
+        target, source, handle = edge.get("target"), edge.get("source"), edge.get("source_handle")
+        if isinstance(target, str) and str(types.get(target, "")).startswith("trigger."):
+            issues.append(
+                _issue(
+                    IssueCode.INVALID_EDGE,
+                    Severity.ERROR,
+                    f"Edge {edge_id!r} points into trigger {target!r}; triggers have no inputs.",
+                    "Remove the edge or connect it to a non-trigger node.",
+                    node_id=target,
+                    edge_id=edge_id,
+                )
+            )
+        if handle is None or not isinstance(source, str) or source not in types:
+            continue
+        if types[source] != "condition.branch" or handle not in ("true", "false"):
+            issues.append(
+                _issue(
+                    IssueCode.INVALID_EDGE,
+                    Severity.ERROR,
+                    f"Edge {edge_id!r} uses source handle {handle!r}, which node {source!r} "
+                    "does not provide.",
+                    "Only condition.branch nodes have handles, and they are 'true' and 'false'.",
+                    node_id=source,
+                    edge_id=edge_id,
+                )
+            )
+    return issues

@@ -1,0 +1,72 @@
+"""Seam 2: the issue format is a contract with the frontend; codes are stable constants."""
+
+import json
+from typing import Any
+
+from workflow_schema.validation_report import IssueCode, Severity
+from workflow_validation import ValidationContext, validate
+
+ISSUE_FIELDS = {"code", "severity", "message", "node_id", "edge_id", "suggested_resolution"}
+
+# Published API values. Adding a code is fine; renaming or removing one breaks clients, so
+# this literal list must only ever grow.
+PUBLISHED_CODES = {
+    "BROKEN_CONNECTION",
+    "DUPLICATE_ID",
+    "INCOMPATIBLE_EDGE_TYPES",
+    "INVALID_EDGE",
+    "INVALID_NODE_CONFIG",
+    "INVALID_TRIGGER_CONFIG",
+    "MISSING_CREDENTIALS",
+    "MISSING_PERMISSION",
+    "MISSING_REQUIRED_FIELD",
+    "MISSING_TRIGGER",
+    "UNFED_INPUT",
+    "UNKNOWN_NODE_TYPE",
+    "UNREACHABLE_NODE",
+    "UNSUPPORTED_CYCLE",
+}
+
+
+def _problem_workflow() -> dict[str, Any]:
+    def node(node_id: str, type_: str, category: str, config: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": node_id,
+            "type": type_,
+            "category": category,
+            "config": config,
+            "metadata": {"label": node_id, "position": {"x": 0, "y": 0}},
+        }
+
+    return {
+        "nodes": [
+            node("a", "action.http", "action", {"method": "GET"}),
+            node("b", "action.transform", "action", {"expression": "1"}),
+        ],
+        "edges": [{"id": "e1", "source": "a", "target": "zzz"}],
+    }
+
+
+def test_every_issue_serializes_with_exactly_the_published_fields() -> None:
+    report = json.loads(validate(_problem_workflow(), ValidationContext()).model_dump_json())
+
+    assert set(report) == {"valid", "error_count", "warning_count", "issues"}
+    assert report["valid"] is False
+    assert len(report["issues"]) >= 3
+    for issue in report["issues"]:
+        assert set(issue) == ISSUE_FIELDS
+        assert issue["severity"] in {"error", "warning"}
+        assert issue["message"] and issue["suggested_resolution"]
+
+
+def test_counts_match_the_issues() -> None:
+    report = validate(_problem_workflow(), ValidationContext())
+
+    errors = [i for i in report.issues if i.severity is Severity.ERROR]
+    assert report.error_count == len(errors)
+    assert report.warning_count == len(report.issues) - len(errors)
+
+
+def test_issue_codes_are_stable_constants() -> None:
+    assert {code.value for code in IssueCode} == PUBLISHED_CODES
+    assert all(code.value == code.name for code in IssueCode)

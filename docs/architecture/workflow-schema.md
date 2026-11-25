@@ -37,3 +37,7 @@ Rejected: unknown node types or fields, category not matching type, duplicate no
 - Python (API or worker): `from workflow_schema import WorkflowGraph`; `WorkflowGraph.model_validate_json(text)` / `graph.model_dump_json()`.
 - TypeScript: `import { validateWorkflowGraph, type WorkflowGraph } from "@agentflow/workflow-schema"`.
 - Shared fixtures for all conformance tests: `packages/workflow-schema/fixtures/`.
+
+## Validation report and connection reference (ADR-007)
+
+`ValidationIssue`, `ValidationReport` and `IssueCode` live in `workflow_schema.validation_report` and are in the same JSON Schema `$defs` / generated TypeScript. `action.http` and `agent.llm` configs gained an optional `connection_id` (integration reference). See `workflow-validation.md`.

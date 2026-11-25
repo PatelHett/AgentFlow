@@ -1,7 +1,8 @@
 """Generate the canonical JSON Schema from the Pydantic models.
 
 Usage: ``python -m workflow_schema.generate`` writes the schema, ``--check`` fails if the
-committed file is stale. The schema root is ``WorkflowGraph``; ``WorkflowVersion`` is in ``$defs``.
+committed file is stale. The schema root is ``WorkflowGraph``; ``WorkflowVersion`` and the ADR-007
+``ValidationReport`` / ``ValidationIssue`` are in ``$defs``.
 """
 
 import json
@@ -12,6 +13,7 @@ from typing import Any
 from pydantic.json_schema import models_json_schema
 
 from workflow_schema.models import WorkflowGraph, WorkflowVersion
+from workflow_schema.validation_report import ValidationReport
 
 SCHEMA_PATH = (
     Path(__file__).resolve().parents[2] / "workflow-schema" / "schema" / "workflow.schema.json"
@@ -36,7 +38,11 @@ def _strip_property_titles(node: object) -> None:
 
 def build_schema() -> dict[str, Any]:
     _, definitions = models_json_schema(
-        [(WorkflowGraph, "validation"), (WorkflowVersion, "validation")],
+        [
+            (WorkflowGraph, "validation"),
+            (WorkflowVersion, "validation"),
+            (ValidationReport, "validation"),
+        ],
         ref_template="#/$defs/{model}",
     )
     defs = definitions["$defs"]
