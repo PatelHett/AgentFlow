@@ -1,6 +1,6 @@
 # ADR-001: Monorepo and project architecture
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 1 – Foundation
 - **Priority:** Critical
 - **Depends on:** None
@@ -40,13 +40,13 @@ AgentFlow has a web UI, an HTTP API and a durable-execution worker that share co
 
 ## Acceptance tests
 
-- [ ] Frontend builds successfully.
-- [ ] Backend starts successfully.
-- [ ] `GET /health` returns HTTP 200.
-- [ ] Pytest executes successfully.
-- [ ] TypeScript type checking passes.
-- [ ] Linting passes (ESLint, Ruff, Prettier check).
-- [ ] Every documented development command works.
+- [x] Frontend builds successfully.
+- [x] Backend starts successfully.
+- [x] `GET /health` returns HTTP 200.
+- [x] Pytest executes successfully.
+- [x] TypeScript type checking passes.
+- [x] Linting passes (ESLint, Ruff, Prettier check).
+- [x] Every documented development command works.
 
 ## Security considerations
 
@@ -55,15 +55,28 @@ AgentFlow has a web UI, an HTTP API and a durable-execution worker that share co
 
 ## Implementation notes
 
-_To be completed after implementation._
+- Python: uv workspace (`apps/api`, `apps/worker`); Ruff, mypy strict, pytest; import-linter enforces API layering and api/worker isolation.
+- TypeScript: pnpm workspace (`apps/web`, `packages/shared-types`, `packages/workflow-schema`); strict tsconfig, typescript-eslint strict-type-checked, Prettier, madge for cycles, Vitest.
+- API: `create_app()` factory; `/health` served by `HealthService` injected through `Depends`; settings via `AGENTFLOW_*` env (pydantic-settings).
+- Worker code lives in `apps/worker/worker/` (deviation from blueprint tree). `packages/ui`, Tailwind and shadcn are deferred.
+- TypeScript pinned to 5.9.3 because typescript-eslint supports `<6.1`.
+- TDD seams agreed with the user: API `/health`, API settings from env, web health component, circular-dependency check.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+`make check` (ruff, ruff format, ESLint, Prettier, mypy, tsc, lint-imports, madge, pytest, vitest, next build) passes.
+
+- Pytest: 8 passed (health, settings x4, architecture contracts, worker config x2).
+- Vitest: 2 passed.
+- Real `uvicorn` start: `GET /health` returned `HTTP 200` with `{"status":"ok",...}`.
+- Boundary check proven red by temporarily adding an upward import (`services` -> `api`): contract reported BROKEN, then reverted.
 
 ## Known limitations
 
-_To be completed after implementation._
+- Next.js page was build-verified and its component unit-tested, but not browser-tested (Playwright arrives in ADR-006).
+- `madge` cycle check is a CLI gate, not covered by an automated negative test.
+- No CI pipeline yet (ADR-018); Docker is ADR-002.
+- One upstream DeprecationWarning from Starlette's TestClient.
 
 ## Completion record
 

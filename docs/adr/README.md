@@ -6,7 +6,7 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 
 | ADR | Feature | Phase | Priority | Status |
 | --- | --- | --- | --- | --- |
-| [001](ADR-001-monorepo-and-project-structure.md) | Monorepo and project architecture | 1 – Foundation | Critical | Proposed |
+| [001](ADR-001-monorepo-and-project-structure.md) | Monorepo and project architecture | 1 – Foundation | Critical | Implemented (pending approval) |
 | [002](ADR-002-docker-development-infrastructure.md) | Docker development infrastructure | 1 – Foundation | Critical | Proposed |
 | [003](ADR-003-database-architecture.md) | Database architecture | 1 – Foundation | Critical | Proposed |
 | [004](ADR-004-authentication-and-authorization.md) | Authentication and authorization | 1 – Foundation | Critical | Proposed |
