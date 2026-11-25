@@ -1,0 +1,115 @@
+import type { ValidationReport } from "@agentflow/workflow-schema";
+
+/** Browser-side API client. Calls go to the Next.js proxy, which attaches the session cookie. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`/api/backend${path}`, {
+    ...init,
+    credentials: "same-origin",
+    ...(init.body === undefined ? {} : { headers: { "content-type": "application/json" } }),
+  });
+  if (!response.ok)
+    throw new ApiError(response.status, `Request failed (${String(response.status)})`);
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+export interface Membership {
+  organization_id: string;
+  organization_name: string;
+  role: string;
+}
+
+export interface Me {
+  user_id: string;
+  email: string;
+  display_name: string;
+  memberships: Membership[];
+}
+
+export interface WorkflowSummary {
+  id: string;
+  project_id: string;
+  name: string;
+  description: string | null;
+  archived_at: string | null;
+}
+
+export interface WorkflowVersionDto {
+  id: string;
+  workflow_id: string;
+  version_number: number;
+  created_at: string;
+  definition: unknown;
+}
+
+export const getMe = () => apiFetch<Me>("/auth/me");
+
+export const listWorkflows = (organizationId: string) =>
+  apiFetch<WorkflowSummary[]>(`/organizations/${organizationId}/workflows`);
+
+export const getWorkflow = (organizationId: string, workflowId: string) =>
+  apiFetch<WorkflowSummary>(`/organizations/${organizationId}/workflows/${workflowId}`);
+
+/** The latest saved version, or null when the workflow has none yet. */
+export async function getLatestVersion(
+  organizationId: string,
+  workflowId: string,
+): Promise<WorkflowVersionDto | null> {
+  try {
+    return await apiFetch<WorkflowVersionDto>(
+      `/organizations/${organizationId}/workflows/${workflowId}/versions/latest`,
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export const saveVersion = (organizationId: string, workflowId: string, definition: unknown) =>
+  apiFetch<WorkflowVersionDto>(
+    `/organizations/${organizationId}/workflows/${workflowId}/versions`,
+    {
+      method: "POST",
+      body: JSON.stringify({ definition }),
+    },
+  );
+
+export const validateDefinition = (
+  organizationId: string,
+  workflowId: string,
+  definition: unknown,
+) =>
+  apiFetch<ValidationReport>(`/organizations/${organizationId}/workflows/${workflowId}/validate`, {
+    method: "POST",
+    body: JSON.stringify({ definition }),
+  });
+
+export async function createWorkflow(
+  organizationId: string,
+  name: string,
+): Promise<WorkflowSummary> {
+  const base = `/organizations/${organizationId}`;
+  const projects = await apiFetch<{ id: string; name: string }[]>(`${base}/projects`);
+  const project =
+    projects[0] ??
+    (await apiFetch<{ id: string; name: string }>(`${base}/projects`, {
+      method: "POST",
+      body: JSON.stringify({ name: "General" }),
+    }));
+  return apiFetch<WorkflowSummary>(`${base}/workflows`, {
+    method: "POST",
+    body: JSON.stringify({ project_id: project.id, name }),
+  });
+}
+
+export async function logout(): Promise<void> {
+  await fetch("/api/session", { method: "DELETE", credentials: "same-origin" });
+}

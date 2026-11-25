@@ -1,0 +1,369 @@
+"use client";
+
+import type { ValidationReport } from "@agentflow/workflow-schema";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import {
+  ApiError,
+  getLatestVersion,
+  getWorkflow,
+  saveVersion,
+  validateDefinition,
+} from "@/lib/apiClient";
+
+import { Canvas } from "./components/Canvas";
+import { ConfigPanel } from "./components/ConfigPanel";
+import { NodePalette } from "./components/NodePalette";
+import { useEditorShortcuts } from "./components/shortcuts";
+import { Toolbar } from "./components/Toolbar";
+import { ValidationResults } from "./components/ValidationResults";
+import type { NodeType, Position } from "./model/catalog";
+import {
+  addNode,
+  autoLayout,
+  canRedo,
+  canUndo,
+  commitMove,
+  connect,
+  createEditorState,
+  isDirty,
+  markSaved,
+  previewMove,
+  redo,
+  removeEdges,
+  removeNodes,
+  renameNode,
+  selectEdge,
+  selectNode,
+  setViewport,
+  undo,
+  updateNodeConfig,
+  type EditorState,
+} from "./model/editorState";
+import { loadWorkflowGraph, serializeWorkflow } from "./model/serialization";
+
+interface Loaded {
+  title: string;
+  version: number | null;
+  state: EditorState;
+}
+
+type LoadState =
+  | { status: "loading" }
+  | { status: "error"; message: string; details?: string[] }
+  | { status: "ready"; loaded: Loaded };
+
+export function EditorScreen({
+  organizationId,
+  workflowId,
+}: {
+  organizationId: string;
+  workflowId: string;
+}) {
+  const router = useRouter();
+  const [load, setLoad] = useState<LoadState>({ status: "loading" });
+
+  useEffect(() => {
+    const guard = { cancelled: false };
+    void (async () => {
+      try {
+        const [workflow, latest] = await Promise.all([
+          getWorkflow(organizationId, workflowId),
+          getLatestVersion(organizationId, workflowId),
+        ]);
+        if (guard.cancelled) return;
+        if (latest === null) {
+          const empty = { schema_version: "1.0" as const, nodes: [], edges: [] };
+          setLoad({
+            status: "ready",
+            loaded: { title: workflow.name, version: null, state: createEditorState(empty) },
+          });
+          return;
+        }
+        const parsed = loadWorkflowGraph(latest.definition);
+        if (!parsed.ok) {
+          setLoad({
+            status: "error",
+            message: `Version ${String(latest.version_number)} does not match the workflow schema and cannot be opened.`,
+            details: parsed.errors,
+          });
+          return;
+        }
+        setLoad({
+          status: "ready",
+          loaded: {
+            title: workflow.name,
+            version: latest.version_number,
+            state: createEditorState(parsed.graph),
+          },
+        });
+      } catch (error) {
+        if (guard.cancelled) return;
+        if (error instanceof ApiError && error.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        const missing = error instanceof ApiError && error.status === 404;
+        setLoad({
+          status: "error",
+          message: missing ? "Workflow not found." : "The workflow could not be loaded.",
+        });
+      }
+    })();
+    return () => {
+      guard.cancelled = true;
+    };
+  }, [organizationId, workflowId, router]);
+
+  if (load.status === "loading") {
+    return <p className="p-6 text-sm text-muted-foreground">Loading workflow…</p>;
+  }
+  if (load.status === "error") {
+    return (
+      <div role="alert" className="p-6 text-sm">
+        <p className="font-medium text-destructive">{load.message}</p>
+        {load.details?.map((detail) => (
+          <p key={detail}>{detail}</p>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <Editor
+      organizationId={organizationId}
+      workflowId={workflowId}
+      initial={load.loaded}
+      onUnauthorized={() => {
+        router.replace("/login");
+      }}
+    />
+  );
+}
+
+function Editor({
+  organizationId,
+  workflowId,
+  initial,
+  onUnauthorized,
+}: {
+  organizationId: string;
+  workflowId: string;
+  initial: Loaded;
+  onUnauthorized: () => void;
+}) {
+  const [state, setState] = useState<EditorState>(initial.state);
+  const [version, setVersion] = useState<number | null>(initial.version);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [problem, setProblem] = useState<string[]>([]);
+  const [report, setReport] = useState<ValidationReport | null>(null);
+
+  const dirty = isDirty(state);
+  const selectedNode = useMemo(
+    () => state.document.graph.nodes.find((n) => n.id === state.view.selectedNodeId) ?? null,
+    [state.document.graph.nodes, state.view.selectedNodeId],
+  );
+  const issueCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const issue of report?.issues ?? []) {
+      if (issue.node_id) counts[issue.node_id] = (counts[issue.node_id] ?? 0) + 1;
+    }
+    return counts;
+  }, [report]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [dirty]);
+
+  const edit = useCallback((change: (s: EditorState) => EditorState) => {
+    setReport(null);
+    setProblem([]);
+    setState(change);
+  }, []);
+
+  const fail = (error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) onUnauthorized();
+    else if (error instanceof ApiError && error.status === 403) {
+      setProblem(["You do not have permission to change this workflow."]);
+    } else setProblem(["The request failed. Try again."]);
+  };
+
+  const serialize = () => {
+    const result = serializeWorkflow(state);
+    if (!result.ok) setProblem(result.errors);
+    return result.ok ? result.graph : null;
+  };
+
+  const save = async (): Promise<boolean> => {
+    const graph = serialize();
+    if (!graph) return false;
+    setBusy(true);
+    setProblem([]);
+    try {
+      const saved = await saveVersion(organizationId, workflowId, graph);
+      setVersion(saved.version_number);
+      setState((current) => markSaved(current));
+      setNotice(`Saved as version ${String(saved.version_number)}`);
+      return true;
+    } catch (error) {
+      fail(error);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const validate = async (): Promise<ValidationReport | null> => {
+    const graph = serialize();
+    if (!graph) return null;
+    setBusy(true);
+    setProblem([]);
+    try {
+      const result = await validateDefinition(organizationId, workflowId, graph);
+      setReport(result);
+      setNotice(result.valid ? "Validation passed" : "Validation found errors");
+      return result;
+    } catch (error) {
+      fail(error);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Publish = validate on the server, then save a new immutable version if there are no errors. */
+  const publish = async () => {
+    const result = await validate();
+    if (!result) return;
+    if (!result.valid) {
+      setNotice("Publish blocked: fix the validation errors first");
+      return;
+    }
+    if (await save()) setNotice("Published as a new immutable version");
+  };
+
+  const deleteSelection = () => {
+    const { selectedEdgeId, selectedNodeId } = state.view;
+    if (selectedEdgeId) edit((s) => removeEdges(s, [selectedEdgeId]));
+    else if (selectedNodeId) edit((s) => removeNodes(s, [selectedNodeId]));
+  };
+
+  const addAtViewportCenter = (type: NodeType) => {
+    const { viewport } = state.view;
+    const count = state.document.graph.nodes.length;
+    edit((s) =>
+      addNode(s, type, {
+        x: Math.round((-viewport.x + 120) / viewport.zoom + (count % 5) * 24),
+        y: Math.round((-viewport.y + 120) / viewport.zoom + (count % 5) * 24),
+      }),
+    );
+  };
+
+  const doUndo = () => {
+    edit(undo);
+  };
+  const doRedo = () => {
+    edit(redo);
+  };
+  const doLayout = () => {
+    edit(autoLayout);
+  };
+
+  useEditorShortcuts({
+    onSave: () => {
+      if (dirty && !busy) void save();
+    },
+    onUndo: doUndo,
+    onRedo: doRedo,
+    onDelete: deleteSelection,
+    onAutoLayout: doLayout,
+  });
+
+  return (
+    <div className="flex h-screen flex-col">
+      <Toolbar
+        title={initial.title}
+        version={version}
+        dirty={dirty}
+        busy={busy}
+        canUndo={canUndo(state)}
+        canRedo={canRedo(state)}
+        onSave={() => void save()}
+        onValidate={() => void validate()}
+        onPublish={() => void publish()}
+        onUndo={doUndo}
+        onRedo={doRedo}
+        onAutoLayout={doLayout}
+      />
+      <div
+        aria-live="polite"
+        data-testid="notice"
+        className="px-4 py-1 text-xs text-muted-foreground"
+      >
+        {notice}
+      </div>
+      {problem.length > 0 && (
+        <div role="alert" className="border-y bg-destructive/10 px-4 py-2 text-xs text-destructive">
+          {problem.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
+      )}
+      <div className="flex min-h-0 flex-1">
+        <NodePalette onAdd={addAtViewportCenter} />
+        <main className="flex min-w-0 flex-1 flex-col" aria-label="Workflow canvas area">
+          <div className="min-h-0 flex-1" data-testid="canvas">
+            <Canvas
+              state={state}
+              issueCounts={issueCounts}
+              onDropNode={(type, position) => {
+                edit((s) => addNode(s, type, position));
+              }}
+              onConnect={(connection) => {
+                const result = connect(state, connection);
+                if (result.ok) edit(() => result.state);
+                else setNotice(result.reason);
+              }}
+              onPreviewMove={(positions: Record<string, Position>) => {
+                setState((s) => previewMove(s, positions));
+              }}
+              onCommitMove={() => {
+                setState(commitMove);
+              }}
+              onSelectNode={(id) => {
+                setState((s) => selectNode(s, id));
+              }}
+              onSelectEdge={(id) => {
+                setState((s) => selectEdge(s, id));
+              }}
+              onViewportChange={(viewport) => {
+                setState((s) => setViewport(s, viewport));
+              }}
+            />
+          </div>
+          <ValidationResults report={report} />
+        </main>
+        <ConfigPanel
+          node={selectedNode}
+          onConfigChange={(id, patch) => {
+            edit((s) => updateNodeConfig(s, id, patch));
+          }}
+          onRename={(id, label) => {
+            edit((s) => renameNode(s, id, label));
+          }}
+          onDelete={(id) => {
+            edit((s) => removeNodes(s, [id]));
+          }}
+        />
+      </div>
+    </div>
+  );
+}

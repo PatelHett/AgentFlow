@@ -64,6 +64,8 @@ name = "agentflow-api"
 version = "0.1.0"
 source = { editable = "apps/api" }
 dependencies = [
+    { name = "agentflow-workflow-schema" },
+    { name = "agentflow-workflow-validation" },
     { name = "alembic" },
     { name = "fastapi" },
     { name = "psycopg", extra = ["binary"] },
@@ -76,6 +78,8 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agentflow-workflow-schema", editable = "packages/workflow-schema-py" },
+    { name = "agentflow-workflow-validation", editable = "packages/workflow-validation-py" },
     { name = "alembic", specifier = "==1.20.1" },
     { name = "fastapi", specifier = "==0.120.0" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.9" },

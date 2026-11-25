@@ -26,6 +26,10 @@ from app.schemas.organizations import (
 from app.schemas.workflows import (
     ProjectCreate,
     ProjectResponse,
+    ValidateRequest,
+    VersionCreate,
+    VersionResponse,
+    VersionSummary,
     WorkflowCreate,
     WorkflowResponse,
     WorkflowUpdate,
@@ -33,7 +37,9 @@ from app.schemas.workflows import (
 from app.services.auth import Clock, Principal
 from app.services.invitations import InvitationService
 from app.services.organizations import MembershipService, OrganizationService
+from app.services.workflow_versions import WorkflowVersionService
 from app.services.workflows import WorkflowService
+from workflow_schema import ValidationReport
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
@@ -106,6 +112,53 @@ def update_workflow(
     clock: ClockDep,
 ) -> WorkflowResponse:
     return WorkflowService(session, scope, clock).update_workflow(workflow_id, body)
+
+
+@router.get(
+    "/{organization_id}/workflows/{workflow_id}/versions", response_model=list[VersionSummary]
+)
+def list_versions(
+    workflow_id: uuid.UUID, scope: ScopeDep, session: SessionDep
+) -> list[VersionSummary]:
+    return WorkflowVersionService(session, scope).list(workflow_id)
+
+
+@router.post(
+    "/{organization_id}/workflows/{workflow_id}/versions",
+    response_model=VersionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_version(
+    workflow_id: uuid.UUID, body: VersionCreate, scope: ScopeDep, session: SessionDep
+) -> VersionResponse:
+    return WorkflowVersionService(session, scope).create(workflow_id, body)
+
+
+# "latest" is declared before the numeric route so it is not parsed as a version number.
+@router.get(
+    "/{organization_id}/workflows/{workflow_id}/versions/latest", response_model=VersionResponse
+)
+def get_latest_version(
+    workflow_id: uuid.UUID, scope: ScopeDep, session: SessionDep
+) -> VersionResponse:
+    return WorkflowVersionService(session, scope).latest(workflow_id)
+
+
+@router.get(
+    "/{organization_id}/workflows/{workflow_id}/versions/{version_number}",
+    response_model=VersionResponse,
+)
+def get_version(
+    workflow_id: uuid.UUID, version_number: int, scope: ScopeDep, session: SessionDep
+) -> VersionResponse:
+    return WorkflowVersionService(session, scope).get(workflow_id, version_number)
+
+
+@router.post("/{organization_id}/workflows/{workflow_id}/validate", response_model=ValidationReport)
+def validate_definition(
+    workflow_id: uuid.UUID, body: ValidateRequest, scope: ScopeDep, session: SessionDep
+) -> ValidationReport:
+    return WorkflowVersionService(session, scope).validate(workflow_id, body)
 
 
 @router.get("/{organization_id}/members", response_model=list[MemberResponse])

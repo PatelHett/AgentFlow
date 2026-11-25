@@ -3,3 +3,6 @@ packages:
   - "packages/*"
 minimumReleaseAgeExclude:
   - "@types/react@19.3.2"
+  - "@dagrejs/dagre@3.1.4"
+  - "@dagrejs/graphlib@4.0.8"
+  - lucide-react@1.80.0

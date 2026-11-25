@@ -12,7 +12,13 @@ dependencies = [
   "alembic==1.20.1",
   "psycopg[binary]==3.3.9",
   "pyjwt==2.10.1",
+  "agentflow-workflow-schema",
+  "agentflow-workflow-validation",
 ]
+
+[tool.uv.sources]
+agentflow-workflow-schema = { workspace = true }
+agentflow-workflow-validation = { workspace = true }
 
 [build-system]
 requires = ["hatchling==1.27.0"]

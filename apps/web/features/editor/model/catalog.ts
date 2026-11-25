@@ -1,0 +1,186 @@
+import type { DataType, PortField, WorkflowGraph } from "@agentflow/workflow-schema";
+
+export type WorkflowNode = WorkflowGraph["nodes"][number];
+export type NodeType = WorkflowNode["type"];
+export type NodeCategory = WorkflowNode["category"];
+export type Position = WorkflowNode["metadata"]["position"];
+
+/** Sidebar grouping. Independent of the schema category: approvals are "action" nodes there. */
+export type PaletteGroup = "triggers" | "agents" | "actions" | "conditions" | "approvals";
+
+export interface NodeSpec {
+  type: NodeType;
+  label: string;
+  group: PaletteGroup;
+  description: string;
+}
+
+export const PALETTE_GROUPS: { id: PaletteGroup; label: string }[] = [
+  { id: "triggers", label: "Triggers" },
+  { id: "agents", label: "AI Agents" },
+  { id: "actions", label: "Actions" },
+  { id: "conditions", label: "Conditions" },
+  { id: "approvals", label: "Approvals" },
+];
+
+export const NODE_SPECS: NodeSpec[] = [
+  {
+    type: "trigger.manual",
+    label: "Manual trigger",
+    group: "triggers",
+    description: "Start the workflow by hand",
+  },
+  {
+    type: "trigger.schedule",
+    label: "Schedule trigger",
+    group: "triggers",
+    description: "Start the workflow on a cron schedule",
+  },
+  {
+    type: "agent.llm",
+    label: "LLM agent",
+    group: "agents",
+    description: "Reason over the input with a language model",
+  },
+  {
+    type: "action.http",
+    label: "HTTP request",
+    group: "actions",
+    description: "Call an HTTP endpoint",
+  },
+  {
+    type: "action.transform",
+    label: "Transform",
+    group: "actions",
+    description: "Reshape data with an expression",
+  },
+  {
+    type: "condition.branch",
+    label: "Branch",
+    group: "conditions",
+    description: "Route on a true/false expression",
+  },
+  {
+    type: "approval.human",
+    label: "Human approval",
+    group: "approvals",
+    description: "Pause until a person approves",
+  },
+];
+
+export function specFor(type: NodeType): NodeSpec {
+  const spec = NODE_SPECS.find((s) => s.type === type);
+  if (!spec) throw new Error(`unknown node type ${type}`);
+  return spec;
+}
+
+const port = (name: string, type: DataType, required = true): PortField => ({
+  name,
+  type,
+  required,
+});
+
+/** Typed input/output contract of a node type (ADR-005 ports). */
+export interface NodeContract {
+  inputs: PortField[];
+  outputs: PortField[];
+}
+
+export function contractFor(type: NodeType): NodeContract {
+  switch (type) {
+    case "trigger.manual":
+      return { inputs: [], outputs: [port("payload", "object")] };
+    case "trigger.schedule":
+      return { inputs: [], outputs: [port("scheduled_at", "string")] };
+    case "action.http":
+      return { inputs: [port("payload", "object", false)], outputs: [port("body", "any")] };
+    case "action.transform":
+      return { inputs: [port("body", "any")], outputs: [port("result", "any")] };
+    case "condition.branch":
+      return { inputs: [port("result", "any")], outputs: [port("matched", "boolean")] };
+    case "agent.llm":
+      return { inputs: [port("payload", "any", false)], outputs: [port("text", "string")] };
+    case "approval.human":
+      return { inputs: [port("payload", "any", false)], outputs: [port("approved", "boolean")] };
+  }
+}
+
+/** Outgoing handles of a node: conditions branch on `true` / `false`, others have one output. */
+export function sourceHandles(type: NodeType): (string | null)[] {
+  return type === "condition.branch" ? ["true", "false"] : [null];
+}
+
+/** Whether the node type can receive edges (triggers start a workflow and take no input). */
+export function acceptsInput(type: NodeType): boolean {
+  return !type.startsWith("trigger.");
+}
+
+export type ConfigFieldKind = "text" | "textarea" | "select";
+
+export interface ConfigField {
+  key: string;
+  label: string;
+  kind: ConfigFieldKind;
+  required: boolean;
+  options?: string[];
+  help?: string;
+}
+
+/** Form description of each node type's config, mirroring the ADR-005 config models. */
+export function configFieldsFor(type: NodeType): ConfigField[] {
+  switch (type) {
+    case "trigger.manual":
+      return [];
+    case "trigger.schedule":
+      return [
+        { key: "cron", label: "Cron expression", kind: "text", required: true, help: "5 fields" },
+        { key: "timezone", label: "Timezone", kind: "text", required: false },
+      ];
+    case "action.http":
+      return [
+        {
+          key: "method",
+          label: "Method",
+          kind: "select",
+          required: true,
+          options: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+        },
+        { key: "url", label: "URL", kind: "text", required: true },
+        { key: "connection_id", label: "Connection", kind: "text", required: false },
+      ];
+    case "action.transform":
+      return [{ key: "expression", label: "Expression", kind: "textarea", required: true }];
+    case "condition.branch":
+      return [{ key: "expression", label: "Condition", kind: "textarea", required: true }];
+    case "agent.llm":
+      return [
+        { key: "prompt", label: "Prompt", kind: "textarea", required: true },
+        { key: "model", label: "Model", kind: "text", required: false },
+        { key: "connection_id", label: "Connection", kind: "text", required: false },
+      ];
+    case "approval.human":
+      return [{ key: "prompt", label: "Approval prompt", kind: "textarea", required: true }];
+  }
+}
+
+export function buildNode(type: NodeType, id: string, position: Position): WorkflowNode {
+  const { inputs, outputs } = contractFor(type);
+  const metadata = { label: specFor(type).label, description: null, position };
+  const base = { id, inputs, outputs, metadata };
+  switch (type) {
+    case "trigger.manual":
+      return { ...base, type, category: "trigger", config: {} };
+    case "trigger.schedule":
+      return { ...base, type, category: "trigger", config: { cron: "0 9 * * *", timezone: "UTC" } };
+    case "action.http":
+      return { ...base, type, category: "action", config: { method: "GET", url: "" } };
+    case "action.transform":
+      return { ...base, type, category: "action", config: { expression: "" } };
+    case "condition.branch":
+      return { ...base, type, category: "condition", config: { expression: "" } };
+    case "agent.llm":
+      return { ...base, type, category: "agent", config: { prompt: "" } };
+    case "approval.human":
+      return { ...base, type, category: "action", config: { prompt: "" } };
+  }
+}
