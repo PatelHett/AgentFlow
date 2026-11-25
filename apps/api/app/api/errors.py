@@ -6,6 +6,8 @@ from fastapi.responses import JSONResponse
 from app.services.errors import (
     AuthenticationError,
     ConflictError,
+    GenerationFailedError,
+    GenerationUnavailableError,
     InvalidInvitationError,
     NotFoundError,
     PermissionDeniedError,
@@ -43,3 +45,14 @@ def register_exception_handlers(app: FastAPI) -> None:
         _fixed_response(status.HTTP_400_BAD_REQUEST, "invalid or expired invitation"),
     )
     app.add_exception_handler(ConflictError, _fixed_response(status.HTTP_409_CONFLICT, "conflict"))
+    app.add_exception_handler(
+        GenerationUnavailableError,
+        _fixed_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "workflow generation is unavailable: no LLM provider is configured or reachable",
+        ),
+    )
+    app.add_exception_handler(
+        GenerationFailedError,
+        _fixed_response(status.HTTP_502_BAD_GATEWAY, "the model did not return a usable proposal"),
+    )

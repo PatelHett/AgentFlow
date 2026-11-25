@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
 from app.core.config import Settings
 from app.core.database import make_engine, make_session_factory
 from app.repositories.scoped import OrgScope
@@ -80,3 +81,16 @@ def get_org_scope(
 ) -> OrgScope:
     """Turn the path's organization id into an OrgScope only if the principal is a member."""
     return OrganizationService(session).open_scope(principal, organization_id)
+
+
+def get_llm_settings() -> OpenAISettings:
+    return OpenAISettings()
+
+
+def get_llm_provider(
+    settings: Annotated[OpenAISettings, Depends(get_llm_settings)],
+) -> LLMProvider | None:
+    """None when no API key is configured; the service answers 503 after authorizing the caller."""
+    if settings.openai_api_key is None:
+        return None
+    return OpenAIProvider(settings)

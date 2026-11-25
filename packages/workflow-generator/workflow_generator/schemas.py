@@ -1,0 +1,66 @@
+"""Strict schemas: ``ModelOutput`` is what the model may say, ``WorkflowProposal`` what we return.
+
+The model-output schema forbids unknown fields everywhere, so a model that adds ``permissions``,
+``role``, ``tools``, ``execute`` and similar keys is rejected instead of being silently ignored.
+"""
+
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from workflow_generator.registry import NodeTypeName
+from workflow_schema import ValidationReport
+from workflow_schema.models import ID_PATTERN
+
+MAX_NODES = 30
+MAX_EDGES = 60
+Sentence = Annotated[str, Field(min_length=1, max_length=400)]
+NodeId = Annotated[str, Field(pattern=ID_PATTERN)]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class ModelNode(_Strict):
+    id: NodeId
+    type: NodeTypeName
+    label: Annotated[str, Field(min_length=1, max_length=200)]
+    explanation: Sentence
+    config: dict[str, Any]
+
+
+class ModelEdge(_Strict):
+    source: NodeId
+    target: NodeId
+    source_handle: Literal["true", "false"] | None = None
+
+
+WarningKind = Literal["unsupported_integration", "unsupported_operation", "assumption"]
+
+
+class GenerationWarning(_Strict):
+    kind: WarningKind
+    message: Sentence
+
+
+class ModelOutput(_Strict):
+    nodes: Annotated[list[ModelNode], Field(max_length=MAX_NODES)]
+    edges: Annotated[list[ModelEdge], Field(max_length=MAX_EDGES)] = []
+    warnings: Annotated[list[GenerationWarning], Field(max_length=20)] = []
+    clarification_questions: Annotated[list[Sentence], Field(max_length=10)] = []
+
+
+class NodeExplanation(_Strict):
+    node_id: str
+    explanation: str
+
+
+class WorkflowProposal(_Strict):
+    """A suggestion only. Nothing is saved or executed; the user must edit and save explicitly."""
+
+    graph: dict[str, Any]
+    explanations: list[NodeExplanation]
+    warnings: list[GenerationWarning]
+    clarification_questions: list[str]
+    validation: ValidationReport
