@@ -25,7 +25,7 @@ format:
 	pnpm format
 
 typecheck:
-	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests
+	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests packages/llm/src packages/llm/tests infrastructure/tests
 	pnpm typecheck
 
 test:
