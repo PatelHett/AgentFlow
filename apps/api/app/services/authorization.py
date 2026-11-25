@@ -13,11 +13,17 @@ class Permission(StrEnum):
     WORKFLOW_WRITE = "workflow:write"
     MEMBERS_MANAGE = "members:manage"
     INVITATIONS_MANAGE = "invitations:manage"
+    INTEGRATIONS_READ = "integrations:read"
+    INTEGRATIONS_MANAGE = "integrations:manage"
 
 
-_READ = {Permission.ORG_READ, Permission.WORKFLOW_READ}
+_READ = {Permission.ORG_READ, Permission.WORKFLOW_READ, Permission.INTEGRATIONS_READ}
 _WRITE = _READ | {Permission.WORKFLOW_WRITE}
-_ADMIN = _WRITE | {Permission.MEMBERS_MANAGE, Permission.INVITATIONS_MANAGE}
+_ADMIN = _WRITE | {
+    Permission.MEMBERS_MANAGE,
+    Permission.INVITATIONS_MANAGE,
+    Permission.INTEGRATIONS_MANAGE,
+}
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.VIEWER: frozenset(_READ),

@@ -202,7 +202,9 @@ def test_creating_an_organization_makes_the_creator_its_owner(client: TestClient
 
 
 def test_every_route_except_the_public_ones_requires_authentication() -> None:
-    public = {"/health", "/auth/login", "/auth/refresh"}
+    # The OAuth callback is a browser redirect without a bearer token: it is authenticated by the
+    # single-use `state` it carries (ADR-013).
+    public = {"/health", "/auth/login", "/auth/refresh", "/integrations/{provider}/callback"}
     app = create_app()
 
     unprotected = []

@@ -1,20 +1,24 @@
 import datetime as dt
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from functools import lru_cache
 from typing import Annotated
 
+import httpx
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from agentflow_integrations import CredentialCipher, GmailConnector, GoogleClientConfig
+from agentflow_integrations.connector import Connector
 from app.core.config import Settings
 from app.core.database import make_engine, make_session_factory
 from app.repositories.scoped import OrgScope
 from app.services.auth import AuthService, Clock, Principal
 from app.services.errors import AuthenticationError
 from app.services.health import HealthService
+from app.services.integrations import ConnectionService
 from app.services.oidc import OidcProvider, build_provider
 from app.services.organizations import OrganizationService
 
@@ -80,3 +84,52 @@ def get_org_scope(
 ) -> OrgScope:
     """Turn the path's organization id into an OrgScope only if the principal is a member."""
     return OrganizationService(session).open_scope(principal, organization_id)
+
+
+@lru_cache
+def _http_client() -> httpx.Client:
+    return httpx.Client(timeout=httpx.Timeout(10.0), follow_redirects=False)
+
+
+def get_http_client() -> httpx.Client:
+    return _http_client()
+
+
+def get_connectors(
+    settings: Annotated[Settings, Depends(get_settings)],
+    http: Annotated[httpx.Client, Depends(get_http_client)],
+) -> Mapping[str, Connector]:
+    """Connectors that are configured on this server (a provider without credentials is absent)."""
+    connectors: dict[str, Connector] = {}
+    if settings.google_client_id and settings.google_client_secret is not None:
+        config = GoogleClientConfig(
+            client_id=settings.google_client_id,
+            client_secret=settings.google_client_secret.get_secret_value(),
+            redirect_uri=settings.google_redirect_uri,
+        )
+        connectors["gmail"] = GmailConnector(config, http)
+    return connectors
+
+
+def get_cipher(settings: Annotated[Settings, Depends(get_settings)]) -> CredentialCipher | None:
+    if settings.encryption_keys is None:
+        return None
+    return CredentialCipher.from_setting(settings.encryption_keys.get_secret_value())
+
+
+def get_connection_service(
+    scope: Annotated[OrgScope, Depends(get_org_scope)],
+    session: Annotated[Session, Depends(get_db_session)],
+    clock: Annotated[Clock, Depends(get_clock)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    connectors: Annotated[Mapping[str, Connector], Depends(get_connectors)],
+    cipher: Annotated[CredentialCipher | None, Depends(get_cipher)],
+) -> ConnectionService:
+    return ConnectionService(
+        session,
+        scope,
+        clock,
+        connectors,
+        cipher,
+        dt.timedelta(seconds=settings.oauth_state_ttl_seconds),
+    )

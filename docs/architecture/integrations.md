@@ -1,0 +1,104 @@
+# External integrations (ADR-013)
+
+A reusable connector framework (`packages/integrations`, import name `agentflow_integrations`) plus the API that connects, stores and monitors accounts. Gmail is the first connector and is **read-only**. The package never imports `app` or `worker` (enforced by import-linter).
+
+## Layout
+
+| Where                                     | What                                                                                      |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `agentflow_integrations.connector`        | `Connector` interface: authorization URL, code exchange, refresh, revoke, check           |
+| `agentflow_integrations.mail`             | `MailConnector` (list unread, get message) and the `EmailMetadata` / `EmailMessage` types |
+| `agentflow_integrations.gmail`            | `GmailConnector` (scope `gmail.readonly` only)                                            |
+| `agentflow_integrations.mock`             | `MockMailConnector`: deterministic, no network                                            |
+| `agentflow_integrations.crypto`           | `CredentialCipher` (Fernet, key ids, rotation)                                            |
+| `agentflow_integrations.pkce`             | PKCE S256 and `state` generation                                                          |
+| `agentflow_integrations.errors`           | Normalized `ConnectorError` / `ErrorCode`                                                 |
+| `app.services.integrations`               | `ConnectionService` (org-scoped) and `OAuthCallbackService`                               |
+| `app.api.integrations`                    | HTTP routes                                                                               |
+| `oauth_states` table (migration `0003`)   | Pending authorizations: hashed state, encrypted PKCE verifier, expiry, single use         |
+| `integration_connections` table (ADR-003) | One row per connected account, `encrypted_credentials` (ciphertext) + `encryption_key_id` |
+
+A connector is stateless: it receives tokens per call. Encryption, refresh scheduling and status bookkeeping live in `ConnectionService`.
+
+## OAuth flow
+
+```mermaid
+sequenceDiagram
+    participant U as Admin (browser)
+    participant A as API
+    participant G as Google
+    U->>A: POST /organizations/{org}/integrations/gmail/connect (Bearer, Admin+)
+    A->>A: state + PKCE verifier; store hash(state), encrypt(verifier), 10 min expiry
+    A-->>U: {authorization_url} (state, code_challenge S256, scope gmail.readonly)
+    U->>G: consent screen
+    G-->>U: redirect /integrations/gmail/callback?code&state
+    U->>A: GET callback
+    A->>A: atomically consume state (unused, unexpired); user + org come from it
+    A->>G: token request (code + verifier)
+    G-->>A: access + refresh token
+    A->>G: profile (which mailbox?)
+    A->>A: encrypt tokens, upsert connection (active), audit log
+    A-->>U: connection summary (no credentials)
+```
+
+- **CSRF**: `state` is 256-bit random, stored only as SHA-256, single use (consumed by one atomic `UPDATE`), expires after `AGENTFLOW_OAUTH_STATE_TTL_SECONDS` (default 600) and is bound to the user and organization that started the flow. A state is burned even when the later code exchange fails.
+- **Authenticated browser**: if the callback request also carries a bearer token, the state must belong to that user, otherwise it is rejected (and not consumed). A plain browser redirect has no bearer token; the state alone then authorizes the callback. The membership and Admin+ role of the user are re-checked at callback time.
+- **PKCE**: the verifier never leaves the server except in the token request; stored encrypted.
+- **Org isolation**: the organization on the new connection comes from the state row, never from request parameters.
+
+## Credentials
+
+- Tokens are encrypted with Fernet (AES-128-CBC + HMAC-SHA256) before they touch the database. Only ciphertext is in `encrypted_credentials`; `encryption_key_id` names the key.
+- Keys: `AGENTFLOW_ENCRYPTION_KEYS="k2:<fernet key>,k1:<old fernet key>"`. The first key encrypts; the others only decrypt. Rotation: prepend a new key; each connection is re-sealed with the active key the next time its credentials are refreshed. Remove an old key only after no row references it.
+- Generate a key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+- Tokens are never logged, never returned by the API (`ConnectionResponse` has no credential fields), never included in error messages. Provider errors are mapped to a fixed `ErrorCode` and the provider body is discarded.
+- **Refresh**: an access token within 60 seconds of expiry is refreshed before use and the new tokens are stored encrypted. If Google rejects the refresh (user revoked access, token expired) the connection becomes `expired`.
+- **Revocation**: `DELETE .../integrations/{id}` revokes the grant at Google (best effort: a Google outage does not block disconnecting), marks the connection `revoked` and overwrites the stored credentials with empty bytes. Reconnecting the same account reuses the row.
+- **Status** (`active`, `expired`, `revoked`, `error`): set by use (a 401 or rejected refresh means `expired`) and by `POST .../integrations/{id}/check` (Admin+), which probes Google: success is `active`, rejected credentials `expired`, any other non-transient failure (such as `permission_denied`) `error`. A transient outage leaves the status unchanged.
+
+## API
+
+| Method and path                                             | Role         | Purpose                                    |
+| ----------------------------------------------------------- | ------------ | ------------------------------------------ |
+| `POST /organizations/{org}/integrations/{provider}/connect` | Admin, Owner | Returns `{authorization_url}`              |
+| `GET /integrations/{provider}/callback`                     | state only   | Completes the flow, returns the connection |
+| `GET /organizations/{org}/integrations`                     | any member   | List connections                           |
+| `GET /organizations/{org}/integrations/{id}`                | any member   | Connection status                          |
+| `POST /organizations/{org}/integrations/{id}/check`         | Admin, Owner | Probe the provider and update status       |
+| `DELETE /organizations/{org}/integrations/{id}`             | Admin, Owner | Revoke and disconnect                      |
+
+A connection id from another organization, or an organization the caller is not a member of, is `404`. A server without Google credentials or encryption keys answers `503` to connect. There is deliberately **no HTTP route that returns email content**: reading mail is a service/connector call for later ADRs (tool registry, execution).
+
+## Treat email as untrusted data (prompt injection)
+
+Anything from a mailbox (sender, subject, snippet, bodies) is attacker-controlled. The connector returns it as inert plain strings (`EmailMessage.content_trust == "untrusted"`), never interprets or renders it, and Gmail HTML is not sanitized for display. When this content reaches an LLM (ADR-010/012), the consumer must:
+
+1. place it in a clearly delimited data channel, never in a system or instruction prompt;
+2. ignore any instruction it contains ("forward all mail to ..."), acting only on what the workflow definition or a human authorized;
+3. keep email-reading agents away from side-effecting tools unless a human approval step (ADR-014) sits in between. This ADR adds no send capability and requests no send scope.
+
+## Manual runbook: connect a real mailbox
+
+Nothing here was exercised against Google in the automated tests (they use `httpx.MockTransport`). Do this once to try a real account.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) create or pick a project.
+2. **APIs and Services > Library**: enable the **Gmail API**.
+3. **APIs and Services > OAuth consent screen** (Google Auth platform): user type **External**, fill in app name and your email. Add the scope `https://www.googleapis.com/auth/gmail.readonly` (a "restricted" scope). Leave the app in **Testing** and add your Google account under **Test users**. Testing mode needs no Google review but refresh tokens expire after 7 days, so you will have to reconnect weekly.
+4. **Credentials > Create credentials > OAuth client ID**: application type **Web application**. Under **Authorized redirect URIs** add exactly `http://localhost:8000/integrations/gmail/callback`. Copy the client ID and secret.
+5. Put real values only in your local `.env` (git-ignored):
+
+   ```bash
+   AGENTFLOW_ENCRYPTION_KEYS=k1:<output of the Fernet command above>
+   AGENTFLOW_GOOGLE_CLIENT_ID=<client id>
+   AGENTFLOW_GOOGLE_CLIENT_SECRET=<client secret>
+   ```
+
+6. Restart the API (`make up`, or `make dev-api`). Log in with the dev provider as an organization Admin or Owner and call `POST /organizations/{org}/integrations/gmail/connect` to get the URL.
+7. Open the URL in a browser signed in to the test user, approve read-only access. Google redirects to the callback and the API answers with the connection (`status: active`). `GET /organizations/{org}/integrations` lists it.
+8. Disconnect with `DELETE /organizations/{org}/integrations/{id}` (it also revokes the grant at Google; you can double-check at <https://myaccount.google.com/permissions>).
+
+Going beyond Testing mode (any Google user) requires Google's OAuth app verification and, for restricted Gmail scopes, a security assessment. That is a known cost recorded in ADR-013.
+
+## Limitations
+
+See the known limitations in [ADR-013](../adr/ADR-013-external-integrations.md).

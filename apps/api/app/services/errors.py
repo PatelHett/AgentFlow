@@ -16,3 +16,15 @@ class InvalidInvitationError(Exception):
 
 class ConflictError(Exception):
     """The request conflicts with current state, e.g. removing the last owner: HTTP 409."""
+
+
+class InvalidOAuthStateError(Exception):
+    """Unknown, used, expired or foreign OAuth state, or a failed code exchange: HTTP 400."""
+
+
+class IntegrationNotConfiguredError(Exception):
+    """The provider or encryption key is not configured on this server: HTTP 503."""
+
+
+class ConnectionUnusableError(Exception):
+    """The connection is expired or revoked and must be reconnected: HTTP 409."""

@@ -6,7 +6,10 @@ from fastapi.responses import JSONResponse
 from app.services.errors import (
     AuthenticationError,
     ConflictError,
+    ConnectionUnusableError,
+    IntegrationNotConfiguredError,
     InvalidInvitationError,
+    InvalidOAuthStateError,
     NotFoundError,
     PermissionDeniedError,
 )
@@ -43,3 +46,15 @@ def register_exception_handlers(app: FastAPI) -> None:
         _fixed_response(status.HTTP_400_BAD_REQUEST, "invalid or expired invitation"),
     )
     app.add_exception_handler(ConflictError, _fixed_response(status.HTTP_409_CONFLICT, "conflict"))
+    app.add_exception_handler(
+        InvalidOAuthStateError,
+        _fixed_response(status.HTTP_400_BAD_REQUEST, "invalid or expired authorization"),
+    )
+    app.add_exception_handler(
+        IntegrationNotConfiguredError,
+        _fixed_response(status.HTTP_503_SERVICE_UNAVAILABLE, "integration is not configured"),
+    )
+    app.add_exception_handler(
+        ConnectionUnusableError,
+        _fixed_response(status.HTTP_409_CONFLICT, "connection must be reconnected"),
+    )

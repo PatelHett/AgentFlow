@@ -118,6 +118,14 @@ class AgentDefinitionRepository(ScopedRepository[AgentDefinition]):
 class IntegrationConnectionRepository(ScopedRepository[IntegrationConnection]):
     model = IntegrationConnection
 
+    def find_account(self, provider: str, external_account_id: str) -> IntegrationConnection | None:
+        return self.session.scalars(
+            self._scoped().where(
+                IntegrationConnection.provider == provider,
+                IntegrationConnection.external_account_id == external_account_id,
+            )
+        ).one_or_none()
+
 
 class WorkflowExecutionRepository(ScopedRepository[WorkflowExecution]):
     model = WorkflowExecution
