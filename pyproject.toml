@@ -17,9 +17,10 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["apps/api", "apps/worker", "packages/workflow-schema-py", "packages/workflow-validation-py", "packages/llm"]
+members = ["apps/api", "apps/worker", "packages/workflow-schema-py", "packages/workflow-validation-py", "packages/llm", "packages/agent-runtime"]
 
 [tool.uv.sources]
+agentflow-agents = { workspace = true }
 agentflow-api = { workspace = true }
 agentflow-worker = { workspace = true }
 agentflow-workflow-schema = { workspace = true }
@@ -35,7 +36,7 @@ extend-exclude = [".venv", "node_modules", ".claude", ".agents"]
 select = ["E", "F", "I", "UP", "B", "SIM", "N", "S", "ANN"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "worker", "workflow_schema", "workflow_validation", "agentflow_llm"]
+known-first-party = ["app", "worker", "workflow_schema", "workflow_validation", "agentflow_llm", "agentflow_agents"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "ANN"]
@@ -44,17 +45,17 @@ known-first-party = ["app", "worker", "workflow_schema", "workflow_validation", 
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-mypy_path = "apps/api:apps/worker:infrastructure/tests:apps/api/tests/db:packages/workflow-schema-py:packages/workflow-validation-py:packages/llm/src:packages/llm/tests"
+mypy_path = "apps/api:apps/worker:infrastructure/tests:apps/api/tests/db:packages/workflow-schema-py:packages/workflow-validation-py:packages/llm/src:packages/llm/tests:packages/agent-runtime/src:packages/agent-runtime/tests"
 explicit_package_bases = true
 namespace_packages = true
 
 [tool.pytest.ini_options]
-testpaths = ["apps/api/tests", "apps/worker/tests", "packages/workflow-schema-py/tests", "packages/workflow-validation-py/tests", "packages/llm/tests"]
-pythonpath = ["infrastructure/tests", "apps/api/tests/db", "packages/llm/tests"]
+testpaths = ["apps/api/tests", "apps/worker/tests", "packages/workflow-schema-py/tests", "packages/workflow-validation-py/tests", "packages/llm/tests", "packages/agent-runtime/tests"]
+pythonpath = ["infrastructure/tests", "apps/api/tests/db", "packages/llm/tests", "packages/agent-runtime/tests"]
 addopts = "-ra --import-mode=importlib"
 
 [tool.importlinter]
-root_packages = ["app", "worker", "workflow_schema", "workflow_validation", "agentflow_llm"]
+root_packages = ["app", "worker", "workflow_schema", "workflow_validation", "agentflow_llm", "agentflow_agents"]
 include_external_packages = false
 
 [[tool.importlinter.contracts]]
@@ -99,4 +100,10 @@ forbidden_modules = ["app", "worker"]
 name = "Shared workflow validation package never imports the API or the worker"
 type = "forbidden"
 source_modules = ["workflow_validation"]
+forbidden_modules = ["app", "worker"]
+
+[[tool.importlinter.contracts]]
+name = "Shared agent runtime never imports the API or the worker"
+type = "forbidden"
+source_modules = ["agentflow_agents"]
 forbidden_modules = ["app", "worker"]
