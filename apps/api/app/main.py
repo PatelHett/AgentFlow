@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.api import (
     auth,
+    billing,
     executions,
     generation,
     health,
@@ -25,6 +26,8 @@ def create_app() -> FastAPI:
     app.include_router(integrations.callback_router)
     app.include_router(executions.router)
     app.include_router(schedules.router)
+    app.include_router(billing.org_router)
+    app.include_router(billing.webhook_router)
     return app
 
 

@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 
 from app.services.errors import (
     AuthenticationError,
+    BillingUnavailableError,
     ConflictError,
     ConnectionUnusableError,
     DispatchError,
@@ -16,7 +17,9 @@ from app.services.errors import (
     InvalidOAuthStateError,
     NotFoundError,
     PermissionDeniedError,
+    QuotaExceededError,
     UnprocessableError,
+    WebhookRejectedError,
 )
 
 Handler = Callable[[Request, Exception], Awaitable[JSONResponse]]
@@ -38,8 +41,42 @@ async def _unprocessable(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"detail": str(exc)}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
+# Concurrency limits clear by themselves when a run finishes (429); the others need an upgrade
+# or the next billing period (402). The body only ever contains plan facts.
+RATE_LIMITED_RESOURCES = {"concurrent_executions"}
+
+
+async def _quota_exceeded(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, QuotaExceededError):
+        raise exc
+    code = (
+        status.HTTP_429_TOO_MANY_REQUESTS
+        if exc.resource in RATE_LIMITED_RESOURCES
+        else status.HTTP_402_PAYMENT_REQUIRED
+    )
+    return JSONResponse(
+        {
+            "detail": f"plan limit reached: {exc.resource}",
+            "code": "quota_exceeded",
+            "resource": exc.resource,
+            "limit": exc.limit,
+            "used": exc.used,
+            "plan": exc.plan,
+        },
+        status_code=code,
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(UnprocessableError, _unprocessable)
+    app.add_exception_handler(QuotaExceededError, _quota_exceeded)
+    app.add_exception_handler(
+        WebhookRejectedError, _fixed_response(status.HTTP_400_BAD_REQUEST, "invalid webhook")
+    )
+    app.add_exception_handler(
+        BillingUnavailableError,
+        _fixed_response(status.HTTP_503_SERVICE_UNAVAILABLE, "billing is not configured"),
+    )
     app.add_exception_handler(
         AuthenticationError,
         _fixed_response(

@@ -14,6 +14,7 @@ from typing import Any, cast
 
 import pytest
 from auth_helpers import bearer, login, login_headers
+from billing_helpers import real_time_clock  # noqa: F401  (fixture)
 from db_support import Builder
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -524,6 +525,45 @@ def test_run_now_starts_an_execution_through_the_normal_execution_path(
         text("select schedule_id from workflow_executions where id = :e"), {"e": body["id"]}
     ).scalar_one()
     assert str(linked) == schedule_id
+
+
+def seed_runs(session: Session, tenant: Tenant, count: int, error: str | None) -> None:
+    session.execute(
+        text(
+            "insert into workflow_executions (organization_id, workflow_id, workflow_version_id, "
+            "trigger_type, temporal_workflow_id, status, error, created_at) "
+            "select :o, :w, :v, 'schedule', 'seed-' || gen_random_uuid()::text, 'COMPLETED', "
+            "cast(:e as jsonb), clock_timestamp() from generate_series(1, :n)"
+        ),
+        {"o": tenant.org, "w": tenant.workflow, "v": tenant.version, "n": count, "e": error},
+    )
+
+
+@pytest.mark.usefixtures("real_time_clock")
+def test_scheduled_fires_count_against_the_plan_quota_and_run_now_is_refused_at_the_limit(
+    client: TestClient, alpha: Tenant, dispatcher: FakeDispatcher, session: Session
+) -> None:
+    schedule_id = created_id(client, alpha)
+    seed_runs(session, alpha, 100, None)  # the free plan allows 100 runs a month
+
+    response = client.post(alpha.url(f"/{schedule_id}/run"), headers=alpha.headers)
+
+    assert response.status_code == 402
+    assert response.json()["resource"] == "executions"
+    assert dispatcher.started == []
+
+
+@pytest.mark.usefixtures("real_time_clock")
+def test_dropped_scheduled_fires_do_not_use_up_the_quota(
+    client: TestClient, alpha: Tenant, dispatcher: FakeDispatcher, session: Session
+) -> None:
+    schedule_id = created_id(client, alpha)
+    seed_runs(session, alpha, 100, json.dumps({"type": "MissedSchedule", "message": "late"}))
+
+    response = client.post(alpha.url(f"/{schedule_id}/run"), headers=alpha.headers)
+
+    assert response.status_code == 201
+    assert len(dispatcher.started) == 1
 
 
 def seed_fire(

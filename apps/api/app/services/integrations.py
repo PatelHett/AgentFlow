@@ -45,6 +45,7 @@ from app.services.errors import (
     NotFoundError,
     PermissionDeniedError,
 )
+from app.services.quotas import QuotaService
 from app.services.tokens import hash_token
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,7 @@ class ConnectionService:
     def start_connect(self, provider: str) -> str:
         require(self._scope, Permission.INTEGRATIONS_MANAGE)
         connector, cipher = _connector_for(self._connectors, self._cipher, provider)
+        QuotaService(self._db, self._scope.organization_id, self._clock).admit_integration()
         state, pkce = generate_state(), generate_pkce()
         sealed = cipher.encrypt_text(pkce.verifier)
         OAuthStateRepository(self._db).create(
@@ -307,6 +309,10 @@ class OAuthCallbackService:
             "connected_by_id": scope.user_id,
             "last_checked_at": now,
         }
+        if row is None or row.status == ConnectionStatus.REVOKED.value:
+            # A new (or reactivated) account takes a slot; refreshing a live one does not. The
+            # subscription lock taken here is held until the commit below.
+            QuotaService(self._db, scope.organization_id, self._clock).admit_integration()
         if row is None:
             row = repo.add(
                 provider=provider, external_account_id=account.external_account_id, **fields

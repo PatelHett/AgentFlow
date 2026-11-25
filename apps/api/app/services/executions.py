@@ -38,6 +38,7 @@ from app.services.pagination import (
     encode_seq_cursor,
     encode_time_cursor,
 )
+from app.services.quotas import QuotaService
 
 TERMINAL = {ExecutionStatus.COMPLETED, ExecutionStatus.FAILED, ExecutionStatus.CANCELLED}
 
@@ -77,6 +78,7 @@ class ExecutionService:
         self._workflows = WorkflowRepository(session, scope)
         self._versions = WorkflowVersionRepository(session, scope)
         self._audit = AuditLogRepository(session, scope)
+        self._quotas = QuotaService(session, scope.organization_id, clock)
 
     def start(self, body: ExecutionCreate, trace_id: str | None = None) -> ExecutionResponse:
         require(self._scope, Permission.EXECUTION_RUN)
@@ -116,6 +118,9 @@ class ExecutionService:
         schedule_id: uuid.UUID | None = None,
         trace_id: str | None = None,
     ) -> ExecutionResponse:
+        # Every execution (manual, run-now, scheduled) counts against the plan; this locks the
+        # subscription row until the commit below.
+        self._quotas.admit_execution()
         execution_id = uuid.uuid4()
         row = self._executions.add(
             id=execution_id,

@@ -12,8 +12,9 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from billing_helpers import acme, billing_dispatcher, real_time_clock  # noqa: F401
 from cryptography.fernet import Fernet
-from db_support import TEST_SIGNING_KEY, Builder, FakeClock, alembic_config
+from db_support import TEST_SIGNING_KEY, TEST_WEBHOOK_SECRET, Builder, FakeClock, alembic_config
 from fake_google import FakeGoogle
 from fastapi.testclient import TestClient
 from integration_helpers import Org, make_org
@@ -116,6 +117,7 @@ def api_settings(throwaway_database: URL) -> Settings:
         # without depending on AGENTFLOW_DATABASE_URL being exported in the caller's shell.
         database_url=throwaway_database.render_as_string(hide_password=False),
         auth_signing_key=SecretStr(TEST_SIGNING_KEY),
+        billing_webhook_secret=SecretStr(TEST_WEBHOOK_SECRET),
         encryption_keys=SecretStr(f"test-key:{Fernet.generate_key().decode()}"),
         google_client_id="test-client-id.apps.googleusercontent.com",
         google_client_secret=SecretStr("test-client-secret"),
