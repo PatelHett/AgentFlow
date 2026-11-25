@@ -44,3 +44,26 @@ class ConnectionUnusableError(Exception):
 
 class DispatchError(Exception):
     """The execution engine (Temporal) could not be reached or refused the request: HTTP 503."""
+
+
+class QuotaExceededError(Exception):
+    """The organization's plan does not allow another unit of ``resource`` (ADR-017).
+
+    HTTP 402 for plan limits (executions, tokens, integrations: upgrade or wait for the next
+    period) and 429 for ``concurrent_executions`` (a run finishing frees a slot).
+    """
+
+    def __init__(self, resource: str, limit: int, used: int, plan: str) -> None:
+        super().__init__(f"plan limit reached: {resource}")
+        self.resource = resource
+        self.limit = limit
+        self.used = used
+        self.plan = plan
+
+
+class WebhookRejectedError(Exception):
+    """A billing webhook failed signature, freshness or payload validation: HTTP 400."""
+
+
+class BillingUnavailableError(Exception):
+    """Billing is not configured on this server (e.g. no webhook secret): HTTP 503."""

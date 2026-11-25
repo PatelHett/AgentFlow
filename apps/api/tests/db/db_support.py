@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 API_ROOT = Path(__file__).resolve().parents[2]
 
 TEST_SIGNING_KEY = "test-only-signing-key-0123456789-abcdefghijklmnop"
+TEST_WEBHOOK_SECRET = "test-only-billing-webhook-secret-0123456789"
 
 
 class FakeClock:

@@ -22,7 +22,7 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [014](ADR-014-human-approval-system.md) | Human approval system | 5 – Safety and Automation | Critical | Proposed |
 | [015](ADR-015-workflow-scheduling.md) | Workflow scheduling | 5 – Safety and Automation | High | Proposed |
 | [016](ADR-016-execution-logs-and-observability.md) | Execution logs and observability | 5 – Safety and Automation | High | Implemented (pending approval) |
-| [017](ADR-017-usage-limits-and-billing.md) | Usage limits and billing | 6 – Product Completion | Medium | Proposed |
+| [017](ADR-017-usage-limits-and-billing.md) | Usage limits and billing | 6 – Product Completion | Medium | Implemented (pending approval) |
 | [018](ADR-018-production-security-and-deployment.md) | Production security and deployment | 6 – Product Completion | Critical | Proposed |
 
 ## Per-ADR workflow

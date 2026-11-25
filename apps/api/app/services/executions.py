@@ -38,6 +38,7 @@ from app.services.pagination import (
     encode_seq_cursor,
     encode_time_cursor,
 )
+from app.services.quotas import QuotaService
 
 TERMINAL = {ExecutionStatus.COMPLETED, ExecutionStatus.FAILED, ExecutionStatus.CANCELLED}
 
@@ -77,6 +78,7 @@ class ExecutionService:
         self._workflows = WorkflowRepository(session, scope)
         self._versions = WorkflowVersionRepository(session, scope)
         self._audit = AuditLogRepository(session, scope)
+        self._quotas = QuotaService(session, scope.organization_id, clock)
 
     def start(self, body: ExecutionCreate, trace_id: str | None = None) -> ExecutionResponse:
         require(self._scope, Permission.EXECUTION_RUN)
@@ -86,6 +88,7 @@ class ExecutionService:
         if workflow.archived_at is not None:
             raise ConflictError("archived workflows cannot be run")
         version_id = self._resolve_version(body)
+        self._quotas.admit_execution()  # locks the subscription row until the commit below
         execution_id = uuid.uuid4()
         row = self._executions.add(
             id=execution_id,

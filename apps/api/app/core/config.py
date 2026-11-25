@@ -39,3 +39,9 @@ class Settings(BaseSettings):
     stream_token_ttl_seconds: int = Field(default=60, gt=0)
     stream_poll_interval_seconds: float = Field(default=0.5, gt=0)
     stream_max_seconds: int = Field(default=900, gt=0)  # then the stream ends; clients reconnect
+
+    # Billing (ADR-017). The webhook secret has no default: while it is empty, the webhook
+    # endpoint refuses every request (503) instead of accepting unsigned ones.
+    billing_provider: Literal["mock"] = "mock"
+    billing_webhook_secret: SecretStr | None = None
+    billing_webhook_tolerance_seconds: int = Field(default=300, gt=0)

@@ -68,3 +68,8 @@ class ActorType(StrEnum):
 
 class IntegrationProvider(StrEnum):
     GMAIL = "gmail"
+
+
+class PlanKey(StrEnum):
+    FREE = "free"
+    PRO = "pro"

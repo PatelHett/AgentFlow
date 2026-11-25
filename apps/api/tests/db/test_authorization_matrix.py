@@ -213,6 +213,8 @@ def test_every_route_except_the_public_ones_requires_authentication() -> None:
         "/auth/login",
         "/auth/refresh",
         "/integrations/{provider}/callback",
+        # Billing webhooks are authenticated by their HMAC signature (ADR-017).
+        "/billing/webhooks/{provider}",
         stream,
     }
     app = create_app()
