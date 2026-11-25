@@ -1,6 +1,6 @@
 # ADR-009: Natural-language workflow generator
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 3 – AI Intelligence
 - **Priority:** Critical
 - **Depends on:** ADR-007, ADR-008
@@ -35,10 +35,10 @@ Users describe automations in plain English; AI output is untrusted and must be 
 
 ## Acceptance tests
 
-- [ ] Multiple workflow descriptions; ambiguous instructions; unsupported integrations.
-- [ ] Malformed LLM output; schema violations; prompt injection.
-- [ ] Deterministic validation; mocked LLM responses.
-- [ ] Evaluation dataset of at least 30 requests (run with real model separately).
+- [x] Multiple workflow descriptions; ambiguous instructions; unsupported integrations.
+- [x] Malformed LLM output; schema violations; prompt injection.
+- [x] Deterministic validation; mocked LLM responses.
+- [ ] Evaluation dataset of at least 30 requests (run with real model separately). The 36-case dataset, the mocked harness and the opt-in real-model script exist; the real-model run has NOT been performed (no API key available), so this stays open.
 
 ## Security considerations
 
@@ -48,15 +48,51 @@ Users describe automations in plain English; AI output is untrusted and must be 
 
 ## Implementation notes
 
-_To be completed after implementation._
+- New shared package `packages/workflow-generator` (`workflow_generator`), depending on
+  `agentflow_llm`, `workflow_schema`, `workflow_validation`; import-linter forbids it from
+  importing `app`/`worker`. Design and trust model: `docs/architecture/generator.md`.
+- `WorkflowGenerator.generate(description)` makes one `complete_structured` call against a strict
+  schema (`ModelOutput`, unknown fields forbidden, node type a `Literal` of the 7 registered
+  types), validates each node config with the ADR-005 config models, rejects `connection_id` and
+  `model` in configs, assembles the canonical graph itself (category, ports, layout, edge ids) and
+  attaches the ADR-007 report. Warnings come from the model plus a keyword backstop for known
+  unsupported integrations.
+- `POST /organizations/{org}/workflows/generate` (`app/api/generation.py`, `app/services/generation.py`):
+  requires `workflow:write` (Editor+), persists nothing, 503 without an LLM provider key, 502 for
+  unusable model output. Provider via `get_llm_provider` dependency (overridable in tests).
+- Evaluation: `workflow_generator.evaluation` (36 cases, 6 metrics); `scripts/evaluate_real_model.py`
+  is opt-in and never run by CI or by this implementation.
+- Out-of-scope but required: `apps/api/pyproject.toml` now depends on the three workspace packages
+  and `infrastructure/docker/api.Dockerfile` copies them (docker build not exercised here).
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Actual runs on this branch (Postgres on localhost:5433, no network/model calls):
+
+- `uv run pytest packages/workflow-generator/tests`: 43 passed (behaviour 8, safety 32, evaluation 3).
+- `uv run pytest apps/api/tests/db/test_workflow_generation_endpoint.py`: 14 passed.
+- `uv run pytest` (full, including DB tests): 392 passed.
+- Mocked evaluation (`python -m workflow_generator.evaluation`, 36 cases): schema_validity 1.000,
+  trigger_correctness 0.963, node_correctness 0.939, edge_correctness 0.970, ambiguity_detection
+  0.970, unsupported_rejection 1.000. Two cases are deliberately imperfect mocked models, so scores
+  below 1.0 are expected. CI thresholds: schema 0.95, others 0.90.
+- `ruff check`, `ruff format --check`: clean. `make typecheck` (both mypy runs + pnpm typecheck): clean.
+  `lint-imports`: 8 contracts kept, 0 broken. `pnpm lint`, `pnpm test`, `pnpm check:cycles` (madge): pass.
+- Real-model evaluation: NOT run.
 
 ## Known limitations
 
-_To be completed after implementation._
+- Quality against a real model is unmeasured; mocked scores only prove the pipeline and scorer.
+- Prompt injection is contained (strict schema, allow-list, no execution path), not detected: an
+  injected request can still steer the model toward a different but schema-valid proposal, which
+  is why the user must review before saving.
+- The unsupported-integration backstop is keyword based: it can false-positive (e.g. "email" used
+  as a data field name) and misses integrations not in the list. Warnings are advisory.
+- Generated nodes have generic `payload` ports; connections/credentials and models are never
+  chosen (users set them in the editor), so http/LLM nodes may need them before running.
+- No rate limiting, token budget or audit log for generation calls yet; a single attempt is made
+  (no automatic repair/retry of invalid model output).
+- The API Dockerfile change is untested by a real image build.
 
 ## Completion record
 

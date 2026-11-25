@@ -16,3 +16,11 @@ class InvalidInvitationError(Exception):
 
 class ConflictError(Exception):
     """The request conflicts with current state, e.g. removing the last owner: HTTP 409."""
+
+
+class GenerationUnavailableError(Exception):
+    """No LLM provider is configured or reachable: HTTP 503."""
+
+
+class GenerationFailedError(Exception):
+    """The model's answer could not be turned into a proposal: HTTP 502."""

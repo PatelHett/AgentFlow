@@ -1,0 +1,76 @@
+from pydantic import ValidationError
+
+from agentflow_llm import LLMProvider, LLMRequest, LLMStructuredOutputError
+from workflow_generator.assemble import assemble_graph
+from workflow_generator.errors import InvalidDescriptionError, InvalidModelOutputError
+from workflow_generator.prompt import build_messages
+from workflow_generator.registry import UNSUPPORTED_INTEGRATIONS
+from workflow_generator.schemas import (
+    GenerationWarning,
+    ModelOutput,
+    NodeExplanation,
+    WorkflowProposal,
+)
+from workflow_validation import ValidationContext, validate
+
+MAX_DESCRIPTION_CHARS = 4000
+
+
+class WorkflowGenerator:
+    """Description in, proposal out. Holds only an LLM provider: it has no executor, no database
+    and no credentials, so generating can never run, save or authorize anything."""
+
+    def __init__(self, provider: LLMProvider, context: ValidationContext | None = None) -> None:
+        self._provider = provider
+        self._context = context or ValidationContext()
+
+    async def generate(self, description: str) -> WorkflowProposal:
+        text = description.strip()
+        if not text:
+            raise InvalidDescriptionError("description is empty")
+        if len(text) > MAX_DESCRIPTION_CHARS:
+            raise InvalidDescriptionError(f"description exceeds {MAX_DESCRIPTION_CHARS} characters")
+
+        request = LLMRequest(messages=build_messages(text), temperature=0)
+        try:
+            output = (await self._provider.complete_structured(request, ModelOutput)).data
+        except (LLMStructuredOutputError, ValidationError) as exc:
+            raise InvalidModelOutputError(
+                "model output does not match the proposal schema"
+            ) from exc
+
+        graph = assemble_graph(output)
+        return WorkflowProposal(
+            graph=graph,
+            explanations=[
+                NodeExplanation(node_id=n.id, explanation=n.explanation) for n in output.nodes
+            ],
+            warnings=_with_unsupported_integrations(text, list(output.warnings)),
+            clarification_questions=list(output.clarification_questions),
+            validation=validate(graph, self._context),
+        )
+
+
+def _with_unsupported_integrations(
+    description: str, warnings: list[GenerationWarning]
+) -> list[GenerationWarning]:
+    """Deterministic backstop: warn about known-unsupported integrations the model did not."""
+    lowered = description.lower()
+    matched = [
+        name
+        for name, keywords in UNSUPPORTED_INTEGRATIONS.items()
+        if any(keyword in lowered for keyword in keywords)
+    ]
+    if "gmail" in matched:
+        matched = [name for name in matched if name != "email"]  # one warning, not two
+    said = " ".join(w.message.lower() for w in warnings if w.kind != "assumption")
+    extra = [
+        GenerationWarning(
+            kind="unsupported_integration",
+            message=f"There is no {name} node type yet, so that part of the request is not "
+            "included in the proposal.",
+        )
+        for name in matched
+        if not any(keyword in said for keyword in (name, *UNSUPPORTED_INTEGRATIONS[name]))
+    ]
+    return [*warnings, *extra]

@@ -9,6 +9,7 @@ members = [
     "agentflow-api",
     "agentflow-llm",
     "agentflow-worker",
+    "agentflow-workflow-generator",
     "agentflow-workflow-schema",
     "agentflow-workflow-validation",
 ]
@@ -64,6 +65,9 @@ name = "agentflow-api"
 version = "0.1.0"
 source = { editable = "apps/api" }
 dependencies = [
+    { name = "agentflow-llm" },
+    { name = "agentflow-workflow-generator" },
+    { name = "agentflow-workflow-schema" },
     { name = "alembic" },
     { name = "fastapi" },
     { name = "psycopg", extra = ["binary"] },
@@ -76,6 +80,9 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agentflow-llm", editable = "packages/llm" },
+    { name = "agentflow-workflow-generator", editable = "packages/workflow-generator" },
+    { name = "agentflow-workflow-schema", editable = "packages/workflow-schema-py" },
     { name = "alembic", specifier = "==1.20.1" },
     { name = "fastapi", specifier = "==0.120.0" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.9" },
@@ -118,6 +125,25 @@ dependencies = [
 requires-dist = [
     { name = "pydantic", specifier = "==2.12.3" },
     { name = "pydantic-settings", specifier = "==2.11.0" },
+]
+
+[[package]]
+name = "agentflow-workflow-generator"
+version = "0.1.0"
+source = { editable = "packages/workflow-generator" }
+dependencies = [
+    { name = "agentflow-llm" },
+    { name = "agentflow-workflow-schema" },
+    { name = "agentflow-workflow-validation" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agentflow-llm", editable = "packages/llm" },
+    { name = "agentflow-workflow-schema", editable = "packages/workflow-schema-py" },
+    { name = "agentflow-workflow-validation", editable = "packages/workflow-validation-py" },
+    { name = "pydantic", specifier = "==2.12.3" },
 ]
 
 [[package]]
