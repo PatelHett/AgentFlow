@@ -1,5 +1,6 @@
 from typing import Literal
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,3 +14,10 @@ class Settings(BaseSettings):
     service_name: str = "agentflow-api"
     service_version: str = "0.1.0"
     database_url: str | None = None
+
+    # Authentication (ADR-004). The signing key has no default and must come from the environment.
+    auth_signing_key: SecretStr | None = None
+    auth_provider: Literal["dev"] = "dev"
+    access_token_ttl_seconds: int = Field(default=900, gt=0)
+    session_ttl_seconds: int = Field(default=30 * 24 * 3600, gt=0)
+    invitation_ttl_seconds: int = Field(default=7 * 24 * 3600, gt=0)

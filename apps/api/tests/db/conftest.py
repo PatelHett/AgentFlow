@@ -12,12 +12,16 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from db_support import Builder, alembic_config
+from db_support import TEST_SIGNING_KEY, Builder, FakeClock, alembic_config
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.api.dependencies import get_clock, get_db_session, get_settings
 from app.core.config import Settings
+from app.main import create_app
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
@@ -93,3 +97,28 @@ def session(migrated_engine: Engine) -> Iterator[Session]:
 @pytest.fixture
 def build(session: Session) -> Builder:
     return Builder(session)
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def api_settings() -> Settings:
+    return Settings(
+        _env_file=None,
+        environment="test",
+        auth_signing_key=SecretStr(TEST_SIGNING_KEY),
+    )
+
+
+@pytest.fixture
+def client(session: Session, clock: FakeClock, api_settings: Settings) -> Iterator[TestClient]:
+    """The real FastAPI app on the migrated test database, with a controllable clock."""
+    app = create_app()
+    app.dependency_overrides[get_settings] = lambda: api_settings
+    app.dependency_overrides[get_db_session] = lambda: session
+    app.dependency_overrides[get_clock] = lambda: clock
+    with TestClient(app) as test_client:
+        yield test_client

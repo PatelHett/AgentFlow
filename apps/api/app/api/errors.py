@@ -1,0 +1,45 @@
+from collections.abc import Awaitable, Callable
+
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
+
+from app.services.errors import (
+    AuthenticationError,
+    ConflictError,
+    InvalidInvitationError,
+    NotFoundError,
+    PermissionDeniedError,
+)
+
+Handler = Callable[[Request, Exception], Awaitable[JSONResponse]]
+
+
+def _fixed_response(
+    status_code: int, detail: str, headers: dict[str, str] | None = None
+) -> Handler:
+    """A handler with a constant body, so errors never echo tokens, keys or internal state."""
+
+    async def handle(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": detail}, status_code=status_code, headers=headers)
+
+    return handle
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(
+        AuthenticationError,
+        _fixed_response(
+            status.HTTP_401_UNAUTHORIZED, "not authenticated", {"WWW-Authenticate": "Bearer"}
+        ),
+    )
+    app.add_exception_handler(
+        PermissionDeniedError, _fixed_response(status.HTTP_403_FORBIDDEN, "forbidden")
+    )
+    app.add_exception_handler(
+        NotFoundError, _fixed_response(status.HTTP_404_NOT_FOUND, "not found")
+    )
+    app.add_exception_handler(
+        InvalidInvitationError,
+        _fixed_response(status.HTTP_400_BAD_REQUEST, "invalid or expired invitation"),
+    )
+    app.add_exception_handler(ConflictError, _fixed_response(status.HTTP_409_CONFLICT, "conflict"))
