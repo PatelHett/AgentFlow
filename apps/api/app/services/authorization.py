@@ -22,6 +22,8 @@ class Permission(StrEnum):
     USAGE_READ = "usage:read"
     BILLING_READ = "billing:read"  # plan, limits, provider state (admins and owners)
     BILLING_MANAGE = "billing:manage"  # change or cancel the plan (owners only)
+    TOOLS_READ = "tools:read"
+    TOOLS_MANAGE = "tools:manage"
 
 
 _READ = {
@@ -31,6 +33,7 @@ _READ = {
     Permission.EXECUTION_READ,
     Permission.SCHEDULE_READ,
     Permission.USAGE_READ,
+    Permission.TOOLS_READ,
 }
 _WRITE = _READ | {Permission.WORKFLOW_WRITE, Permission.EXECUTION_RUN, Permission.SCHEDULE_WRITE}
 _ADMIN = _WRITE | {
@@ -38,6 +41,7 @@ _ADMIN = _WRITE | {
     Permission.INVITATIONS_MANAGE,
     Permission.INTEGRATIONS_MANAGE,
     Permission.BILLING_READ,
+    Permission.TOOLS_MANAGE,
 }
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

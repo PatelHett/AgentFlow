@@ -36,6 +36,10 @@ User text and model output are both untrusted.
 Prompt injection cannot be "detected"; it is contained: whatever the model says, only schema-valid
 proposals over registered types come out, and a proposal has no effect until a person saves it.
 
+## Tools (ADR-012)
+
+`action.tool` is offered only when the organization has enabled at least one tool: the prompt lists exactly the enabled tools (name, description, argument properties), and a proposal naming any other tool is rejected as invalid model output. `connection_id` stays forbidden: people choose credentials, so a proposal that needs a mailbox reports `MISSING_CREDENTIALS` until one is selected.
+
 ## Output
 
 `WorkflowProposal`: `graph` (ADR-005 definition mapping), `explanations` (`node_id`, one sentence

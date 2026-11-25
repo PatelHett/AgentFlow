@@ -286,7 +286,9 @@
         "DUPLICATE_ID",
         "INVALID_EDGE",
         "MISSING_CREDENTIALS",
-        "MISSING_PERMISSION"
+        "MISSING_PERMISSION",
+        "UNKNOWN_TOOL",
+        "INVALID_TOOL_ARGUMENTS"
       ],
       "title": "IssueCode",
       "type": "string"
@@ -593,6 +595,91 @@
       "title": "Severity",
       "type": "string"
     },
+    "ToolActionConfig": {
+      "additionalProperties": false,
+      "description": "Run a registered tool (ADR-012). A tool is code registered by the platform, never data.\n\n``arguments`` maps argument names to literal values, or to ``{\"expr\": \"<expression>\"}`` which\nthe worker evaluates against the upstream data before the call.",
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "connection_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tool": {
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "title": "ToolActionConfig",
+      "type": "object"
+    },
+    "ToolActionNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "action",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/ToolActionConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "action.tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "ToolActionNode",
+      "type": "object"
+    },
     "TransformActionConfig": {
       "additionalProperties": false,
       "properties": {
@@ -790,6 +877,7 @@
             "discriminator": {
               "mapping": {
                 "action.http": "#/$defs/HttpActionNode",
+                "action.tool": "#/$defs/ToolActionNode",
                 "action.transform": "#/$defs/TransformActionNode",
                 "agent.llm": "#/$defs/LlmAgentNode",
                 "approval.human": "#/$defs/HumanApprovalNode",
@@ -808,6 +896,9 @@
               },
               {
                 "$ref": "#/$defs/HttpActionNode"
+              },
+              {
+                "$ref": "#/$defs/ToolActionNode"
               },
               {
                 "$ref": "#/$defs/TransformActionNode"

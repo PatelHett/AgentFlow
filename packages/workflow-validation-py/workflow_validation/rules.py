@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from typing import Any
 
+from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ValidationError
 
 from workflow_schema.models import (
@@ -12,16 +13,18 @@ from workflow_schema.models import (
     LlmAgentConfig,
     ManualTriggerConfig,
     ScheduleTriggerConfig,
+    ToolActionConfig,
     TransformActionConfig,
 )
 from workflow_schema.validation_report import IssueCode, Severity, ValidationIssue
-from workflow_validation.context import ValidationContext
+from workflow_validation.context import ToolInfo, ValidationContext
 from workflow_validation.cron import is_valid_cron, is_valid_timezone
 
 CONFIG_MODELS: dict[str, type[BaseModel]] = {
     "trigger.manual": ManualTriggerConfig,
     "trigger.schedule": ScheduleTriggerConfig,
     "action.http": HttpActionConfig,
+    "action.tool": ToolActionConfig,
     "action.transform": TransformActionConfig,
     "approval.human": HumanApprovalConfig,
     "condition.branch": BranchConditionConfig,
@@ -443,6 +446,98 @@ def check_integrations(
                     node_id=node_id,
                 )
             )
+    return issues
+
+
+def _is_expression(value: Any) -> bool:  # noqa: ANN401
+    return isinstance(value, Mapping) and set(value) == {"expr"} and isinstance(value["expr"], str)
+
+
+def _argument_errors(tool: ToolInfo, arguments: Mapping[str, Any]) -> list[str]:
+    """Schema violations of the literal arguments, described without echoing any value.
+    Expression arguments are resolved at run time, so they count as present and are not checked."""
+    literal = {k: v for k, v in arguments.items() if not _is_expression(v)}
+    dynamic = set(arguments) - set(literal)
+    schema = dict(tool.input_schema)
+    schema["required"] = [r for r in schema.get("required", []) if r not in dynamic]
+    problems: list[str] = []
+    for error in Draft202012Validator(schema).iter_errors(literal):
+        where = ".".join(str(p) for p in error.absolute_path) or "arguments"
+        if error.validator == "required" and isinstance(error.instance, Mapping):
+            missing = sorted(set(error.validator_value) - set(error.instance))
+            problems.append(f"missing required argument(s): {', '.join(missing)}")
+        elif error.validator == "additionalProperties" and isinstance(error.instance, Mapping):
+            known = set(schema.get("properties", {}))
+            problems.append(
+                f"unknown argument(s): {', '.join(sorted(set(error.instance) - known))}"
+            )
+        else:
+            problems.append(f"{where} violates {error.validator!r}")
+    return sorted(set(problems))
+
+
+def check_tool_nodes(
+    definition: Mapping[str, Any], context: ValidationContext
+) -> list[ValidationIssue]:
+    """ADR-012: `action.tool` nodes must name a registered, granted tool with valid arguments
+    and, where the tool needs one, a usable connection of the right kind."""
+    tools = {t.name: t for t in context.tools}
+    connections = {c.id: c for c in context.connections}
+    issues: list[ValidationIssue] = []
+    for node in _nodes(definition):
+        config = node.get("config")
+        if node.get("type") != "action.tool" or not isinstance(config, Mapping):
+            continue
+        node_id, name = _str_id(node), config.get("tool")
+        if not isinstance(name, str):
+            continue  # reported by the node config rule
+        tool = tools.get(name)
+        if tool is None:
+            issues.append(
+                _issue(
+                    IssueCode.UNKNOWN_TOOL,
+                    Severity.ERROR,
+                    f"Node {node_id!r} uses tool {name!r}, which is not registered.",
+                    "Pick one of the registered tools; tools cannot be defined in a workflow.",
+                    node_id=node_id,
+                )
+            )
+            continue
+        if not tool.granted:
+            issues.append(
+                _issue(
+                    IssueCode.MISSING_PERMISSION,
+                    Severity.ERROR,
+                    f"Tool {name!r} used by node {node_id!r} is not enabled for this organization.",
+                    "Ask an organization admin to enable the tool, or use another tool.",
+                    node_id=node_id,
+                )
+            )
+        arguments = config.get("arguments")
+        for problem in _argument_errors(tool, arguments if isinstance(arguments, Mapping) else {}):
+            issues.append(
+                _issue(
+                    IssueCode.INVALID_TOOL_ARGUMENTS,
+                    Severity.ERROR,
+                    f"Node {node_id!r} arguments for tool {name!r}: {problem}.",
+                    f"Fix the arguments to match the input schema of {name!r}.",
+                    node_id=node_id,
+                )
+            )
+        if tool.connection_providers:
+            connection_id = config.get("connection_id")
+            connection = connections.get(connection_id) if isinstance(connection_id, str) else None
+            if connection is None or connection.provider not in tool.connection_providers:
+                issues.append(
+                    _issue(
+                        IssueCode.MISSING_CREDENTIALS,
+                        Severity.ERROR,
+                        f"Tool {name!r} used by node {node_id!r} needs a connection "
+                        f"({', '.join(tool.connection_providers)}) that is available.",
+                        "Connect the integration in settings and select it on the node.",
+                        node_id=node_id,
+                    )
+                )
     return issues
 
 

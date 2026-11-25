@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
   "agentflow-workflow-schema",
   "pydantic==2.12.3",
+  "jsonschema==4.26.0",
 ]
 
 [tool.uv.sources]

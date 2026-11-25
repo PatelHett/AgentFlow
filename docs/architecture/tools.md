@@ -1,0 +1,94 @@
+# Tool registry and permissions (ADR-012)
+
+Every executable capability is a registered, typed, permission-checked tool. Tools are code, registered only by trusted application startup code. Workflows, agents and users can name a tool but never define one. Shared uv package `packages/tools` (import name `agentflow_tools`); an import-linter contract forbids it from importing `app` or `worker`.
+
+## Pieces
+
+| Where                                                       | What                                                                                                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentflow_tools.spec`                                      | `ToolSpec` (name, Pydantic input/output models, handler, timeout, approval flag, idempotency flag, connection kind), `ToolDescriptor` |
+| `agentflow_tools.registry`                                  | `ToolRegistry`: `register` (during startup), `seal`, `get`, `describe_all` (JSON Schemas for validator, generator, API)               |
+| `agentflow_tools.runner`                                    | `ToolRunner`: the single enforcement point (`run`, `authorize`, `record`)                                                             |
+| `agentflow_tools.gateway`                                   | `RegistryToolGateway`: the `agentflow_agents.ToolGateway` backed by the runner                                                        |
+| `agentflow_tools.ports`                                     | Ports: `ToolPermissions`, `AuditSink`, `IdempotencyStore`, `ConnectionResolver`, `ApprovalVerifier` plus in-memory adapters           |
+| `agentflow_tools.builtin`                                   | `default_tool_registry(BuiltinDependencies)`: the sealed set of built-in tools                                                        |
+| `agentflow_tools.netguard`, `http_tool`                     | Destination allow-list and SSRF protection; `http.request`                                                                            |
+| `agentflow_tools.text_tools`, `mail_tools`, `calendar_tool` | `text.transform`, `json.extract`, `email.search`, `email.summarize`, `calendar.lookup`                                                |
+| `agentflow_tools.redaction`                                 | Credential redaction for audit records and error text                                                                                 |
+| `agentflow_tools.testing`                                   | `mock_tool(...)`: canned output, recorded calls                                                                                       |
+| `worker.tool_adapters`, `worker.tool_wiring`                | Postgres adapters (grants, `audit_logs`, idempotency, connections) and the trusted wiring of the worker's runner                      |
+| `app.services.tools`, `app.api.tools`                       | Org-level grants API and the tool catalogue given to the validator and the generator                                                  |
+
+## Built-in tools
+
+| Tool              | Side effects | Connection | Notes                                                                                                               |
+| ----------------- | ------------ | ---------- | ------------------------------------------------------------------------------------------------------------------- |
+| `http.request`    | write        | none       | Allow-listed hosts only. GET/HEAD run freely; POST/PUT/PATCH/DELETE need an approval grant. Idempotent.             |
+| `text.transform`  | none         | none       | uppercase, lowercase, trim, truncate, word_count                                                                    |
+| `json.extract`    | none         | none       | Path like `items[0].name`; pure dict/list traversal, segments starting with `_` rejected                            |
+| `email.search`    | read         | mail       | The N (1..20, default 5) newest unread messages through the ADR-013 `MailConnector` (Gmail is read-only)            |
+| `email.summarize` | none         | none       | One LLM call per message through an `LLMProvider`; email text is untrusted data                                     |
+| `calendar.lookup` | read         | calendar   | Events in a window through the `CalendarConnector` interface (`MockCalendarConnector` only; no Google Calendar yet) |
+
+There is no shell, file or code-execution tool, and no way to add one without a code change.
+
+## Call pipeline (`ToolRunner.run`)
+
+1. The tool must exist in the sealed registry (else `UnknownToolError`, audited as denied).
+2. **Organization grant**: the tool must be enabled for the execution's organization (default deny).
+3. **Execution authorization**: `ToolIdentity.authorized_tools`. The worker passes exactly the tool named by the validated `action.tool` node; an agent gateway passes the execution's set.
+4. Input validated by the tool's Pydantic model (`extra="forbid"`; errors name fields, never echo values).
+5. **Approval**: a tool (or, for `http.request`, a method) flagged as a sensitive side effect is refused unless the request carries an `ApprovalGrant` that the `ApprovalVerifier` accepts for this tool and these exact arguments (SHA-256 digest). The default verifier rejects everything until ADR-014 supplies the real mechanism; this ADR only exposes the flag (`ToolDescriptor.requires_approval`, per-input predicate on the spec).
+6. **Idempotency**: for tools marked idempotent and calls carrying a key, a stored result with the same arguments is returned without running the handler (audited as `replayed`); the same key with different arguments raises `IdempotencyConflictError`. Failures are never stored, so a retry runs again. The worker derives the key `<execution id>:<node id>`, stable across Temporal retries.
+7. **Connection**: tools needing a connection get one resolved for the request's organization only (kind `mail` or `calendar`); a connection id of another organization, a revoked or expired one, or one of the wrong kind raises `ConnectionUnavailableError`.
+8. Handler runs under `asyncio.timeout(spec.timeout_seconds)`; output must be an instance of the output model.
+9. The attempt is appended to the audit trail whatever the outcome (`succeeded`, `denied`, `failed`, `timed_out`, `replayed`). If the audit record cannot be written the call fails (retryable).
+
+## Network and secret safety
+
+- `http.request` is configured by trusted code with an `HttpPolicy`: allowed hosts (exact or `*.suffix`), schemes (default https only), ports (80, 443), redirects (3), response size (1 MB), timeout (10 s). The worker reads hosts from `AGENTFLOW_HTTP_ALLOWED_HOSTS`; empty means no destination.
+- Checks per hop, including every redirect: scheme, no `user:pass@`, port, allow-list, then the resolved addresses. Every address must be public: private, loopback, link-local (including the 169.254.169.254 metadata address), carrier-grade NAT, multicast, reserved and unspecified addresses are blocked, with IPv4-mapped and NAT64 IPv6 forms unwrapped. A literal IP is blocked even if someone allow-lists it.
+- **DNS rebinding**: the name is resolved once, validated, and the connection goes to that validated address (Host header and TLS SNI keep the original name). There is no second lookup to poison. `trust_env=False` so a proxy from the environment cannot bypass the pinning. `Host` and hop-by-hop headers cannot be set by callers; `Authorization`/`Cookie` are dropped when a redirect changes host.
+- Secrets: connection tokens live only in `ResolvedConnection` (`repr=False`), reach only the connector, are never part of tool arguments, outputs or prompts. `email.summarize` builds its prompt from the email alone.
+- Redaction: audit arguments and reasons pass through `redact` (sensitive key names, `Bearer`/`Basic` values, `sk-`/`ya29.` tokens, `token=`/`password:` assignments, secrets in URL queries; long strings truncated). Handler exceptions are reported by type name only.
+- **Email is untrusted**: `email.search` marks messages `content_trust: "untrusted"`. `email.summarize` puts the sender, subject and body only in the user message inside `<email_data>` tags, neutralizes any `<email_data` text inside the email so it cannot close the block, keeps a constant system prompt that says the content is data, validates the reply against `{"summary": str}` and drops everything else. The summarizer has no tools to call.
+
+## Organization-level permissions
+
+Revision `0004` adds `organization_tool_grants` (organization, tool name, granted by; unique per organization and tool; `updated_at` trigger) and `tool_idempotency_records` (organization, tool, key, request hash, result; unique per organization, tool and key). Default deny: a tool without a grant row is unavailable to the organization.
+
+| Method and path                            | Role         | Purpose                                              |
+| ------------------------------------------ | ------------ | ---------------------------------------------------- |
+| `GET /organizations/{org}/tools`           | any member   | Catalogue with `enabled`, flags and the input schema |
+| `PUT /organizations/{org}/tools/{name}`    | Admin, Owner | Enable a registered tool (idempotent, audited)       |
+| `DELETE /organizations/{org}/tools/{name}` | Admin, Owner | Disable it (audited as `tool.disabled`)              |
+
+Unknown tool names are `404`; another organization's id is `404`.
+
+## Workflow integration
+
+- **Schema (ADR-005)**: node type `action.tool`, config `{tool, arguments, connection_id?}`. An argument value is a literal or `{"expr": "<expression>"}`, evaluated by the worker's whitelisted expression evaluator over the upstream data (`messages` below).
+- **Validator (ADR-007)**: `ValidationContext.tools` (`ToolInfo`: name, JSON Schema, `granted`, accepted connection providers) lets the engine report `UNKNOWN_TOOL`, `INVALID_TOOL_ARGUMENTS` (literal arguments only, values never echoed), `MISSING_PERMISSION` (tool not enabled for the organization) and `MISSING_CREDENTIALS` (connection missing, unknown or of the wrong provider). A workflow with tool nodes validated against an empty context is invalid.
+- **Generator (ADR-009)**: `action.tool` is in the node catalogue only when the organization has at least one enabled tool; the prompt lists exactly those tools, and a proposal naming any other tool (or setting `connection_id`) is rejected as invalid model output.
+- **Executor (ADR-011)**: the worker registers `action.tool` when it has a `ToolRunner`. `load_plan` validates with the registered tools and the organization's grants, so a version using a tool the organization has not enabled fails with `WorkflowInvalid` before anything runs. `execute_node` calls the runner with the execution's organization, system actor, node id and idempotency key; a denied tool is a non-retryable `ToolDenied`, other failures are `ToolFailed` (retryable for timeouts and provider outages). The node output is the tool's output.
+- **Agents (ADR-010)**: `RegistryToolGateway(runner, identity)` serves one agent run. The runtime audits each attempt through `gateway.audit`, so `invoke` runs with `audit=False` and every attempt is recorded exactly once (actor `agent`, node id = agent name). The worker's `agent.llm` node still passes no tools (`allowed_tools=[]`); the config has no field to request any.
+
+Example (the target use case):
+
+```json
+{"type": "trigger.manual"}
+{"type": "action.tool", "config": {"tool": "email.search", "connection_id": "<gmail connection>", "arguments": {"limit": 5}}}
+{"type": "action.tool", "config": {"tool": "email.summarize", "arguments": {"messages": {"expr": "messages"}}}}
+```
+
+## Audit trail
+
+Worker invocations append to `audit_logs` (`action` = `tool.<outcome>`, `resource_type` `tool`, `actor_type` `system` or `agent`, `details` with tool, outcome, execution id, node id, reason, redacted arguments, connection id, idempotency key, duration). The table's triggers keep it append-only. Grants and revocations in the API use the existing `AuditLogRepository` (`tool.enabled`, `tool.disabled`).
+
+## Configuration
+
+Worker: `AGENTFLOW_ENCRYPTION_KEYS`, `AGENTFLOW_GOOGLE_CLIENT_ID/SECRET` (Gmail refresh), `AGENTFLOW_HTTP_ALLOWED_HOSTS`, plus the existing database and OpenAI settings (summarization uses the same `LLMProvider` as `agent.llm`).
+
+## Tests
+
+`packages/tools/tests` (four seams: registry and validation, permissions and isolation, network and secret safety, audit and idempotency, plus the agent gateway), `packages/workflow-validation-py/tests/test_tool_rules.py`, `packages/workflow-generator/tests/test_generator_tools.py`, `apps/api/tests/db/test_tool_grants.py`, `apps/worker/tests/test_tool_execution.py` (target use case on Temporal's time-skipping environment) and `apps/worker/tests/persistence/test_tool_persistence.py` (real Postgres adapters). Limitations are in [ADR-012](../adr/ADR-012-tool-registry-and-permissions.md).

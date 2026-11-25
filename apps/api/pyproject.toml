@@ -19,6 +19,7 @@ dependencies = [
   "agentflow-workflow-generator",
   "temporalio==1.37.0",
   "agentflow-execution-contract",
+  "agentflow-tools",
 ]
 
 [tool.uv.sources]
@@ -27,6 +28,7 @@ agentflow-workflow-schema = { workspace = true }
 agentflow-workflow-validation = { workspace = true }
 agentflow-workflow-generator = { workspace = true }
 agentflow-execution-contract = { workspace = true }
+agentflow-tools = { workspace = true }
 
 [build-system]
 requires = ["hatchling==1.27.0"]

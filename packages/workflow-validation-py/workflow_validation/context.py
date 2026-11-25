@@ -4,6 +4,8 @@ The caller (API, worker, tests) builds this from its own data; the engine never 
 database, the network or the environment, so validation stays pure and deterministic.
 """
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict
 
 
@@ -17,7 +19,21 @@ class IntegrationConnection(BaseModel):
     permissions: frozenset[str] = frozenset()
 
 
+class ToolInfo(BaseModel):
+    """A registered tool (ADR-012) as the validator needs to know it. Built by the caller from the
+    tool registry and the organization's tool grants; the engine never imports the registry."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    description: str = ""
+    input_schema: dict[str, Any]  # JSON Schema of the tool's arguments
+    granted: bool = True  # whether the organization has enabled the tool
+    connection_providers: tuple[str, ...] = ()  # non-empty: needs a connection of one of these
+
+
 class ValidationContext(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     connections: tuple[IntegrationConnection, ...] = ()
+    tools: tuple[ToolInfo, ...] = ()

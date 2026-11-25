@@ -230,6 +230,33 @@
         "max_attempts": 1,
         "retry_backoff_seconds": 0
       }
+    },
+    {
+      "id": "tool",
+      "type": "action.tool",
+      "category": "action",
+      "config": {
+        "tool": "text.transform",
+        "arguments": {
+          "operation": "trim"
+        },
+        "connection_id": null
+      },
+      "inputs": [],
+      "outputs": [],
+      "metadata": {
+        "label": "tool",
+        "description": null,
+        "position": {
+          "x": 800,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
     }
   ],
   "edges": [

@@ -19,7 +19,7 @@ Y_STEP = 140
 FORBIDDEN_CONFIG_FIELDS = ("connection_id", "model")
 
 
-def _config(node: ModelNode) -> dict[str, Any]:
+def _config(node: ModelNode, allowed_tools: frozenset[str]) -> dict[str, Any]:
     try:
         parsed = NODE_SPECS[node.type].config_model.model_validate(node.config)
     except ValidationError as exc:
@@ -27,6 +27,8 @@ def _config(node: ModelNode) -> dict[str, Any]:
             f"config of node {node.id!r} does not match {node.type}"
         ) from exc
     config: dict[str, Any] = parsed.model_dump(mode="json")
+    if node.type == "action.tool" and config["tool"] not in allowed_tools:
+        raise InvalidModelOutputError(f"node {node.id!r} uses a tool that is not available")
     for field in FORBIDDEN_CONFIG_FIELDS:
         if config.get(field) is not None:
             raise InvalidModelOutputError(
@@ -56,7 +58,9 @@ def _depths(output: ModelOutput) -> dict[str, int]:
     return depth
 
 
-def assemble_graph(output: ModelOutput) -> dict[str, Any]:
+def assemble_graph(
+    output: ModelOutput, allowed_tools: frozenset[str] = frozenset()
+) -> dict[str, Any]:
     depth = _depths(output)
     rows: dict[int, int] = {}
     nodes: list[dict[str, Any]] = []
@@ -70,7 +74,7 @@ def assemble_graph(output: ModelOutput) -> dict[str, Any]:
                 "id": node.id,
                 "type": node.type,
                 "category": spec.category.value,
-                "config": _config(node),
+                "config": _config(node, allowed_tools),
                 "inputs": [] if is_trigger else [_port("payload", "any")],
                 "outputs": [_port("payload", "object" if is_trigger else "any")],
                 "metadata": {

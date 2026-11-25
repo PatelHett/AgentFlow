@@ -14,7 +14,15 @@ class MockMailConnector(MailConnector):
     provider = "mock"
     scopes = (MOCK_SCOPE,)
 
-    def __init__(self, account: str = "mock@example.com", good_code: str = "good-code") -> None:
+    def __init__(
+        self,
+        account: str = "mock@example.com",
+        good_code: str = "good-code",
+        *,
+        newest_first: bool = False,
+    ) -> None:
+        # newest_first=True lists unread mail by date, newest first, like the real Gmail API.
+        self.newest_first = newest_first
         self.account = account
         self.good_code = good_code
         self.revoked = False
@@ -32,14 +40,19 @@ class MockMailConnector(MailConnector):
         unread: bool = True,
         subject: str = "Hello",
         sender: str = "Alice <alice@example.org>",
+        date: dt.datetime | None = None,
     ) -> None:
+        # Without an explicit date, later messages are newer (one minute apart).
+        when = date or dt.datetime(2030, 1, 1, 12, 0, tzinfo=dt.UTC) + dt.timedelta(
+            minutes=len(self._messages)
+        )
         metadata = EmailMetadata(
             message_id=message_id,
             thread_id=f"t-{message_id}",
             sender=sender,
             to=self.account,
             subject=subject,
-            date=dt.datetime(2030, 1, 1, 12, 0, tzinfo=dt.UTC),
+            date=when,
             snippet=(text or "")[:40],
             labels=("INBOX", "UNREAD") if unread else ("INBOX",),
         )
@@ -84,6 +97,10 @@ class MockMailConnector(MailConnector):
     def list_unread(self, tokens: TokenSet, *, limit: int) -> list[EmailMetadata]:
         self._maybe_fail()
         unread = [m.metadata for m, is_unread in self._messages.values() if is_unread]
+        if self.newest_first:
+            unread.sort(
+                key=lambda m: m.date or dt.datetime.min.replace(tzinfo=dt.UTC), reverse=True
+            )
         return unread[:limit]
 
     def get_message(self, tokens: TokenSet, message_id: str) -> EmailMessage:

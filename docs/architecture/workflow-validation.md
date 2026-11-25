@@ -38,26 +38,28 @@ depend on node or edge order in the input.
 
 ## Rules
 
-| Code                      | Severity | Meaning                                                                                                |
-| ------------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
-| `MISSING_TRIGGER`         | error    | No `trigger.*` node                                                                                    |
-| `BROKEN_CONNECTION`       | error    | Edge endpoint is not an existing node                                                                  |
-| `INVALID_EDGE`            | error    | Edge into a trigger, or a `source_handle` other than `true`/`false` on a condition                     |
-| `DUPLICATE_ID`            | error    | Repeated node or edge id                                                                               |
-| `UNREACHABLE_NODE`        | error    | Not reachable from any trigger (not reported when there is no trigger)                                 |
-| `UNSUPPORTED_CYCLE`       | error    | One issue per cycle (strongly connected component), self-loops included                                |
-| `UNKNOWN_NODE_TYPE`       | error    | Type not in the ADR-005 catalogue                                                                      |
-| `MISSING_REQUIRED_FIELD`  | error    | Missing `config` or a required config field (message names the `config.<path>`)                        |
-| `INVALID_NODE_CONFIG`     | error    | Config value invalid for the node type, wrong category, or unknown node field                          |
-| `INVALID_TRIGGER_CONFIG`  | error    | `trigger.schedule`: bad five-field cron or unknown IANA timezone                                       |
-| `INCOMPATIBLE_EDGE_TYPES` | error    | Same-named ports on an edge have incompatible types                                                    |
-| `UNFED_INPUT`             | warning  | Required input that no incoming edge's source outputs (by name)                                        |
-| `MISSING_CREDENTIALS`     | error    | `config.connection_id` not among the context's connections                                             |
-| `MISSING_PERMISSION`      | error    | Connection lacks the node type's permission (`action.http`: `http.request`, `agent.llm`: `llm.invoke`) |
+| Code                      | Severity | Meaning                                                                                                                                                              |
+| ------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MISSING_TRIGGER`         | error    | No `trigger.*` node                                                                                                                                                  |
+| `BROKEN_CONNECTION`       | error    | Edge endpoint is not an existing node                                                                                                                                |
+| `INVALID_EDGE`            | error    | Edge into a trigger, or a `source_handle` other than `true`/`false` on a condition                                                                                   |
+| `DUPLICATE_ID`            | error    | Repeated node or edge id                                                                                                                                             |
+| `UNREACHABLE_NODE`        | error    | Not reachable from any trigger (not reported when there is no trigger)                                                                                               |
+| `UNSUPPORTED_CYCLE`       | error    | One issue per cycle (strongly connected component), self-loops included                                                                                              |
+| `UNKNOWN_NODE_TYPE`       | error    | Type not in the ADR-005 catalogue                                                                                                                                    |
+| `MISSING_REQUIRED_FIELD`  | error    | Missing `config` or a required config field (message names the `config.<path>`)                                                                                      |
+| `INVALID_NODE_CONFIG`     | error    | Config value invalid for the node type, wrong category, or unknown node field                                                                                        |
+| `INVALID_TRIGGER_CONFIG`  | error    | `trigger.schedule`: bad five-field cron or unknown IANA timezone                                                                                                     |
+| `INCOMPATIBLE_EDGE_TYPES` | error    | Same-named ports on an edge have incompatible types                                                                                                                  |
+| `UNFED_INPUT`             | warning  | Required input that no incoming edge's source outputs (by name)                                                                                                      |
+| `MISSING_CREDENTIALS`     | error    | `config.connection_id` not among the context's connections                                                                                                           |
+| `MISSING_PERMISSION`      | error    | Connection lacks the node type's permission (`action.http`: `http.request`, `agent.llm`: `llm.invoke`), or an `action.tool` tool is not enabled for the organization |
+| `UNKNOWN_TOOL`            | error    | `action.tool` names a tool that is not registered (ADR-012)                                                                                                          |
+| `INVALID_TOOL_ARGUMENTS`  | error    | Literal `action.tool` arguments violate the tool's input schema (values are never echoed)                                                                            |
 
 Type compatibility: equal types, `any` on either side, or `integer` produced for `number`.
 `connection_id` (optional) was added to the `action.http` and `agent.llm` configs for this.
 
 ## Not implemented yet
 
-`POST /organizations/{org}/workflows/{workflow_id}/validate` (added with ADR-006) runs the engine on a posted raw definition and returns the `ValidationReport`. Viewer and above may call it; it is organization-scoped and stores nothing. The context is currently empty (no connection API yet), so `connection_id` references report `MISSING_CREDENTIALS`. Validating a stored version by id is not offered.
+`POST /organizations/{org}/workflows/{workflow_id}/validate` (added with ADR-006) runs the engine on a posted raw definition and returns the `ValidationReport`. Viewer and above may call it; it is organization-scoped and stores nothing. The context holds the organization's active connections and (ADR-012) the registered tools with the organization's grants (`ToolInfo`). Validating a stored version by id is not offered.

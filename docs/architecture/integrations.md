@@ -4,19 +4,20 @@ A reusable connector framework (`packages/integrations`, import name `agentflow_
 
 ## Layout
 
-| Where                                     | What                                                                                      |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `agentflow_integrations.connector`        | `Connector` interface: authorization URL, code exchange, refresh, revoke, check           |
-| `agentflow_integrations.mail`             | `MailConnector` (list unread, get message) and the `EmailMetadata` / `EmailMessage` types |
-| `agentflow_integrations.gmail`            | `GmailConnector` (scope `gmail.readonly` only)                                            |
-| `agentflow_integrations.mock`             | `MockMailConnector`: deterministic, no network                                            |
-| `agentflow_integrations.crypto`           | `CredentialCipher` (Fernet, key ids, rotation)                                            |
-| `agentflow_integrations.pkce`             | PKCE S256 and `state` generation                                                          |
-| `agentflow_integrations.errors`           | Normalized `ConnectorError` / `ErrorCode`                                                 |
-| `app.services.integrations`               | `ConnectionService` (org-scoped) and `OAuthCallbackService`                               |
-| `app.api.integrations`                    | HTTP routes                                                                               |
-| `oauth_states` table (migration `0003`)   | Pending authorizations: hashed state, encrypted PKCE verifier, expiry, single use         |
-| `integration_connections` table (ADR-003) | One row per connected account, `encrypted_credentials` (ciphertext) + `encryption_key_id` |
+| Where                                     | What                                                                                          |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `agentflow_integrations.connector`        | `Connector` interface: authorization URL, code exchange, refresh, revoke, check               |
+| `agentflow_integrations.mail`             | `MailConnector` (list unread, get message) and the `EmailMetadata` / `EmailMessage` types     |
+| `agentflow_integrations.gmail`            | `GmailConnector` (scope `gmail.readonly` only)                                                |
+| `agentflow_integrations.calendar`         | `CalendarConnector` (list events) and `MockCalendarConnector` (ADR-012; no real calendar yet) |
+| `agentflow_integrations.mock`             | `MockMailConnector`: deterministic, no network                                                |
+| `agentflow_integrations.crypto`           | `CredentialCipher` (Fernet, key ids, rotation)                                                |
+| `agentflow_integrations.pkce`             | PKCE S256 and `state` generation                                                              |
+| `agentflow_integrations.errors`           | Normalized `ConnectorError` / `ErrorCode`                                                     |
+| `app.services.integrations`               | `ConnectionService` (org-scoped) and `OAuthCallbackService`                                   |
+| `app.api.integrations`                    | HTTP routes                                                                                   |
+| `oauth_states` table (migration `0003`)   | Pending authorizations: hashed state, encrypted PKCE verifier, expiry, single use             |
+| `integration_connections` table (ADR-003) | One row per connected account, `encrypted_credentials` (ciphertext) + `encryption_key_id`     |
 
 A connector is stateless: it receives tokens per call. Encryption, refresh scheduling and status bookkeeping live in `ConnectionService`.
 

@@ -2,23 +2,42 @@
 wrapped in delimiters it cannot close, and is described to the model as data, never instructions."""
 
 import json
+from collections.abc import Sequence
 
 from agentflow_llm import Message
 from workflow_generator.registry import NODE_SPECS
+from workflow_validation import ToolInfo
 
 OPEN_TAG = "<user_request>"
 CLOSE_TAG = "</user_request>"
 
 
-def _catalogue() -> str:
+def _catalogue(has_tools: bool) -> str:
     return "\n".join(
         f"- {name}: {spec.purpose} config schema: "
         f"{json.dumps(spec.config_model.model_json_schema().get('properties', {}), sort_keys=True)}"
         for name, spec in NODE_SPECS.items()
+        if has_tools or name != "action.tool"
     )
 
 
-SYSTEM_PROMPT = f"""You design workflow PROPOSALS for a workflow automation product.
+def _tool_catalogue(tools: Sequence[ToolInfo]) -> str:
+    if not tools:
+        return ""
+    lines = "\n".join(
+        f"  - {t.name}: {t.description} arguments schema: "
+        f"{json.dumps(t.input_schema.get('properties', {}), sort_keys=True)}"
+        for t in sorted(tools, key=lambda t: t.name)
+    )
+    return (
+        "- The ONLY tools you may name, and only in an action.tool node's config.tool "
+        '(arguments may be literals or {"expr": "<expression over upstream data>"}):\n'
+        f"{lines}\n"
+    )
+
+
+def system_prompt(tools: Sequence[ToolInfo] = ()) -> str:
+    return f"""You design workflow PROPOSALS for a workflow automation product.
 Reply with ONE JSON object and nothing else:
 {{"nodes": [{{"id": str, "type": str, "label": str, "explanation": str, "config": object}}],
  "edges": [{{"source": node id, "target": node id, "source_handle": "true" | "false" | null}}],
@@ -27,9 +46,10 @@ Reply with ONE JSON object and nothing else:
  "clarification_questions": [str]}}
 
 Rules:
-- Use ONLY these node types; never invent others, never name tools:
-{_catalogue()}
-- Exactly one sentence of explanation per node. Start every workflow with a trigger node.
+- Use ONLY these node types; never invent others:
+{_catalogue(bool(tools))}
+{_tool_catalogue(tools)}- Exactly one sentence of explanation per node.
+- Start every workflow with a trigger node.
 - Do not set connection_id or model in any config; people choose credentials and models later.
 - If the request needs something no node type supports (for example reading email, Slack,
   spreadsheets, databases), do NOT invent a node. Add a warning and propose only what is possible.
@@ -40,10 +60,10 @@ Rules:
 """
 
 
-def build_messages(description: str) -> list[Message]:
+def build_messages(description: str, tools: Sequence[ToolInfo] = ()) -> list[Message]:
     # The user cannot close the data block early or fake a new one.
     safe = description.replace(OPEN_TAG, "").replace(CLOSE_TAG, "")
     return [
-        Message(role="system", content=SYSTEM_PROMPT),
+        Message(role="system", content=system_prompt(tools)),
         Message(role="user", content=f"{OPEN_TAG}\n{safe}\n{CLOSE_TAG}"),
     ]

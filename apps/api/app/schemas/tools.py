@@ -1,0 +1,12 @@
+from pydantic import BaseModel
+
+
+class ToolResponse(BaseModel):
+    name: str
+    description: str
+    enabled: bool  # the organization-level grant
+    requires_approval: bool
+    idempotent: bool
+    side_effects: str
+    connection_kind: str | None
+    input_schema: dict[str, object]

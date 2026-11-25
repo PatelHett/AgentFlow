@@ -23,7 +23,9 @@ export type IssueCode =
   | "DUPLICATE_ID"
   | "INVALID_EDGE"
   | "MISSING_CREDENTIALS"
-  | "MISSING_PERMISSION";
+  | "MISSING_PERMISSION"
+  | "UNKNOWN_TOOL"
+  | "INVALID_TOOL_ARGUMENTS";
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "Severity".
@@ -36,6 +38,7 @@ export interface WorkflowGraph {
     | ManualTriggerNode
     | ScheduleTriggerNode
     | HttpActionNode
+    | ToolActionNode
     | TransformActionNode
     | BranchConditionNode
     | LlmAgentNode
@@ -162,12 +165,47 @@ export interface ExecutionConfig2 {
 }
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "ToolActionNode".
+ */
+export interface ToolActionNode {
+  category: "action";
+  config: ToolActionConfig;
+  execution?: ExecutionConfig3;
+  id: string;
+  inputs?: PortField[];
+  metadata: NodeMetadata;
+  outputs?: PortField[];
+  type: "action.tool";
+}
+/**
+ * Run a registered tool (ADR-012). A tool is code registered by the platform, never data.
+ *
+ * ``arguments`` maps argument names to literal values, or to ``{"expr": "<expression>"}`` which
+ * the worker evaluates against the upstream data before the call.
+ *
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "ToolActionConfig".
+ */
+export interface ToolActionConfig {
+  arguments?: {
+    [k: string]: unknown;
+  };
+  connection_id?: string | null;
+  tool: string;
+}
+export interface ExecutionConfig3 {
+  max_attempts?: number;
+  retry_backoff_seconds?: number;
+  timeout_seconds?: number | null;
+}
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "TransformActionNode".
  */
 export interface TransformActionNode {
   category: "action";
   config: TransformActionConfig;
-  execution?: ExecutionConfig3;
+  execution?: ExecutionConfig4;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -181,7 +219,7 @@ export interface TransformActionNode {
 export interface TransformActionConfig {
   expression: string;
 }
-export interface ExecutionConfig3 {
+export interface ExecutionConfig4 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -193,7 +231,7 @@ export interface ExecutionConfig3 {
 export interface BranchConditionNode {
   category: "condition";
   config: BranchConditionConfig;
-  execution?: ExecutionConfig4;
+  execution?: ExecutionConfig5;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -207,7 +245,7 @@ export interface BranchConditionNode {
 export interface BranchConditionConfig {
   expression: string;
 }
-export interface ExecutionConfig4 {
+export interface ExecutionConfig5 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -219,7 +257,7 @@ export interface ExecutionConfig4 {
 export interface LlmAgentNode {
   category: "agent";
   config: LlmAgentConfig;
-  execution?: ExecutionConfig5;
+  execution?: ExecutionConfig6;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -235,7 +273,7 @@ export interface LlmAgentConfig {
   model?: string | null;
   prompt: string;
 }
-export interface ExecutionConfig5 {
+export interface ExecutionConfig6 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -249,7 +287,7 @@ export interface ExecutionConfig5 {
 export interface HumanApprovalNode {
   category: "action";
   config: HumanApprovalConfig;
-  execution?: ExecutionConfig6;
+  execution?: ExecutionConfig7;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -263,7 +301,7 @@ export interface HumanApprovalNode {
 export interface HumanApprovalConfig {
   prompt: string;
 }
-export interface ExecutionConfig6 {
+export interface ExecutionConfig7 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -272,7 +310,7 @@ export interface ExecutionConfig6 {
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "ExecutionConfig".
  */
-export interface ExecutionConfig7 {
+export interface ExecutionConfig8 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -309,6 +347,7 @@ export interface WorkflowGraph1 {
     | ManualTriggerNode
     | ScheduleTriggerNode
     | HttpActionNode
+    | ToolActionNode
     | TransformActionNode
     | BranchConditionNode
     | LlmAgentNode

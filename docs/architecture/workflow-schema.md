@@ -19,12 +19,12 @@ Run `make schema` after changing the models. Stale artifacts fail pytest and vit
 - Edge: `id`, `source`, `target`, optional `source_handle` (e.g. the branch output of a condition).
 - `WorkflowVersion`: `workflow_id`, `version`, `graph`, `created_at`; frozen snapshot.
 
-| Node type                                           | Category  |
-| --------------------------------------------------- | --------- |
-| `trigger.manual`, `trigger.schedule`                | trigger   |
-| `action.http`, `action.transform`, `approval.human` | action    |
-| `condition.branch`                                  | condition |
-| `agent.llm`                                         | agent     |
+| Node type                                                          | Category  |
+| ------------------------------------------------------------------ | --------- |
+| `trigger.manual`, `trigger.schedule`                               | trigger   |
+| `action.http`, `action.tool`, `action.transform`, `approval.human` | action    |
+| `condition.branch`                                                 | condition |
+| `agent.llm`                                                        | agent     |
 
 Data types for contracts: string, number, integer, boolean, object, array, any.
 
@@ -37,6 +37,10 @@ Rejected: unknown node types or fields, category not matching type, duplicate no
 - Python (API or worker): `from workflow_schema import WorkflowGraph`; `WorkflowGraph.model_validate_json(text)` / `graph.model_dump_json()`.
 - TypeScript: `import { validateWorkflowGraph, type WorkflowGraph } from "@agentflow/workflow-schema"`.
 - Shared fixtures for all conformance tests: `packages/workflow-schema/fixtures/`.
+
+## Tool node (ADR-012)
+
+`action.tool` config: `tool` (registered tool name, `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$`), `arguments` (object; a value is a literal or `{"expr": "<expression>"}` resolved by the worker), optional `connection_id`. Whether the tool exists and the arguments fit its schema is a semantic question answered by the validator, see `tools.md`.
 
 ## Validation report and connection reference (ADR-007)
 

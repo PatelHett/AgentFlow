@@ -16,6 +16,7 @@ from workflow_schema.models import (
     ManualTriggerConfig,
     NodeCategory,
     ScheduleTriggerConfig,
+    ToolActionConfig,
     TransformActionConfig,
 )
 
@@ -23,6 +24,7 @@ NodeTypeName = Literal[
     "trigger.manual",
     "trigger.schedule",
     "action.http",
+    "action.tool",
     "action.transform",
     "approval.human",
     "condition.branch",
@@ -48,6 +50,11 @@ NODE_SPECS: dict[str, NodeSpec] = {
     ),
     "action.http": NodeSpec(
         NodeCategory.ACTION, HttpActionConfig, "Calls an HTTP endpoint (GET/POST/PUT/PATCH/DELETE)."
+    ),
+    "action.tool": NodeSpec(
+        NodeCategory.ACTION,
+        ToolActionConfig,
+        "Runs one registered tool: config.tool names it, config.arguments are its arguments.",
     ),
     "action.transform": NodeSpec(
         NodeCategory.ACTION, TransformActionConfig, "Reshapes data with an expression."

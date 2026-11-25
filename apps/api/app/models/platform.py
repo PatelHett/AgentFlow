@@ -65,6 +65,43 @@ class IntegrationConnection(IdMixin, TimestampMixin, Base):
     )
 
 
+class OrganizationToolGrant(IdMixin, TimestampMixin, Base):
+    """An organization-level grant (ADR-012): the organization has enabled one registered tool.
+    Default-deny: a tool without a row here cannot run for the organization."""
+
+    __tablename__ = "organization_tool_grants"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    tool_name: Mapped[str] = mapped_column(String(100))
+    granted_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "tool_name"),
+        UniqueConstraint("id", "organization_id"),
+    )
+
+
+class ToolIdempotencyRecord(IdMixin, CreatedAtMixin, Base):
+    """The stored result of an idempotent tool call, so a repeated call repeats no side effect."""
+
+    __tablename__ = "tool_idempotency_records"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    tool_name: Mapped[str] = mapped_column(String(100))
+    idempotency_key: Mapped[str] = mapped_column(String(200))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    result: Mapped[dict[str, Any]] = mapped_column(JSONB)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "tool_name",
+            "idempotency_key",
+            name="uq_tool_idempotency_org_tool_key",
+        ),
+    )
+
+
 class ApprovalRequest(IdMixin, TimestampMixin, Base):
     __tablename__ = "approval_requests"
 

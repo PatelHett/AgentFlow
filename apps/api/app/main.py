@@ -10,6 +10,7 @@ from app.api import (
     invitations,
     organizations,
     schedules,
+    tools,
 )
 from app.api.errors import register_exception_handlers
 
@@ -28,6 +29,7 @@ def create_app() -> FastAPI:
     app.include_router(schedules.router)
     app.include_router(billing.org_router)
     app.include_router(billing.webhook_router)
+    app.include_router(tools.router)
     return app
 
 
