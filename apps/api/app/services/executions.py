@@ -8,7 +8,7 @@ from typing import Any, Protocol
 from sqlalchemy.orm import Session
 
 from agentflow_execution import ErrorType, ExecutionRequest, redact, workflow_id_for
-from app.models import ExecutionEvent, ExecutionStep, WorkflowExecution
+from app.models import ExecutionEvent, ExecutionStep, WorkflowExecution, WorkflowSchedule
 from app.models.enums import ExecutionStatus, TriggerType
 from app.repositories.scoped import (
     AuditLogRepository,
@@ -86,16 +86,47 @@ class ExecutionService:
         if workflow.archived_at is not None:
             raise ConflictError("archived workflows cannot be run")
         version_id = self._resolve_version(body)
+        return self.launch(workflow.id, version_id, body.input, trace_id=trace_id)
+
+    def run_schedule_now(
+        self, schedule: WorkflowSchedule, trace_id: str | None = None
+    ) -> ExecutionResponse:
+        """Run a schedule's workflow once, by hand, with the schedule's pinned version and input.
+
+        Same path as any manual execution (ADR-011); the row is linked to the schedule so it
+        appears in the schedule's history.
+        """
+        require(self._scope, Permission.EXECUTION_RUN)
+        workflow = self._workflows.get(schedule.workflow_id)
+        if workflow is None:
+            raise NotFoundError("workflow")
+        if workflow.archived_at is not None:
+            raise ConflictError("archived workflows cannot be run")
+        version_id = schedule.workflow_version_id or self._latest_version(workflow.id)
+        return self.launch(
+            workflow.id, version_id, schedule.input, schedule_id=schedule.id, trace_id=trace_id
+        )
+
+    def launch(
+        self,
+        workflow_id: uuid.UUID,
+        version_id: uuid.UUID,
+        trigger_input: dict[str, Any],
+        *,
+        schedule_id: uuid.UUID | None = None,
+        trace_id: str | None = None,
+    ) -> ExecutionResponse:
         execution_id = uuid.uuid4()
         row = self._executions.add(
             id=execution_id,
-            workflow_id=workflow.id,
+            workflow_id=workflow_id,
             workflow_version_id=version_id,
             trigger_type=TriggerType.MANUAL.value,
             temporal_workflow_id=workflow_id_for(execution_id),
             status=ExecutionStatus.PENDING.value,
-            input=body.input,
+            input=trigger_input,
             created_by_id=self._scope.user_id,
+            schedule_id=schedule_id,
             trace_id=trace_id,
         )
         self._audit.record(
@@ -108,10 +139,10 @@ class ExecutionService:
         request = ExecutionRequest(
             organization_id=self._scope.organization_id,
             execution_id=execution_id,
-            workflow_id=workflow.id,
+            workflow_id=workflow_id,
             workflow_version_id=version_id,
             trigger_type=TriggerType.MANUAL.value,
-            trigger_input=body.input,
+            trigger_input=trigger_input,
             timeout_seconds=self._timeout_seconds,
             trace_id=trace_id,
         )
@@ -156,7 +187,10 @@ class ExecutionService:
             if version is None or version.workflow_id != body.workflow_id:
                 raise NotFoundError("workflow version")
             return version.id
-        versions = self._versions.list_for_workflow(body.workflow_id)
+        return self._latest_version(body.workflow_id)
+
+    def _latest_version(self, workflow_id: uuid.UUID) -> uuid.UUID:
+        versions = self._versions.list_for_workflow(workflow_id)
         if not versions:
             raise ConflictError("workflow has no versions to run")
         return versions[-1].id
@@ -166,6 +200,13 @@ class ExecutionService:
         if row is None:
             raise NotFoundError("execution")
         return row
+
+    def history(
+        self, schedule_id: uuid.UUID, *, limit: int, offset: int
+    ) -> list[ExecutionResponse]:
+        require(self._scope, Permission.EXECUTION_READ)
+        rows = self._executions.list_for_schedule(schedule_id, limit=limit, offset=offset)
+        return [self._response(row) for row in rows]
 
     # --- history, logs and usage (ADR-016) -----------------------------------------------------
 
@@ -267,6 +308,8 @@ class ExecutionService:
             finished_at=row.finished_at,
             duration_ms=_duration_ms(row.started_at, row.finished_at),
             usage=usage,
+            schedule_id=row.schedule_id,
+            scheduled_for=row.scheduled_for,
             steps=[_step_response(s) for s in steps],
         )
 

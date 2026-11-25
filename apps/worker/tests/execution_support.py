@@ -4,6 +4,7 @@ The in-memory store implements the same ``ExecutionStore`` port as the Postgres 
 Postgres adapter itself is exercised against the real migrated schema in ``tests/persistence``.
 """
 
+import datetime as dt
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -18,13 +19,14 @@ from agentflow_execution import (
     ExecutionRequest,
     ExecutionResult,
     ExecutionStatus,
+    ScheduledRunRequest,
     start_execution,
     workflow_id_for,
 )
 from worker.errors import ExecutionNotFoundError
 from worker.registry import NodeRegistry
 from worker.runtime import build_worker
-from worker.store import StepStatus, StoredStep, VersionDefinition
+from worker.store import RecordedScheduledRun, StepStatus, StoredStep, VersionDefinition
 from workflow_validation import IntegrationConnection
 
 ORG = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
@@ -201,6 +203,22 @@ class InMemoryExecutionStore:
     ) -> None:
         for node_id in node_ids:
             self.steps.setdefault((execution_id, node_id, 1), StepRow(StepStatus.SKIPPED))
+
+    def record_scheduled_execution(
+        self,
+        request: ScheduledRunRequest,
+        execution_id: uuid.UUID,
+        scheduled_for: dt.datetime,
+        now: dt.datetime,
+        dropped: dict[str, Any] | None,
+    ) -> RecordedScheduledRun:
+        if execution_id not in self.statuses:
+            self.statuses[execution_id] = (
+                ExecutionStatus.CANCELLED if dropped else ExecutionStatus.PENDING
+            )
+        return RecordedScheduledRun(
+            execution_id, request.version_id or uuid.uuid4(), self.statuses[execution_id]
+        )
 
     # --- assertions helpers ----------------------------------------------------------------
 

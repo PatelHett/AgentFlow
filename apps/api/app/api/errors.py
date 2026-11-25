@@ -16,6 +16,7 @@ from app.services.errors import (
     InvalidOAuthStateError,
     NotFoundError,
     PermissionDeniedError,
+    UnprocessableError,
 )
 
 Handler = Callable[[Request, Exception], Awaitable[JSONResponse]]
@@ -32,7 +33,13 @@ def _fixed_response(
     return handle
 
 
+async def _unprocessable(request: Request, exc: Exception) -> JSONResponse:
+    # The message is authored by the service (cron, timezone, validation codes): never user data.
+    return JSONResponse({"detail": str(exc)}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(UnprocessableError, _unprocessable)
     app.add_exception_handler(
         AuthenticationError,
         _fixed_response(

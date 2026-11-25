@@ -26,6 +26,7 @@ from app.models import (
     Project,
     Workflow,
     WorkflowExecution,
+    WorkflowSchedule,
     WorkflowVersion,
 )
 from app.models.enums import ActorType, Role
@@ -165,6 +166,20 @@ class WorkflowExecutionRepository(ScopedRepository[WorkflowExecution]):
                 WorkflowExecution.id == execution_id,
             )
         )
+
+    def list_for_schedule(
+        self, schedule_id: uuid.UUID, *, limit: int, offset: int
+    ) -> Sequence[WorkflowExecution]:
+        """Runs of one schedule, most recently due first (manual runs sort by creation time)."""
+        due = func.coalesce(WorkflowExecution.scheduled_for, WorkflowExecution.created_at)
+        query = (
+            self._scoped()
+            .where(WorkflowExecution.schedule_id == schedule_id)
+            .order_by(due.desc(), WorkflowExecution.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return self.session.scalars(query).all()
 
 
 class ExecutionStepRepository(ScopedRepository[ExecutionStep]):
@@ -320,3 +335,25 @@ class AuditLogRepository(AppendOnlyRepository[AuditLog]):
             resource_id=resource_id,
             details=details,
         )
+
+
+class WorkflowScheduleRepository(ScopedRepository[WorkflowSchedule]):
+    """Live schedules only: a deleted schedule is invisible (its history stays in executions)."""
+
+    model = WorkflowSchedule
+
+    def _scoped(self) -> Select[tuple[WorkflowSchedule]]:
+        return super()._scoped().where(WorkflowSchedule.deleted_at.is_(None))
+
+    def list_for_workflow(self, workflow_id: uuid.UUID | None) -> Sequence[WorkflowSchedule]:
+        query = self._scoped().order_by(WorkflowSchedule.created_at, WorkflowSchedule.id)
+        if workflow_id is not None:
+            query = query.where(WorkflowSchedule.workflow_id == workflow_id)
+        return self.session.scalars(query).all()
+
+    def find(self, workflow_id: uuid.UUID, name: str) -> WorkflowSchedule | None:
+        return self.session.scalars(
+            self._scoped().where(
+                WorkflowSchedule.workflow_id == workflow_id, WorkflowSchedule.name == name
+            )
+        ).one_or_none()

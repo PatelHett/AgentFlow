@@ -21,6 +21,7 @@ EXPECTED_TABLES = {
     "integration_connections",
     "approval_requests",
     "audit_logs",
+    "workflow_schedules",
 }
 
 EXPECTED_INDEXES = {

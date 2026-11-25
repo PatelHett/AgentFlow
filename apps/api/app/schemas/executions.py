@@ -56,6 +56,8 @@ class ExecutionResponse(BaseModel):
     finished_at: dt.datetime | None
     duration_ms: int | None
     usage: UsageSummary | None
+    schedule_id: uuid.UUID | None = None
+    scheduled_for: dt.datetime | None = None
     steps: list[StepResponse] = Field(default_factory=list)
 
 

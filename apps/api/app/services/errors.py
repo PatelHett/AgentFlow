@@ -44,3 +44,7 @@ class ConnectionUnusableError(Exception):
 
 class DispatchError(Exception):
     """The execution engine (Temporal) could not be reached or refused the request: HTTP 503."""
+
+
+class UnprocessableError(Exception):
+    """The request is well formed but cannot be accepted (bad cron, invalid workflow): HTTP 422."""

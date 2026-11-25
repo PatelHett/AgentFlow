@@ -13,6 +13,8 @@ class Permission(StrEnum):
     WORKFLOW_WRITE = "workflow:write"
     EXECUTION_READ = "execution:read"
     EXECUTION_RUN = "execution:run"  # start and cancel
+    SCHEDULE_READ = "schedule:read"
+    SCHEDULE_WRITE = "schedule:write"  # create, edit, enable, disable, delete
     MEMBERS_MANAGE = "members:manage"
     INVITATIONS_MANAGE = "invitations:manage"
     INTEGRATIONS_READ = "integrations:read"
@@ -24,8 +26,9 @@ _READ = {
     Permission.WORKFLOW_READ,
     Permission.INTEGRATIONS_READ,
     Permission.EXECUTION_READ,
+    Permission.SCHEDULE_READ,
 }
-_WRITE = _READ | {Permission.WORKFLOW_WRITE, Permission.EXECUTION_RUN}
+_WRITE = _READ | {Permission.WORKFLOW_WRITE, Permission.EXECUTION_RUN, Permission.SCHEDULE_WRITE}
 _ADMIN = _WRITE | {
     Permission.MEMBERS_MANAGE,
     Permission.INVITATIONS_MANAGE,

@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
   "pydantic==2.12.3",
   "temporalio==1.37.0",
+  "tzdata==2026.6",  # IANA timezone database for schedules (ADR-015), not guaranteed on slim images
 ]
 
 [build-system]

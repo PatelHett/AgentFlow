@@ -3,6 +3,7 @@ from app.models.base import Base
 from app.models.executions import ExecutionEvent, ExecutionStep, WorkflowExecution
 from app.models.identity import Organization, OrganizationMember, User
 from app.models.platform import AgentDefinition, ApprovalRequest, AuditLog, IntegrationConnection
+from app.models.schedules import WorkflowSchedule
 from app.models.workflows import Project, Workflow, WorkflowVersion
 
 __all__ = [
@@ -22,5 +23,6 @@ __all__ = [
     "User",
     "Workflow",
     "WorkflowExecution",
+    "WorkflowSchedule",
     "WorkflowVersion",
 ]

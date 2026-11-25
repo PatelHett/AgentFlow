@@ -6,6 +6,7 @@ Alembic migrations (ADR-003), stays the single source of truth and a schema mism
 the first write. All statements are organization-scoped and idempotent.
 """
 
+import datetime as dt
 import json
 import uuid
 from functools import cached_property
@@ -24,9 +25,17 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import insert
 
-from agentflow_execution import TERMINAL_STATUSES, ExecutionStatus, redact, redact_text
-from worker.errors import ExecutionNotFoundError
-from worker.store import StepStatus, StoredStep, VersionDefinition
+from agentflow_execution import (
+    TERMINAL_STATUSES,
+    ErrorType,
+    ExecutionStatus,
+    ScheduledRunRequest,
+    redact,
+    redact_text,
+    workflow_id_for,
+)
+from worker.errors import ExecutionNotFoundError, ScheduleTargetError
+from worker.store import RecordedScheduledRun, StepStatus, StoredStep, VersionDefinition
 from workflow_validation import IntegrationConnection
 
 _OPEN_STEP = (StepStatus.PENDING.value, StepStatus.RUNNING.value, StepStatus.WAITING_APPROVAL.value)
@@ -66,6 +75,10 @@ class PostgresExecutionStore:
     @cached_property
     def _versions(self) -> Table:
         return self._reflect("workflow_versions")
+
+    @cached_property
+    def _workflows(self) -> Table:
+        return self._reflect("workflows")
 
     @cached_property
     def _connections(self) -> Table:
@@ -444,3 +457,67 @@ class PostgresExecutionStore:
                     node_id=row.node_id,
                     attempt=1,
                 )
+
+    # --- scheduled fires (ADR-015) -----------------------------------------------------------
+
+    def record_scheduled_execution(
+        self,
+        request: ScheduledRunRequest,
+        execution_id: uuid.UUID,
+        scheduled_for: dt.datetime,
+        now: dt.datetime,
+        dropped: dict[str, Any] | None,
+    ) -> RecordedScheduledRun:
+        w, v, e = self._workflows.c, self._versions.c, self._executions.c
+        org = request.organization_id
+        with self._engine.begin() as conn:
+            archived = conn.execute(
+                select(w.archived_at, w.id).where(
+                    w.id == request.workflow_id, w.organization_id == org
+                )
+            ).one_or_none()
+            if archived is None:
+                raise ScheduleTargetError(f"workflow {request.workflow_id} not found")
+            version_query = select(v.id).where(
+                v.workflow_id == request.workflow_id, v.organization_id == org
+            )
+            if request.version_id is not None:
+                version_query = version_query.where(v.id == request.version_id)
+            version_id = conn.execute(
+                version_query.order_by(v.version_number.desc()).limit(1)
+            ).scalar_one_or_none()
+            if version_id is None:
+                raise ScheduleTargetError("the schedule's workflow version was not found")
+            if archived.archived_at is not None and dropped is None:
+                dropped = {
+                    "type": ErrorType.WORKFLOW_ARCHIVED.value,
+                    "message": "the scheduled workflow is archived",
+                }
+            values: dict[str, Any] = {
+                "id": execution_id,
+                "organization_id": org,
+                "workflow_id": request.workflow_id,
+                "workflow_version_id": version_id,
+                "trigger_type": "schedule",
+                "temporal_workflow_id": workflow_id_for(execution_id),
+                "input": request.trigger_input,
+                "schedule_id": request.schedule_id,
+                "scheduled_for": scheduled_for,
+                "status": ExecutionStatus.PENDING.value,
+            }
+            if dropped is not None:
+                values.update(
+                    status=ExecutionStatus.CANCELLED.value,
+                    error=dropped,
+                    started_at=now,
+                    finished_at=now,
+                )
+            conn.execute(insert(self._executions).values(**values).on_conflict_do_nothing())
+            row = conn.execute(
+                select(e.status, e.workflow_version_id).where(
+                    e.id == execution_id, e.organization_id == org
+                )
+            ).one()
+        return RecordedScheduledRun(
+            execution_id, row.workflow_version_id, ExecutionStatus(row.status)
+        )

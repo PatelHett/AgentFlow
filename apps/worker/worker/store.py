@@ -6,12 +6,13 @@ method is scoped by organization. Adapters: ``PostgresExecutionStore`` (producti
 Core against the migrated schema) and an in-memory double in the tests.
 """
 
+import datetime as dt
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
 
-from agentflow_execution import ExecutionStatus
+from agentflow_execution import ExecutionStatus, ScheduledRunRequest
 from workflow_validation import IntegrationConnection
 
 
@@ -39,6 +40,30 @@ class VersionDefinition:
 class StoredStep:
     output: dict[str, Any]
     details: dict[str, Any] | None
+
+
+@dataclass(frozen=True)
+class RecordedScheduledRun:
+    execution_id: uuid.UUID
+    workflow_version_id: uuid.UUID
+    status: ExecutionStatus
+
+
+class ScheduleStore(Protocol):
+    """Persistence of scheduled fires (ADR-015): one ``workflow_executions`` row per fire."""
+
+    def record_scheduled_execution(
+        self,
+        request: ScheduledRunRequest,
+        execution_id: uuid.UUID,
+        scheduled_for: dt.datetime,
+        now: dt.datetime,
+        dropped: dict[str, Any] | None,
+    ) -> RecordedScheduledRun:
+        """Insert the row of a scheduled fire, PENDING, or CANCELLED with ``dropped`` as its error
+        when the run is not going to execute. Idempotent: the same ``execution_id`` again returns
+        the existing row. Raises ``ScheduleTargetError`` if the workflow or version is gone."""
+        ...
 
 
 class ExecutionStore(Protocol):
@@ -112,3 +137,7 @@ class ExecutionStore(Protocol):
     def record_skipped(
         self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_ids: list[str]
     ) -> None: ...
+
+
+class WorkerStore(ExecutionStore, ScheduleStore, Protocol):
+    """Everything the worker persists: executions and scheduled fires."""

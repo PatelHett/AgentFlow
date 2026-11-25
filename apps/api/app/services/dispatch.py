@@ -13,7 +13,17 @@ from typing import Any
 from temporalio.client import Client
 from temporalio.service import RPCError, RPCStatusCode
 
-from agentflow_execution import ExecutionRequest, cancel_execution, connect, start_execution
+from agentflow_execution import (
+    ExecutionRequest,
+    ScheduleDefinition,
+    cancel_execution,
+    connect,
+    create_schedule,
+    delete_schedule,
+    set_schedule_paused,
+    start_execution,
+    update_schedule,
+)
 
 CALL_TIMEOUT_SECONDS = 15.0
 
@@ -31,11 +41,11 @@ class TemporalExecutionDispatcher:
         self._thread.start()
         self._client: Client | None = None
 
-    def _run[T](self, coroutine: Coroutine[Any, Any, T]) -> T:
+    def run_call[T](self, coroutine: Coroutine[Any, Any, T]) -> T:
         future = asyncio.run_coroutine_threadsafe(coroutine, self._loop)
         return future.result(timeout=CALL_TIMEOUT_SECONDS)
 
-    async def _connected(self) -> Client:
+    async def connected(self) -> Client:
         if self._client is None:
             self._client = await connect(self._address, self._namespace)
         return self._client
@@ -43,23 +53,61 @@ class TemporalExecutionDispatcher:
     def start(self, request: ExecutionRequest) -> None:
         async def go() -> None:
             await start_execution(
-                await self._connected(),
+                await self.connected(),
                 request,
                 task_queue=self._task_queue,
                 # A backstop slightly above the in-workflow timeout, which records FAILED itself.
                 execution_timeout=self._execution_timeout + timedelta(minutes=5),
             )
 
-        self._run(go())
+        self.run_call(go())
 
     def cancel(self, workflow_id: str) -> bool:
         async def go() -> bool:
             try:
-                await cancel_execution(await self._connected(), workflow_id)
+                await cancel_execution(await self.connected(), workflow_id)
             except RPCError as exc:
                 if exc.status is RPCStatusCode.NOT_FOUND:
                     return False
                 raise
             return True
 
-        return self._run(go())
+        return self.run_call(go())
+
+
+class TemporalScheduleBackend:
+    """The Temporal-backed ScheduleBackend: creates, edits, pauses, deletes Temporal Schedules."""
+
+    def __init__(self, address: str, namespace: str, task_queue: str) -> None:
+        self._dispatcher = TemporalExecutionDispatcher(address, namespace, task_queue, 1)
+        self._task_queue = task_queue
+
+    def create(self, definition: ScheduleDefinition) -> None:
+        async def go() -> None:
+            await create_schedule(
+                await self._dispatcher.connected(), definition, task_queue=self._task_queue
+            )
+
+        self._dispatcher.run_call(go())
+
+    def update(self, definition: ScheduleDefinition) -> None:
+        async def go() -> None:
+            await update_schedule(
+                await self._dispatcher.connected(), definition, task_queue=self._task_queue
+            )
+
+        self._dispatcher.run_call(go())
+
+    def set_paused(self, temporal_schedule_id: str, *, paused: bool) -> None:
+        async def go() -> None:
+            await set_schedule_paused(
+                await self._dispatcher.connected(), temporal_schedule_id, paused=paused
+            )
+
+        self._dispatcher.run_call(go())
+
+    def delete(self, temporal_schedule_id: str) -> None:
+        async def go() -> None:
+            await delete_schedule(await self._dispatcher.connected(), temporal_schedule_id)
+
+        self._dispatcher.run_call(go())

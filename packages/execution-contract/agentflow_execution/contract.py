@@ -43,6 +43,8 @@ class ErrorType(StrEnum):
     ATTEMPT_ABANDONED = "AttemptAbandoned"
     EXECUTION_CANCELLED = "ExecutionCancelled"
     DISPATCH_FAILED = "DispatchFailed"
+    WORKFLOW_ARCHIVED = "WorkflowArchived"  # ADR-015: a scheduled run of an archived workflow
+    MISSED_SCHEDULE = "MissedSchedule"  # ADR-015: a late scheduled run that was dropped
 
 
 _TRACE_ID = re.compile(r"[0-9a-f]{32}")

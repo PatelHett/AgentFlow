@@ -40,10 +40,18 @@ class WorkflowExecution(IdMixin, TimestampMixin, Base):
     started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    # ADR-015: the schedule that produced this run and the instant it was due (None: not scheduled)
+    schedule_id: Mapped[uuid.UUID | None]
+    scheduled_for: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         ForeignKeyConstraint(
             ["workflow_id", "organization_id"], ["workflows.id", "workflows.organization_id"]
+        ),
+        ForeignKeyConstraint(
+            ["schedule_id", "organization_id"],
+            ["workflow_schedules.id", "workflow_schedules.organization_id"],
+            name="fk_workflow_executions_schedule_org",
         ),
         # The version must belong to the same workflow *and* organization as the execution.
         ForeignKeyConstraint(
@@ -70,6 +78,12 @@ class WorkflowExecution(IdMixin, TimestampMixin, Base):
             desc("created_at"),
         ),
         Index("ix_workflow_executions_organization_id_status", "organization_id", "status"),
+        Index(
+            "ix_workflow_executions_org_schedule_created",
+            "organization_id",
+            "schedule_id",
+            desc("created_at"),
+        ),
     )
 
 

@@ -1,11 +1,12 @@
 """Activity input/output models (one pydantic model per activity: Temporal's pydantic converter)."""
 
+import datetime as dt
 import uuid
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agentflow_execution import ExecutionRequest, ExecutionStatus
+from agentflow_execution import ExecutionRequest, ExecutionStatus, ScheduledRunRequest
 from worker.plan import ExecutionPlan, PlanNode
 from worker.store import StepStatus
 
@@ -64,6 +65,28 @@ class SkippedInput(_Message):
     node_ids: list[str] = Field(default_factory=list)
 
 
+class RecordScheduledInput(_Message):
+    request: ScheduledRunRequest
+    execution_id: uuid.UUID
+    scheduled_for: dt.datetime
+    now: dt.datetime  # the workflow's (deterministic) clock when the fire started
+
+
+class RecordedRun(_Message):
+    """Outcome of recording a fire. ``run`` is False when the missed-run policy dropped it."""
+
+    execution_id: uuid.UUID
+    workflow_version_id: uuid.UUID
+    status: ExecutionStatus
+    run: bool
+
+
+class ScheduledRunResult(_Message):
+    execution_id: uuid.UUID
+    status: ExecutionStatus
+    ran: bool
+
+
 __all__ = [
     "BeginInput",
     "CloseStepsInput",
@@ -73,6 +96,9 @@ __all__ = [
     "NodeOutcome",
     "NodeRunInput",
     "PlanInput",
+    "RecordScheduledInput",
+    "RecordedRun",
+    "ScheduledRunResult",
     "SkippedInput",
     "StatusOutput",
 ]

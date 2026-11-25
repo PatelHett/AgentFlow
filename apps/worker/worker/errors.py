@@ -12,3 +12,7 @@ class NodeExecutionError(Exception):
         super().__init__(message)
         self.error_type = error_type
         self.retryable = retryable
+
+
+class ScheduleTargetError(Exception):
+    """The workflow or version a schedule points at does not exist (it can never run)."""

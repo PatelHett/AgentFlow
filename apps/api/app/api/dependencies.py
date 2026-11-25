@@ -21,13 +21,14 @@ from app.core.config import Settings
 from app.core.database import make_engine, make_session_factory
 from app.repositories.scoped import OrgScope
 from app.services.auth import AuthService, Clock, Principal
-from app.services.dispatch import TemporalExecutionDispatcher
+from app.services.dispatch import TemporalExecutionDispatcher, TemporalScheduleBackend
 from app.services.errors import AuthenticationError
 from app.services.executions import ExecutionDispatcher
 from app.services.health import HealthService
 from app.services.integrations import ConnectionService
 from app.services.oidc import OidcProvider, build_provider
 from app.services.organizations import OrganizationService
+from app.services.schedules import ScheduleBackend
 
 # auto_error=False so a missing header yields our own 401 (HTTPBearer would answer 403).
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -205,3 +206,16 @@ def get_stream_session_factory(
 
 def get_stream_sleep() -> Callable[[float], Awaitable[None]]:
     return asyncio.sleep
+
+
+@lru_cache
+def _schedule_backend(address: str, namespace: str, task_queue: str) -> TemporalScheduleBackend:
+    return TemporalScheduleBackend(address, namespace, task_queue)
+
+
+def get_schedule_backend(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ScheduleBackend:
+    return _schedule_backend(
+        settings.temporal_address, settings.temporal_namespace, settings.task_queue
+    )

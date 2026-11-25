@@ -46,6 +46,12 @@ class TriggerType(StrEnum):
     EVENT = "event"
 
 
+class MissedPolicy(StrEnum):
+    SKIP = "skip"
+    RUN_ONE = "run_one"
+    CATCH_UP = "catch_up"
+
+
 class ConnectionStatus(StrEnum):
     ACTIVE = "active"
     EXPIRED = "expired"
