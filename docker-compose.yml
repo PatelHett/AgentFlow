@@ -105,6 +105,9 @@ services:
     environment:
       AGENTFLOW_ENVIRONMENT: ${AGENTFLOW_ENVIRONMENT:-development}
       AGENTFLOW_LOG_LEVEL: ${AGENTFLOW_LOG_LEVEL:-INFO}
+      # URL-encode special characters if you change the Postgres password.
+      AGENTFLOW_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agentflow}
+      AGENTFLOW_AUTH_SIGNING_KEY: ${AGENTFLOW_AUTH_SIGNING_KEY:-}
     depends_on: *app-depends
     healthcheck:
       test:

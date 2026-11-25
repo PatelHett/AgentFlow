@@ -13,6 +13,8 @@ services:
     build:
       target: prod
     restart: unless-stopped
+    environment:
+      AGENTFLOW_AUTH_SIGNING_KEY: ${AGENTFLOW_AUTH_SIGNING_KEY:?AGENTFLOW_AUTH_SIGNING_KEY must be set}
   web:
     build:
       target: prod

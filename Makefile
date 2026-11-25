@@ -54,9 +54,15 @@ schema:
 
 env:
 	@test -f .env || (cp .env.example .env && echo "Created .env from .env.example (dev defaults only)")
+	@grep -Eq '^AGENTFLOW_AUTH_SIGNING_KEY=.+' .env || ( \
+		sed -i.bak '/^AGENTFLOW_AUTH_SIGNING_KEY=/d' .env && rm -f .env.bak && \
+		echo "AGENTFLOW_AUTH_SIGNING_KEY=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env && \
+		echo "Generated a random AGENTFLOW_AUTH_SIGNING_KEY in .env")
 
+# Starts the whole stack, then applies database migrations (run `make db-seed` for demo data).
 up: env
 	$(COMPOSE_DEV) up -d --build --wait
+	$(MAKE) db-migrate
 
 down:
 	$(COMPOSE_DEV) down

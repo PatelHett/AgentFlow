@@ -12,6 +12,9 @@ BASE = REPO_ROOT / "docker-compose.yml"
 DEV = REPO_ROOT / "docker-compose.dev.yml"
 PROD = REPO_ROOT / "docker-compose.prod.yml"
 
+# Prod requires a signing key; tests render config only and use a throwaway value.
+TEST_ONLY_ENV = {"AGENTFLOW_AUTH_SIGNING_KEY": "infra-tests-throwaway-key"}
+
 
 def compose(
     *args: str,
@@ -35,7 +38,7 @@ def compose(
         text=True,
         check=check,
         timeout=timeout,
-        env={**os.environ, **(env or {})},
+        env={**os.environ, **TEST_ONLY_ENV, **(env or {})},
     )
 
 
