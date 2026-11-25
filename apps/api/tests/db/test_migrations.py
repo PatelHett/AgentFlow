@@ -21,6 +21,8 @@ EXPECTED_TABLES = {
     "integration_connections",
     "approval_requests",
     "audit_logs",
+    "organization_tool_grants",
+    "tool_idempotency_records",
 }
 
 EXPECTED_INDEXES = {

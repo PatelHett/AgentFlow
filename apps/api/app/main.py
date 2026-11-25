@@ -1,6 +1,15 @@
 from fastapi import FastAPI
 
-from app.api import auth, executions, generation, health, integrations, invitations, organizations
+from app.api import (
+    auth,
+    executions,
+    generation,
+    health,
+    integrations,
+    invitations,
+    organizations,
+    tools,
+)
 from app.api.errors import register_exception_handlers
 
 
@@ -15,6 +24,7 @@ def create_app() -> FastAPI:
     app.include_router(integrations.org_router)
     app.include_router(integrations.callback_router)
     app.include_router(executions.router)
+    app.include_router(tools.router)
     return app
 
 

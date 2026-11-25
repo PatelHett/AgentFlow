@@ -6,7 +6,7 @@ TypeScript types are generated from them. All models are frozen and reject unkno
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -77,6 +77,21 @@ class HttpActionConfig(_Model):
     connection_id: Identifier | None = None
 
 
+TOOL_NAME_PATTERN = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$"
+
+
+class ToolActionConfig(_Model):
+    """Run a registered tool (ADR-012). A tool is code registered by the platform, never data.
+
+    ``arguments`` maps argument names to literal values, or to ``{"expr": "<expression>"}`` which
+    the worker evaluates against the upstream data before the call.
+    """
+
+    tool: Annotated[str, Field(pattern=TOOL_NAME_PATTERN)]
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    connection_id: Identifier | None = None
+
+
 class TransformActionConfig(_Model):
     expression: Annotated[str, Field(min_length=1)]
 
@@ -121,6 +136,12 @@ class HttpActionNode(_NodeBase):
     config: HttpActionConfig
 
 
+class ToolActionNode(_NodeBase):
+    type: Literal["action.tool"]
+    category: Literal[NodeCategory.ACTION]
+    config: ToolActionConfig
+
+
 class TransformActionNode(_NodeBase):
     type: Literal["action.transform"]
     category: Literal[NodeCategory.ACTION]
@@ -151,6 +172,7 @@ WorkflowNode = Annotated[
     ManualTriggerNode
     | ScheduleTriggerNode
     | HttpActionNode
+    | ToolActionNode
     | TransformActionNode
     | BranchConditionNode
     | LlmAgentNode

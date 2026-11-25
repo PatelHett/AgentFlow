@@ -35,6 +35,8 @@ class ErrorType(StrEnum):
     UNSUPPORTED_NODE_TYPE = "UnsupportedNodeType"
     EXPRESSION_ERROR = "ExpressionError"
     AGENT_FAILED = "AgentFailed"
+    TOOL_FAILED = "ToolFailed"
+    TOOL_DENIED = "ToolDenied"
     ACTIVITY_FAILED = "ActivityFailed"
     ACTIVITY_TIMEOUT = "ActivityTimeout"
     EXECUTION_TIMEOUT = "ExecutionTimeout"

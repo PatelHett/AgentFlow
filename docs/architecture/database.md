@@ -166,6 +166,12 @@ make test-db      # database tests on a throwaway database
 
 To change the schema: edit the models, write a new revision under `migrations/versions/` (`alembic revision -m "..."`), keep `downgrade()` working, and let the drift and round-trip tests confirm it. Production deployment strategy for migrations is ADR-018.
 
+## Tool registry tables (ADR-012, revision 0004)
+
+- `organization_tool_grants` (organization-owned): `tool_name`, `granted_by_id`; unique `(organization_id, tool_name)` and `(id, organization_id)`; `updated_at` trigger. A tool without a row is denied to the organization.
+- `tool_idempotency_records` (organization-owned, `created_at` only): `tool_name`, `idempotency_key`, `request_hash`, `result`; unique `(organization_id, tool_name, idempotency_key)`. Written by the worker with `ON CONFLICT DO NOTHING`.
+- Tool invocations use the existing append-only `audit_logs` table.
+
 ## Seed data
 
 `app/seed.py` creates a `demo` organization with one user per role (`owner|admin|editor|viewer@agentflow.dev`), a project, a workflow with version 1 and an agent definition. It uses no real credentials.

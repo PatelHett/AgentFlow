@@ -10,6 +10,7 @@ members = [
     "agentflow-execution-contract",
     "agentflow-integrations",
     "agentflow-llm",
+    "agentflow-tools",
     "agentflow-worker",
     "agentflow-workflow-generator",
     "agentflow-workflow-schema",
@@ -74,6 +75,7 @@ dependencies = [
     { name = "agentflow-execution-contract" },
     { name = "agentflow-integrations" },
     { name = "agentflow-llm" },
+    { name = "agentflow-tools" },
     { name = "agentflow-workflow-generator" },
     { name = "agentflow-workflow-schema" },
     { name = "agentflow-workflow-validation" },
@@ -93,6 +95,7 @@ requires-dist = [
     { name = "agentflow-execution-contract", editable = "packages/execution-contract" },
     { name = "agentflow-integrations", editable = "packages/integrations" },
     { name = "agentflow-llm", editable = "packages/llm" },
+    { name = "agentflow-tools", editable = "packages/tools" },
     { name = "agentflow-workflow-generator", editable = "packages/workflow-generator" },
     { name = "agentflow-workflow-schema", editable = "packages/workflow-schema-py" },
     { name = "agentflow-workflow-validation", editable = "packages/workflow-validation-py" },
@@ -159,13 +162,38 @@ requires-dist = [
 ]
 
 [[package]]
+name = "agentflow-tools"
+version = "0.1.0"
+source = { editable = "packages/tools" }
+dependencies = [
+    { name = "agentflow-agents" },
+    { name = "agentflow-integrations" },
+    { name = "agentflow-llm" },
+    { name = "agentflow-workflow-validation" },
+    { name = "httpx" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agentflow-agents", editable = "packages/agent-runtime" },
+    { name = "agentflow-integrations", editable = "packages/integrations" },
+    { name = "agentflow-llm", editable = "packages/llm" },
+    { name = "agentflow-workflow-validation", editable = "packages/workflow-validation-py" },
+    { name = "httpx", specifier = "==0.28.1" },
+    { name = "pydantic", specifier = "==2.12.3" },
+]
+
+[[package]]
 name = "agentflow-worker"
 version = "0.1.0"
 source = { editable = "apps/worker" }
 dependencies = [
     { name = "agentflow-agents" },
     { name = "agentflow-execution-contract" },
+    { name = "agentflow-integrations" },
     { name = "agentflow-llm" },
+    { name = "agentflow-tools" },
     { name = "agentflow-workflow-schema" },
     { name = "agentflow-workflow-validation" },
     { name = "psycopg", extra = ["binary"] },
@@ -179,7 +207,9 @@ dependencies = [
 requires-dist = [
     { name = "agentflow-agents", editable = "packages/agent-runtime" },
     { name = "agentflow-execution-contract", editable = "packages/execution-contract" },
+    { name = "agentflow-integrations", editable = "packages/integrations" },
     { name = "agentflow-llm", editable = "packages/llm" },
+    { name = "agentflow-tools", editable = "packages/tools" },
     { name = "agentflow-workflow-schema", editable = "packages/workflow-schema-py" },
     { name = "agentflow-workflow-validation", editable = "packages/workflow-validation-py" },
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.9" },
@@ -225,12 +255,14 @@ version = "0.1.0"
 source = { editable = "packages/workflow-validation-py" }
 dependencies = [
     { name = "agentflow-workflow-schema" },
+    { name = "jsonschema" },
     { name = "pydantic" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "agentflow-workflow-schema", editable = "packages/workflow-schema-py" },
+    { name = "jsonschema", specifier = "==4.26.0" },
     { name = "pydantic", specifier = "==2.12.3" },
 ]
 

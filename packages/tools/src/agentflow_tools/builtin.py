@@ -1,0 +1,49 @@
+"""The built-in tool set, registered by trusted startup code (worker and API)."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import httpx
+
+from agentflow_llm import LLMProvider
+from agentflow_tools.calendar_tool import calendar_lookup_tool
+from agentflow_tools.http_tool import http_request_tool
+from agentflow_tools.mail_tools import email_search_tool, email_summarize_tool
+from agentflow_tools.netguard import HttpPolicy, Resolver, system_resolver
+from agentflow_tools.registry import ToolRegistry
+from agentflow_tools.text_tools import json_extract_tool, text_transform_tool
+
+BUILTIN_TOOL_NAMES = (
+    "http.request",
+    "text.transform",
+    "json.extract",
+    "email.search",
+    "email.summarize",
+    "calendar.lookup",
+)
+
+
+@dataclass(frozen=True)
+class BuiltinDependencies:
+    """Everything the built-in tools need from the host. Nothing here is user-controlled."""
+
+    llm_provider: Callable[[], LLMProvider] | None = None
+    http_policy: HttpPolicy = field(default_factory=HttpPolicy)  # default: no destination allowed
+    resolver: Resolver = system_resolver
+    transport: httpx.AsyncBaseTransport | None = None
+
+
+def default_tool_registry(deps: BuiltinDependencies | None = None) -> ToolRegistry:
+    """A sealed registry holding exactly the built-in tools."""
+    deps = deps or BuiltinDependencies()
+    registry = ToolRegistry()
+    registry.register(
+        http_request_tool(deps.http_policy, resolver=deps.resolver, transport=deps.transport)
+    )
+    registry.register(text_transform_tool())
+    registry.register(json_extract_tool())
+    registry.register(email_search_tool())
+    registry.register(email_summarize_tool(deps.llm_provider))
+    registry.register(calendar_lookup_tool())
+    registry.seal()
+    return registry

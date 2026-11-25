@@ -1,0 +1,87 @@
+"""Tool metadata: what a tool is, what it accepts and returns, and what it may do."""
+
+import re
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from agentflow_integrations import Connector, TokenSet
+
+ConnectionKind = Literal["mail", "calendar"]
+
+# Providers (ADR-013 connectors) that satisfy each kind of connection a tool can need.
+PROVIDERS_BY_KIND: dict[str, tuple[str, ...]] = {
+    "mail": ("gmail", "mock"),
+    "calendar": ("mock_calendar",),
+}
+
+TOOL_NAME = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$")
+
+
+@dataclass(frozen=True)
+class ResolvedConnection:
+    """An organization's connection, resolved by trusted code. Credentials never leave here."""
+
+    connection_id: str
+    provider: str
+    connector: Connector = field(repr=False)
+    tokens: TokenSet = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ToolContext:
+    """What a handler may use besides its validated input."""
+
+    organization_id: uuid.UUID
+    execution_id: uuid.UUID | None
+    connection: ResolvedConnection | None = None
+
+
+ToolHandler = Callable[[ToolContext, Any], Awaitable[BaseModel]]
+ApprovalPredicate = Callable[[Any], bool]
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    name: str
+    description: str
+    input_model: type[BaseModel]
+    output_model: type[BaseModel]
+    handler: ToolHandler
+    timeout_seconds: float = 10.0
+    requires_approval: bool = False  # a sensitive side effect: refused without an approval grant
+    approval_predicate: ApprovalPredicate | None = None  # needs approval only for some inputs
+    idempotent: bool = False  # accepts an idempotency key: repeated calls repeat no side effect
+    connection_kind: ConnectionKind | None = None  # needs a connection of this kind
+    side_effects: Literal["none", "read", "write"] = "none"
+
+    def needs_approval(self, data: BaseModel) -> bool:
+        if self.approval_predicate is not None:
+            return self.approval_predicate(data)
+        return self.requires_approval
+
+
+def narrow[M: BaseModel](data: object, model: type[M]) -> M:
+    """The validated input is an instance of the tool's input model; make the type checker know."""
+    if not isinstance(data, model):
+        raise TypeError(f"expected {model.__name__}")
+    return data
+
+
+@dataclass(frozen=True)
+class ToolDescriptor:
+    """The public, serializable description of a tool (workflow validation, generator, API)."""
+
+    name: str
+    description: str
+    input_schema: dict[str, Any]
+    output_schema: dict[str, Any]
+    timeout_seconds: float
+    requires_approval: bool
+    idempotent: bool
+    connection_kind: str | None
+    connection_providers: tuple[str, ...]  # providers that satisfy connection_kind
+    side_effects: str

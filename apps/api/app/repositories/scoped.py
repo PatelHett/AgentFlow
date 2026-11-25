@@ -21,6 +21,7 @@ from app.models import (
     Base,
     ExecutionStep,
     IntegrationConnection,
+    OrganizationToolGrant,
     Project,
     Workflow,
     WorkflowExecution,
@@ -200,6 +201,21 @@ class WorkflowVersionRepository(AppendOnlyRepository[WorkflowVersion]):
             .order_by(WorkflowVersion.version_number)
         )
         return self.session.scalars(query).all()
+
+
+class ToolGrantRepository(ScopedRepository[OrganizationToolGrant]):
+    """Which registered tools this organization has enabled (ADR-012)."""
+
+    model = OrganizationToolGrant
+
+    def names(self) -> frozenset[str]:
+        rows = self.session.scalars(self._scoped()).all()
+        return frozenset(row.tool_name for row in rows)
+
+    def find(self, tool_name: str) -> OrganizationToolGrant | None:
+        return self.session.scalars(
+            self._scoped().where(OrganizationToolGrant.tool_name == tool_name)
+        ).one_or_none()
 
 
 class AuditLogRepository(AppendOnlyRepository[AuditLog]):

@@ -31,7 +31,8 @@ class WorkflowGenerator:
         if len(text) > MAX_DESCRIPTION_CHARS:
             raise InvalidDescriptionError(f"description exceeds {MAX_DESCRIPTION_CHARS} characters")
 
-        request = LLMRequest(messages=build_messages(text), temperature=0)
+        tools = [t for t in self._context.tools if t.granted]
+        request = LLMRequest(messages=build_messages(text, tools), temperature=0)
         try:
             output = (await self._provider.complete_structured(request, ModelOutput)).data
         except (LLMStructuredOutputError, ValidationError) as exc:
@@ -39,7 +40,7 @@ class WorkflowGenerator:
                 "model output does not match the proposal schema"
             ) from exc
 
-        graph = assemble_graph(output)
+        graph = assemble_graph(output, frozenset(t.name for t in tools))
         return WorkflowProposal(
             graph=graph,
             explanations=[

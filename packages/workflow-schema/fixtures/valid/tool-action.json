@@ -1,0 +1,96 @@
+{
+  "schema_version": "1.0",
+  "nodes": [
+    {
+      "id": "start",
+      "type": "trigger.manual",
+      "category": "trigger",
+      "config": {},
+      "inputs": [],
+      "outputs": [],
+      "metadata": {
+        "label": "start",
+        "description": null,
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    },
+    {
+      "id": "search",
+      "type": "action.tool",
+      "category": "action",
+      "config": {
+        "tool": "email.search",
+        "arguments": {
+          "limit": 5
+        },
+        "connection_id": "gmail-1"
+      },
+      "inputs": [],
+      "outputs": [],
+      "metadata": {
+        "label": "search",
+        "description": null,
+        "position": {
+          "x": 200,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    },
+    {
+      "id": "summarize",
+      "type": "action.tool",
+      "category": "action",
+      "config": {
+        "tool": "email.summarize",
+        "arguments": {
+          "messages": {
+            "expr": "messages"
+          }
+        },
+        "connection_id": null
+      },
+      "inputs": [],
+      "outputs": [],
+      "metadata": {
+        "label": "summarize",
+        "description": null,
+        "position": {
+          "x": 400,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "start-search",
+      "source": "start",
+      "target": "search",
+      "source_handle": null
+    },
+    {
+      "id": "search-summarize",
+      "source": "search",
+      "target": "summarize",
+      "source_handle": null
+    }
+  ]
+}

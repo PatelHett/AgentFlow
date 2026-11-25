@@ -17,8 +17,9 @@ from app.schemas.workflows import (
 )
 from app.services.authorization import Permission, require
 from app.services.errors import NotFoundError
+from app.services.tools import ToolService
 from workflow_schema import ValidationReport
-from workflow_validation import ValidationContext, validate
+from workflow_validation import validate
 
 
 class WorkflowVersionService:
@@ -76,10 +77,10 @@ class WorkflowVersionService:
         return _full(row)
 
     def validate(self, workflow_id: uuid.UUID, body: ValidateRequest) -> ValidationReport:
-        """Runs the ADR-007 engine. Nothing is stored; no integration connections exist yet."""
+        """Runs the ADR-007 engine with the organization's tools, grants and connections."""
         require(self._scope, Permission.WORKFLOW_READ)
         self._require_workflow(workflow_id)
-        return validate(body.definition, ValidationContext())
+        return validate(body.definition, ToolService(self._db, self._scope).validation_context())
 
 
 def _summary(row: WorkflowVersion) -> VersionSummary:

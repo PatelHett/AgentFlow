@@ -1,3 +1,4 @@
+from agentflow_integrations.calendar import CalendarConnector, CalendarEvent, MockCalendarConnector
 from agentflow_integrations.connector import ConnectedAccount, Connector
 from agentflow_integrations.crypto import CredentialCipher, SealedCredentials
 from agentflow_integrations.errors import (
@@ -13,6 +14,9 @@ from agentflow_integrations.pkce import Pkce, code_challenge, generate_pkce, gen
 from agentflow_integrations.tokens import TokenSet
 
 __all__ = [
+    "CalendarConnector",
+    "CalendarEvent",
+    "MockCalendarConnector",
     "EmailMessage",
     "EmailMetadata",
     "MailConnector",

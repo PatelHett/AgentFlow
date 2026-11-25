@@ -17,6 +17,8 @@ class Permission(StrEnum):
     INVITATIONS_MANAGE = "invitations:manage"
     INTEGRATIONS_READ = "integrations:read"
     INTEGRATIONS_MANAGE = "integrations:manage"
+    TOOLS_READ = "tools:read"
+    TOOLS_MANAGE = "tools:manage"
 
 
 _READ = {
@@ -24,12 +26,14 @@ _READ = {
     Permission.WORKFLOW_READ,
     Permission.INTEGRATIONS_READ,
     Permission.EXECUTION_READ,
+    Permission.TOOLS_READ,
 }
 _WRITE = _READ | {Permission.WORKFLOW_WRITE, Permission.EXECUTION_RUN}
 _ADMIN = _WRITE | {
     Permission.MEMBERS_MANAGE,
     Permission.INVITATIONS_MANAGE,
     Permission.INTEGRATIONS_MANAGE,
+    Permission.TOOLS_MANAGE,
 }
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

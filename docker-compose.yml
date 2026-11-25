@@ -156,6 +156,11 @@ services:
       AGENTFLOW_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agentflow}
       AGENTFLOW_OPENAI_API_KEY: ${AGENTFLOW_OPENAI_API_KEY:-}
       AGENTFLOW_LLM_MODEL: ${AGENTFLOW_LLM_MODEL:-gpt-4o-mini}
+      # Tools (ADR-012): connection credentials and the http.request allow-list (empty: no host)
+      AGENTFLOW_ENCRYPTION_KEYS: ${AGENTFLOW_ENCRYPTION_KEYS:-}
+      AGENTFLOW_GOOGLE_CLIENT_ID: ${AGENTFLOW_GOOGLE_CLIENT_ID:-}
+      AGENTFLOW_GOOGLE_CLIENT_SECRET: ${AGENTFLOW_GOOGLE_CLIENT_SECRET:-}
+      AGENTFLOW_HTTP_ALLOWED_HOSTS: ${AGENTFLOW_HTTP_ALLOWED_HOSTS:-}
     depends_on: *app-depends
     healthcheck:
       # Healthy only while Temporal reports a poller on the execution task queue (ADR-011).

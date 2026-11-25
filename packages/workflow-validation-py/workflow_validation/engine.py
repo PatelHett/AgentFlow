@@ -19,6 +19,7 @@ from workflow_validation.rules import (
     check_integrations,
     check_node_configs,
     check_reachability,
+    check_tool_nodes,
     check_trigger_configs,
     check_trigger_present,
 )
@@ -58,6 +59,7 @@ def validate(
     issues.extend(check_trigger_configs(workflow_definition))
     issues.extend(check_edge_types(workflow_definition))
     issues.extend(check_integrations(workflow_definition, context))
+    issues.extend(check_tool_nodes(workflow_definition, context))
     issues.extend(check_duplicate_ids(workflow_definition))
     issues.extend(check_edge_semantics(workflow_definition))
     return _build_report(issues)

@@ -5,12 +5,15 @@ a thread so the activity event loop stays responsive.
 """
 
 import asyncio
+import uuid
 from typing import Any
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from agentflow_execution import ErrorType
+from agentflow_tools import ToolRunner
+from agentflow_tools.validation import tool_infos
 from worker.errors import ExecutionNotFoundError, NodeExecutionError
 from worker.messages import (
     BeginInput,
@@ -25,7 +28,7 @@ from worker.messages import (
 from worker.plan import ExecutionPlan, build_plan
 from worker.registry import NodeContext, NodeRegistry
 from worker.store import ExecutionStore, StepStatus
-from workflow_validation import ValidationContext, validate
+from workflow_validation import IntegrationConnection, ValidationContext, validate
 
 BEGIN = "begin_execution"
 LOAD_PLAN = "load_plan"
@@ -40,9 +43,12 @@ def _error(error_type: ErrorType, message: str) -> dict[str, Any]:
 
 
 class ExecutionActivities:
-    def __init__(self, store: ExecutionStore, registry: NodeRegistry) -> None:
+    def __init__(
+        self, store: ExecutionStore, registry: NodeRegistry, tools: ToolRunner | None = None
+    ) -> None:
         self._store = store
         self._registry = registry
+        self._tools = tools
 
     def all(self) -> list[Any]:
         return [
@@ -85,7 +91,10 @@ class ExecutionActivities:
                 type=ErrorType.WORKFLOW_INVALID.value,
                 non_retryable=True,
             )
-        report = validate(version.definition, ValidationContext(connections=version.connections))
+        report = validate(
+            version.definition,
+            await self._validation_context(request.organization_id, version.connections),
+        )
         if not report.valid:
             codes = sorted(
                 {issue.code.value for issue in report.issues if issue.severity.value == "error"}
@@ -104,6 +113,19 @@ class ExecutionActivities:
                 non_retryable=True,
             )
         return plan
+
+    async def _validation_context(
+        self, organization_id: uuid.UUID, connections: tuple[IntegrationConnection, ...]
+    ) -> ValidationContext:
+        """Connections plus, when this worker runs tools, the registered tools and the grants of
+        the execution's organization: a workflow using a tool the organization has not enabled is
+        refused before anything runs."""
+        if self._tools is None:
+            return ValidationContext(connections=connections)
+        granted = await self._tools.permissions.granted_tools(organization_id)
+        return ValidationContext(
+            connections=connections, tools=tool_infos(self._tools.registry, granted)
+        )
 
     @activity.defn(name=EXECUTE_NODE)
     async def execute_node(self, data: NodeRunInput) -> NodeOutcome:

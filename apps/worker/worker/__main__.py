@@ -4,15 +4,17 @@ import asyncio
 import logging
 import signal
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 
 from agentflow_execution import connect
 from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
+from agentflow_tools import ToolRunner
 from worker.config import WorkerSettings
 from worker.connectivity import wait_for_tcp
 from worker.postgres_store import PostgresExecutionStore
 from worker.registry import NodeRegistry, default_registry
 from worker.runtime import build_worker
+from worker.tool_wiring import build_tool_runner
 
 logger = logging.getLogger("agentflow.worker")
 
@@ -21,13 +23,20 @@ def openai_provider() -> LLMProvider:
     return OpenAIProvider(OpenAISettings())
 
 
-async def serve(settings: WorkerSettings, registry: NodeRegistry) -> None:
+async def serve(
+    settings: WorkerSettings,
+    registry: NodeRegistry,
+    tools: ToolRunner | None = None,
+    engine: Engine | None = None,
+) -> None:
     """Run until SIGTERM/SIGINT. Safe to kill at any time: Temporal resumes the executions."""
     if not settings.database_url:
         raise SystemExit("AGENTFLOW_DATABASE_URL is not set")
-    store = PostgresExecutionStore(create_engine(settings.database_url, pool_pre_ping=True))
+    store = PostgresExecutionStore(
+        engine or create_engine(settings.database_url, pool_pre_ping=True)
+    )
     client = await connect(settings.temporal_address, settings.temporal_namespace)
-    worker = build_worker(client, settings.task_queue, store, registry)
+    worker = build_worker(client, settings.task_queue, store, registry, tools)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -43,8 +52,12 @@ async def serve(settings: WorkerSettings, registry: NodeRegistry) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
     settings = WorkerSettings()
+    if not settings.database_url:
+        raise SystemExit("AGENTFLOW_DATABASE_URL is not set")
     wait_for_tcp(settings.temporal_address, timeout_seconds=60.0)
-    asyncio.run(serve(settings, default_registry(openai_provider)))
+    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    tools = build_tool_runner(engine, settings, openai_provider)
+    asyncio.run(serve(settings, default_registry(openai_provider, tools), tools, engine))
 
 
 if __name__ == "__main__":

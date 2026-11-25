@@ -1,3 +1,4 @@
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -8,3 +9,11 @@ class WorkerSettings(BaseSettings):
     temporal_namespace: str = "default"
     task_queue: str = "agentflow-executions"
     database_url: str | None = None
+    # Tools (ADR-012). Same names as the API's settings so one .env serves both.
+    encryption_keys: SecretStr | None = None
+    google_client_id: str = ""
+    google_client_secret: SecretStr | None = None
+    google_redirect_uri: str = "http://localhost:8000/integrations/gmail/callback"
+    # Comma-separated hosts (exact, or "*.example.com") the http.request tool may call.
+    # Empty = the tool can reach nothing.
+    http_allowed_hosts: str = ""

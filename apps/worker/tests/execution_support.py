@@ -21,6 +21,7 @@ from agentflow_execution import (
     start_execution,
     workflow_id_for,
 )
+from agentflow_tools import ToolRunner
 from worker.errors import ExecutionNotFoundError
 from worker.registry import NodeRegistry
 from worker.runtime import build_worker
@@ -266,9 +267,12 @@ class Harness:
 
 @asynccontextmanager
 async def running_worker(
-    client: Client, store: InMemoryExecutionStore, registry: NodeRegistry
+    client: Client,
+    store: InMemoryExecutionStore,
+    registry: NodeRegistry,
+    tools: ToolRunner | None = None,
 ) -> AsyncIterator[Harness]:
     task_queue = f"test-{uuid.uuid4().hex}"
-    worker: Worker = build_worker(client, task_queue, store, registry)
+    worker: Worker = build_worker(client, task_queue, store, registry, tools)
     async with worker:
         yield Harness(client, store, registry, task_queue)

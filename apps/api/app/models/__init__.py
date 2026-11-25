@@ -2,7 +2,14 @@ from app.models.auth import AuthSession, OAuthState, OrganizationInvitation
 from app.models.base import Base
 from app.models.executions import ExecutionStep, WorkflowExecution
 from app.models.identity import Organization, OrganizationMember, User
-from app.models.platform import AgentDefinition, ApprovalRequest, AuditLog, IntegrationConnection
+from app.models.platform import (
+    AgentDefinition,
+    ApprovalRequest,
+    AuditLog,
+    IntegrationConnection,
+    OrganizationToolGrant,
+    ToolIdempotencyRecord,
+)
 from app.models.workflows import Project, Workflow, WorkflowVersion
 
 __all__ = [
@@ -17,7 +24,9 @@ __all__ = [
     "Organization",
     "OrganizationInvitation",
     "OrganizationMember",
+    "OrganizationToolGrant",
     "Project",
+    "ToolIdempotencyRecord",
     "User",
     "Workflow",
     "WorkflowExecution",

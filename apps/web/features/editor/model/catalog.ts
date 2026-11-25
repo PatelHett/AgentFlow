@@ -49,6 +49,12 @@ export const NODE_SPECS: NodeSpec[] = [
     description: "Call an HTTP endpoint",
   },
   {
+    type: "action.tool",
+    label: "Tool",
+    group: "actions",
+    description: "Run a registered tool (email search, summarize, ...)",
+  },
+  {
     type: "action.transform",
     label: "Transform",
     group: "actions",
@@ -94,6 +100,8 @@ export function contractFor(type: NodeType): NodeContract {
       return { inputs: [], outputs: [port("scheduled_at", "string")] };
     case "action.http":
       return { inputs: [port("payload", "object", false)], outputs: [port("body", "any")] };
+    case "action.tool":
+      return { inputs: [port("payload", "any", false)], outputs: [port("result", "any")] };
     case "action.transform":
       return { inputs: [port("body", "any")], outputs: [port("result", "any")] };
     case "condition.branch":
@@ -148,6 +156,11 @@ export function configFieldsFor(type: NodeType): ConfigField[] {
         { key: "url", label: "URL", kind: "text", required: true },
         { key: "connection_id", label: "Connection", kind: "text", required: false },
       ];
+    case "action.tool":
+      return [
+        { key: "tool", label: "Tool", kind: "text", required: true, help: "e.g. email.search" },
+        { key: "connection_id", label: "Connection", kind: "text", required: false },
+      ];
     case "action.transform":
       return [{ key: "expression", label: "Expression", kind: "textarea", required: true }];
     case "condition.branch":
@@ -174,6 +187,8 @@ export function buildNode(type: NodeType, id: string, position: Position): Workf
       return { ...base, type, category: "trigger", config: { cron: "0 9 * * *", timezone: "UTC" } };
     case "action.http":
       return { ...base, type, category: "action", config: { method: "GET", url: "" } };
+    case "action.tool":
+      return { ...base, type, category: "action", config: { tool: "", arguments: {} } };
     case "action.transform":
       return { ...base, type, category: "action", config: { expression: "" } };
     case "condition.branch":

@@ -24,6 +24,7 @@ from agentflow_agents import (
 )
 from agentflow_execution import ErrorType
 from agentflow_llm import LLMError, LLMProvider
+from agentflow_tools import ToolError, ToolIdentity, ToolRequest, ToolRunner
 from worker.errors import NodeExecutionError
 from worker.expressions import ExpressionError, evaluate
 from worker.plan import PlanNode
@@ -187,11 +188,71 @@ def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandl
     return agent_handler
 
 
-def default_registry(provider_factory: Callable[[], LLMProvider]) -> NodeRegistry:
+def _resolve_arguments(arguments: dict[str, Any], ctx: NodeContext) -> dict[str, Any]:
+    """Literal values pass through; ``{"expr": "..."}`` is evaluated against the upstream data
+    with the same whitelisted evaluator as transform nodes (no code execution)."""
+    resolved: dict[str, Any] = {}
+    for name, value in arguments.items():
+        if isinstance(value, dict) and set(value) == {"expr"} and isinstance(value["expr"], str):
+            try:
+                resolved[name] = evaluate(value["expr"], ctx.variables)
+            except ExpressionError as exc:
+                raise NodeExecutionError(
+                    ErrorType.EXPRESSION_ERROR, f"argument {name!r}: {exc}"
+                ) from exc
+        else:
+            resolved[name] = value
+    return resolved
+
+
+def make_tool_handler(runner: ToolRunner) -> NodeHandler:
+    """``action.tool``: runs one registered tool through the registry for the execution's
+    organization. The tool name comes from the validated workflow version; the registry still
+    checks the organization grant, the execution authorization, the input schema, approvals and
+    the connection's organization on every call, and writes the audit record."""
+
+    async def tool_handler(ctx: NodeContext) -> NodeResult:
+        config = ctx.node.config
+        tool, connection_id = config.get("tool"), config.get("connection_id")
+        if not isinstance(tool, str):
+            raise NodeExecutionError(ErrorType.TOOL_FAILED, f"node {ctx.node.id!r} names no tool")
+        raw_arguments = config.get("arguments")
+        arguments = _resolve_arguments(
+            raw_arguments if isinstance(raw_arguments, dict) else {}, ctx
+        )
+        request = ToolRequest(
+            tool=tool,
+            arguments=arguments,
+            identity=ToolIdentity(
+                organization_id=ctx.organization_id,
+                actor="system",
+                execution_id=ctx.execution_id,
+                node_id=ctx.node.id,
+                authorized_tools=frozenset({tool}),  # execution-level authorization
+            ),
+            connection_id=connection_id if isinstance(connection_id, str) else None,
+            # stable across Temporal retries: an idempotent tool never repeats its side effect
+            idempotency_key=f"{ctx.execution_id}:{ctx.node.id}",
+        )
+        try:
+            output = await runner.run(request)
+        except ToolError as exc:
+            kind = ErrorType.TOOL_DENIED if exc.outcome == "denied" else ErrorType.TOOL_FAILED
+            raise NodeExecutionError(kind, str(exc), retryable=exc.retryable) from exc
+        return NodeResult(output=output, details={"tool": tool})
+
+    return tool_handler
+
+
+def default_registry(
+    provider_factory: Callable[[], LLMProvider], tools: ToolRunner | None = None
+) -> NodeRegistry:
     registry = NodeRegistry()
     registry.register("trigger.manual", trigger_handler)
     registry.register("trigger.schedule", trigger_handler)
     registry.register("action.transform", transform_handler)
     registry.register("condition.branch", branch_handler)
     registry.register("agent.llm", make_agent_handler(provider_factory))
+    if tools is not None:
+        registry.register("action.tool", make_tool_handler(tools))
     return registry
