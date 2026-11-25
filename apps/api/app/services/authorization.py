@@ -1,0 +1,33 @@
+"""Role-based access control. Default-deny: a role can do only what is listed for it here."""
+
+from enum import StrEnum
+
+from app.models.enums import Role
+from app.repositories.scoped import OrgScope
+from app.services.errors import PermissionDeniedError
+
+
+class Permission(StrEnum):
+    ORG_READ = "org:read"
+    WORKFLOW_READ = "workflow:read"
+    WORKFLOW_WRITE = "workflow:write"
+    MEMBERS_MANAGE = "members:manage"
+    INVITATIONS_MANAGE = "invitations:manage"
+
+
+_READ = {Permission.ORG_READ, Permission.WORKFLOW_READ}
+_WRITE = _READ | {Permission.WORKFLOW_WRITE}
+_ADMIN = _WRITE | {Permission.MEMBERS_MANAGE, Permission.INVITATIONS_MANAGE}
+
+ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
+    Role.VIEWER: frozenset(_READ),
+    Role.EDITOR: frozenset(_WRITE),
+    Role.ADMIN: frozenset(_ADMIN),
+    Role.OWNER: frozenset(_ADMIN),
+}
+
+
+def require(scope: OrgScope, permission: Permission) -> None:
+    """Raise PermissionDeniedError unless the scope's role (from the membership row) allows it."""
+    if permission not in ROLE_PERMISSIONS.get(scope.role, frozenset()):
+        raise PermissionDeniedError(f"{scope.role.value} may not {permission.value}")

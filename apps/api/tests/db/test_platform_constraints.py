@@ -45,7 +45,9 @@ def test_no_column_can_hold_a_plaintext_credential(session: Session) -> None:
     offenders = [
         f"{t}.{c}"
         for t, c in columns
-        if any(word in c for word in suspicious) and not c.startswith("encrypted_")
+        if any(word in c for word in suspicious)
+        and not c.startswith("encrypted_")
+        and not c.endswith("_hash")  # hashed one-way (ADR-004), never plaintext
     ]
 
     assert offenders == []

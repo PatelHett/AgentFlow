@@ -1,11 +1,16 @@
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import auth, health, invitations, organizations
+from app.api.errors import register_exception_handlers
 
 
 def create_app() -> FastAPI:
     app = FastAPI(title="AgentFlow API")
+    register_exception_handlers(app)
     app.include_router(health.router)
+    app.include_router(auth.router)
+    app.include_router(organizations.router)
+    app.include_router(invitations.router)
     return app
 
 

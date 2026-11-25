@@ -1,5 +1,6 @@
 """Test helpers for database tests."""
 
+import datetime as dt
 import uuid
 from pathlib import Path
 
@@ -9,6 +10,21 @@ from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
 API_ROOT = Path(__file__).resolve().parents[2]
+
+TEST_SIGNING_KEY = "test-only-signing-key-0123456789-abcdefghijklmnop"
+
+
+class FakeClock:
+    """A controllable clock injected into the API so expiry tests never sleep."""
+
+    def __init__(self) -> None:
+        self.now = dt.datetime(2030, 1, 1, 12, 0, tzinfo=dt.UTC)
+
+    def __call__(self) -> dt.datetime:
+        return self.now
+
+    def advance(self, **kwargs: float) -> None:
+        self.now += dt.timedelta(**kwargs)
 
 
 def alembic_config(url: URL) -> Config:

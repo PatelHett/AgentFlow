@@ -52,3 +52,16 @@ class IdentityRepository:
         if member is None:
             raise NotAMemberError("user is not a member of this organization")
         return OrgScope(organization_id=organization_id, user_id=user_id, role=Role(member.role))
+
+    def get_user(self, user_id: uuid.UUID) -> User | None:
+        return self.session.get(User, user_id)
+
+    def list_memberships(self, user_id: uuid.UUID) -> list[tuple[Organization, Role]]:
+        """The organizations a user belongs to, with the user's role in each."""
+        query = (
+            select(Organization, OrganizationMember.role)
+            .join(OrganizationMember, OrganizationMember.organization_id == Organization.id)
+            .where(OrganizationMember.user_id == user_id)
+            .order_by(Organization.name, Organization.id)
+        )
+        return [(org, Role(role)) for org, role in self.session.execute(query).all()]

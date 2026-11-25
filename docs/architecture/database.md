@@ -144,8 +144,8 @@ Every organization-owned table carries `organization_id uuid NOT NULL` with a fo
 ## Deliberate deviations and known gaps
 
 - **No ORM `relationship()`s.** Relationships are expressed as foreign keys and queried explicitly through repositories, which keeps every access organization-scoped and avoids implicit lazy loads that bypass the scope.
-- **`OrgScope` is a convention, not a capability.** It is a plain frozen dataclass; the rule "obtain it via `IdentityRepository.open_scope`" is enforced by code review and tests, not by the type system. HTTP-level enforcement arrives with ADR-004.
-- **Roles are not yet enforced** by the repositories (a viewer scope can still write); that is ADR-004.
+- **`OrgScope` is a convention, not a capability.** It is a plain frozen dataclass; the rule "obtain it via `IdentityRepository.open_scope`" is enforced by code review and tests, not by the type system. HTTP-level enforcement is ADR-004 (see `auth.md`): the scope is derived from the authenticated principal.
+- **Roles are enforced in the services (ADR-004), not in the repositories**: a repository given a viewer scope can still write. Services call `require(scope, permission)` first.
 - **User references** (`created_by_id`, `decided_by_id`, `connected_by_id`) point at global users and are not checked for membership of the organization at the database level.
 
 ## Indexes
@@ -169,3 +169,9 @@ To change the schema: edit the models, write a new revision under `migrations/ve
 ## Seed data
 
 `app/seed.py` creates a `demo` organization with one user per role (`owner|admin|editor|viewer@agentflow.dev`), a project, a workflow with version 1 and an agent definition. It uses no real credentials.
+
+## Authentication tables (ADR-004, revision 0002)
+
+- `auth_sessions` (user-level, like `users`; no `organization_id`): `user_id`, `refresh_token_hash` (unique SHA-256 hex, never the token), `expires_at`, `revoked_at`, timestamps with the `updated_at` trigger.
+- `organization_invitations` (organization-owned, `organization_id NOT NULL` FK, indexed): `email`, `role` (admin|editor|viewer only), `token_hash` (unique), `invited_by_id`, `expires_at`, `accepted_at`/`accepted_by_id` (checked to be set together), `revoked_at`. A partial unique index allows one open invitation per organization and email.
+- Columns holding one-way hashes end in `_hash`; the no-plaintext-credential test allows that suffix.

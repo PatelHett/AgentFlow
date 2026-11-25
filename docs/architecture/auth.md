@@ -1,0 +1,58 @@
+# Authentication and authorization (ADR-004)
+
+Backend-issued sessions that are OIDC-ready. The frontend never decides anything about access; every protected request is authenticated and authorized by the API.
+
+## Flow
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as FastAPI
+    participant P as OidcProvider
+    participant DB as Postgres
+    C->>A: POST /auth/login {credential}
+    A->>P: verify(credential)
+    P-->>A: identity (email, name)
+    A->>DB: find/create user, insert auth_sessions (refresh hash)
+    A-->>C: access token (15 min) + refresh token
+    C->>A: request + Authorization: Bearer access
+    A->>DB: session live? (not revoked, not expired)
+    A->>DB: membership of {org} -> OrgScope(role)
+    A-->>C: 200 / 401 / 403 / 404
+    C->>A: POST /auth/refresh {refresh}
+    A->>DB: rotate refresh hash (old token dies)
+    C->>A: POST /auth/logout
+    A->>DB: revoked_at = now
+```
+
+## Tokens and sessions
+
+- **Access token:** HS256 JWT (`sub` user, `sid` session, `iat`, `exp`, `iss`), 15 minutes, never longer than the session. Valid only while its `auth_sessions` row is live, so logout and revocation are immediate.
+- **Refresh token:** 256-bit random, stored only as SHA-256. Rotated on every refresh; a used token is rejected. Session lifetime is an absolute 30 days.
+- **Provider:** `OidcProvider.verify(credential) -> OidcIdentity`. Only `DevOidcProvider` exists (accepts `dev:<email>[:<name>]`, no verification, refused in production). Add a real provider as another implementation behind `AGENTFLOW_AUTH_PROVIDER`.
+- **Settings (env, `AGENTFLOW_` prefix):** `AUTH_SIGNING_KEY` (required for auth, >= 32 chars, never defaulted or committed), `AUTH_PROVIDER`, `ACCESS_TOKEN_TTL_SECONDS`, `SESSION_TTL_SECONDS`, `INVITATION_TTL_SECONDS`.
+
+## Authorization
+
+| Permission         | Owner | Admin | Editor | Viewer |
+| ------------------ | :---: | :---: | :----: | :----: |
+| read org/workflows |  yes  |  yes  |  yes   |  yes   |
+| write workflows    |  yes  |  yes  |  yes   |   no   |
+| manage members     |  yes  |  yes  |   no   |   no   |
+| manage invitations |  yes  |  yes  |   no   |   no   |
+
+Anything not granted is denied. Extra rules: only an Owner can grant, revoke or remove ownership; an organization always keeps at least one Owner; invitations cannot grant Owner.
+
+Responses: no/invalid/expired/revoked token -> 401 (`WWW-Authenticate: Bearer`); insufficient role -> 403; not a member of the organization, or resource in another organization -> 404; bad invitation -> 400; conflicts (last owner, taken slug) -> 409. Error bodies are fixed strings.
+
+## Where the code lives
+
+`api/` (routers, `get_principal`, `get_org_scope`, error mapping) -> `services/` (`auth`, `tokens`, `oidc`, `authorization`, `organizations`, `invitations`, `workflows`) -> `repositories/` (`auth`, `org_members`, ADR-003 scoped repositories) -> `models/auth.py`. `get_org_scope` is the only place an `OrgScope` is created for a request: principal + membership row, with the role read from the database every time. Every route except `/health`, `/auth/login`, `/auth/refresh` depends on `get_principal` (checked by a test).
+
+## Invitations
+
+Admin/Owner creates an invitation (email + role); the response contains the plaintext token once. Only its SHA-256 is stored. The invited user, logged in with the same email, posts the token to `/invitations/accept`. Acceptance is one atomic conditional update (single use, unexpired, unrevoked) followed by the membership insert; every failure returns the same 400.
+
+## Secrets
+
+The signing key exists only in backend settings. Nothing under `apps/web` or `packages` references it, and API responses (including `/openapi.json` and errors) contain neither it nor stored hashes; tests enforce both. Limitations are listed in the ADR.
