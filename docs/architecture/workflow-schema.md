@@ -1,0 +1,39 @@
+# Workflow schema (ADR-005)
+
+One canonical contract for the editor, validator, generator and execution engine.
+
+```text
+workflow_schema (Pydantic, packages/workflow-schema-py)   <- source of truth
+        | python -m workflow_schema.generate
+packages/workflow-schema/schema/workflow.schema.json      <- committed JSON Schema (2020-12)
+        | json-schema-to-typescript
+packages/workflow-schema/src/generated/workflow.ts        <- committed TypeScript types
+```
+
+Run `make schema` after changing the models. Stale artifacts fail pytest and vitest.
+
+## Shape
+
+- `WorkflowGraph`: `schema_version` ("1.0"), `nodes`, `edges`.
+- Node: `id`, `type`, `category`, `config` (typed per node type), `inputs`/`outputs` (lists of `{name, type, required}`), `metadata` (`label`, `description`, canvas `position`), `execution` (`timeout_seconds`, `max_attempts`, `retry_backoff_seconds`).
+- Edge: `id`, `source`, `target`, optional `source_handle` (e.g. the branch output of a condition).
+- `WorkflowVersion`: `workflow_id`, `version`, `graph`, `created_at`; frozen snapshot.
+
+| Node type                                           | Category  |
+| --------------------------------------------------- | --------- |
+| `trigger.manual`, `trigger.schedule`                | trigger   |
+| `action.http`, `action.transform`, `approval.human` | action    |
+| `condition.branch`                                  | condition |
+| `agent.llm`                                         | agent     |
+
+Data types for contracts: string, number, integer, boolean, object, array, any.
+
+## Rules
+
+Rejected: unknown node types or fields, category not matching type, duplicate node or edge ids, edges to unknown nodes, cycles (including self-loops), and version updates that are not exactly `previous + 1` of the same workflow without going back in time. JSON Schema covers the structural rules; unique ids, references and acyclicity are enforced by the Python models and `validateWorkflowGraph` (TypeScript).
+
+## Usage
+
+- Python (API or worker): `from workflow_schema import WorkflowGraph`; `WorkflowGraph.model_validate_json(text)` / `graph.model_dump_json()`.
+- TypeScript: `import { validateWorkflowGraph, type WorkflowGraph } from "@agentflow/workflow-schema"`.
+- Shared fixtures for all conformance tests: `packages/workflow-schema/fixtures/`.

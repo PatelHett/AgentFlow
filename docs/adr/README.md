@@ -10,7 +10,7 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [002](ADR-002-docker-development-infrastructure.md) | Docker development infrastructure | 1 – Foundation | Critical | Implemented (pending approval) |
 | [003](ADR-003-database-architecture.md) | Database architecture | 1 – Foundation | Critical | Implemented (pending approval) |
 | [004](ADR-004-authentication-and-authorization.md) | Authentication and authorization | 1 – Foundation | Critical | Proposed |
-| [005](ADR-005-workflow-data-model.md) | Workflow data model | 2 – Workflow Studio | Critical | Proposed |
+| [005](ADR-005-workflow-data-model.md) | Workflow data model | 2 – Workflow Studio | Critical | Implemented (pending approval) |
 | [006](ADR-006-visual-workflow-editor.md) | Visual workflow editor | 2 – Workflow Studio | Critical | Proposed |
 | [007](ADR-007-workflow-validation-engine.md) | Workflow validation engine | 2 – Workflow Studio | Critical | Proposed |
 | [008](ADR-008-llm-provider-abstraction.md) | LLM provider abstraction | 3 – AI Intelligence | Critical | Proposed |

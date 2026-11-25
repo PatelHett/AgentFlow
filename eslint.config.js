@@ -16,6 +16,7 @@ export default defineConfig(
       ".claude/**",
       ".agents/**",
       "apps/web/next-env.d.ts",
+      "packages/workflow-schema/src/generated/**",
       "eslint.config.js",
     ],
   },

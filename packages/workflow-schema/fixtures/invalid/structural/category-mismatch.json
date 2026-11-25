@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0",
+  "nodes": [
+    {
+      "id": "start",
+      "type": "trigger.manual",
+      "category": "action",
+      "config": {},
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "payload",
+          "type": "object",
+          "required": true
+        }
+      ],
+      "metadata": {
+        "label": "start",
+        "description": null,
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    },
+    {
+      "id": "shape",
+      "type": "action.transform",
+      "category": "action",
+      "config": {
+        "expression": "payload.name"
+      },
+      "inputs": [
+        {
+          "name": "payload",
+          "type": "object",
+          "required": true
+        }
+      ],
+      "outputs": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "metadata": {
+        "label": "shape",
+        "description": null,
+        "position": {
+          "x": 200,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "start",
+      "target": "shape",
+      "source_handle": null
+    }
+  ]
+}
