@@ -1,0 +1,743 @@
+{
+  "$defs": {
+    "BranchConditionConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "expression": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "expression"
+      ],
+      "title": "BranchConditionConfig",
+      "type": "object"
+    },
+    "BranchConditionNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "condition",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/BranchConditionConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "condition.branch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "BranchConditionNode",
+      "type": "object"
+    },
+    "DataType": {
+      "enum": [
+        "string",
+        "number",
+        "integer",
+        "boolean",
+        "object",
+        "array",
+        "any"
+      ],
+      "title": "DataType",
+      "type": "string"
+    },
+    "ExecutionConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "max_attempts": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "retry_backoff_seconds": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "ExecutionConfig",
+      "type": "object"
+    },
+    "HttpActionConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "url"
+      ],
+      "title": "HttpActionConfig",
+      "type": "object"
+    },
+    "HttpActionNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "action",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/HttpActionConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "action.http",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "HttpActionNode",
+      "type": "object"
+    },
+    "HumanApprovalConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "prompt": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "title": "HumanApprovalConfig",
+      "type": "object"
+    },
+    "HumanApprovalNode": {
+      "additionalProperties": false,
+      "description": "Human approval gate. Categorised as an action: it performs a side effect (a request).",
+      "properties": {
+        "category": {
+          "const": "action",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/HumanApprovalConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "approval.human",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "HumanApprovalNode",
+      "type": "object"
+    },
+    "LlmAgentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "prompt": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "title": "LlmAgentConfig",
+      "type": "object"
+    },
+    "LlmAgentNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "agent",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/LlmAgentConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "agent.llm",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "LlmAgentNode",
+      "type": "object"
+    },
+    "ManualTriggerConfig": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "ManualTriggerConfig",
+      "type": "object"
+    },
+    "ManualTriggerNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "trigger",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/ManualTriggerConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "trigger.manual",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "ManualTriggerNode",
+      "type": "object"
+    },
+    "NodeMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        }
+      },
+      "required": [
+        "label",
+        "position"
+      ],
+      "title": "NodeMetadata",
+      "type": "object"
+    },
+    "PortField": {
+      "additionalProperties": false,
+      "description": "One typed field of a node's input or output contract.",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "required": {
+          "default": true,
+          "type": "boolean"
+        },
+        "type": {
+          "$ref": "#/$defs/DataType"
+        }
+      },
+      "required": [
+        "name",
+        "type"
+      ],
+      "title": "PortField",
+      "type": "object"
+    },
+    "Position": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "Position",
+      "type": "object"
+    },
+    "ScheduleTriggerConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "cron": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "timezone": {
+          "default": "UTC",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "cron"
+      ],
+      "title": "ScheduleTriggerConfig",
+      "type": "object"
+    },
+    "ScheduleTriggerNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "trigger",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/ScheduleTriggerConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "trigger.schedule",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "ScheduleTriggerNode",
+      "type": "object"
+    },
+    "TransformActionConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "expression": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "expression"
+      ],
+      "title": "TransformActionConfig",
+      "type": "object"
+    },
+    "TransformActionNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "action",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/TransformActionConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "action.transform",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "TransformActionNode",
+      "type": "object"
+    },
+    "WorkflowEdge": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "source": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "source_handle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "target": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "target"
+      ],
+      "title": "WorkflowEdge",
+      "type": "object"
+    },
+    "WorkflowGraph": {
+      "additionalProperties": false,
+      "properties": {
+        "edges": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorkflowEdge"
+          },
+          "type": "array"
+        },
+        "nodes": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "action.http": "#/$defs/HttpActionNode",
+                "action.transform": "#/$defs/TransformActionNode",
+                "agent.llm": "#/$defs/LlmAgentNode",
+                "approval.human": "#/$defs/HumanApprovalNode",
+                "condition.branch": "#/$defs/BranchConditionNode",
+                "trigger.manual": "#/$defs/ManualTriggerNode",
+                "trigger.schedule": "#/$defs/ScheduleTriggerNode"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ManualTriggerNode"
+              },
+              {
+                "$ref": "#/$defs/ScheduleTriggerNode"
+              },
+              {
+                "$ref": "#/$defs/HttpActionNode"
+              },
+              {
+                "$ref": "#/$defs/TransformActionNode"
+              },
+              {
+                "$ref": "#/$defs/BranchConditionNode"
+              },
+              {
+                "$ref": "#/$defs/LlmAgentNode"
+              },
+              {
+                "$ref": "#/$defs/HumanApprovalNode"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "type": "string"
+        }
+      },
+      "required": [
+        "nodes"
+      ],
+      "title": "WorkflowGraph",
+      "type": "object"
+    },
+    "WorkflowVersion": {
+      "additionalProperties": false,
+      "description": "Immutable snapshot of a workflow graph at a version number.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "graph": {
+          "$ref": "#/$defs/WorkflowGraph"
+        },
+        "version": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "workflow_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workflow_id",
+        "version",
+        "graph",
+        "created_at"
+      ],
+      "title": "WorkflowVersion",
+      "type": "object"
+    }
+  },
+  "$id": "urn:agentflow:schema:workflow:1.0",
+  "$ref": "#/$defs/WorkflowGraph",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WorkflowGraph"
+}

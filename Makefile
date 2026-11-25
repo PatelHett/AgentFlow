@@ -1,4 +1,4 @@
-.PHONY: install dev-api dev-web lint format typecheck test build cycles check \
+.PHONY: schema install dev-api dev-web lint format typecheck test build cycles check \
 	env up down reset logs ps up-prod down-prod compose-config test-infra
 
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
@@ -25,7 +25,7 @@ format:
 	pnpm format
 
 typecheck:
-	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests
+	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests
 	pnpm typecheck
 
 test:
@@ -40,6 +40,11 @@ build:
 	pnpm build
 
 check: lint typecheck cycles test build
+
+# --- Workflow schema (ADR-005): Python models -> JSON Schema -> TypeScript types ---------------
+schema:
+	uv run python -m workflow_schema.generate
+	pnpm --filter @agentflow/workflow-schema gen:types
 
 # --- Docker infrastructure (ADR-002) ---------------------------------------------------------
 

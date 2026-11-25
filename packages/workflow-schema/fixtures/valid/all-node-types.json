@@ -1,0 +1,271 @@
+{
+  "schema_version": "1.0",
+  "nodes": [
+    {
+      "id": "manual",
+      "type": "trigger.manual",
+      "category": "trigger",
+      "config": {},
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "payload",
+          "type": "object",
+          "required": true
+        }
+      ],
+      "metadata": {
+        "label": "manual",
+        "description": null,
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    },
+    {
+      "id": "cron",
+      "type": "trigger.schedule",
+      "category": "trigger",
+      "config": {
+        "cron": "0 9 * * 1-5",
+        "timezone": "UTC"
+      },
+      "inputs": [],
+      "outputs": [],
+      "metadata": {
+        "label": "cron",
+        "description": null,
+        "position": {
+          "x": 0,
+          "y": 100
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    },
+    {
+      "id": "fetch",
+      "type": "action.http",
+      "category": "action",
+      "config": {
+        "method": "GET",
+        "url": "https://example.com/api"
+      },
+      "inputs": [
+        {
+          "name": "payload",
+          "type": "object",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "body",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "metadata": {
+        "label": "fetch",
+        "description": null,
+        "position": {
+          "x": 200,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": 30,
+        "max_attempts": 3,
+        "retry_backoff_seconds": 5
+      }
+    },
+    {
+      "id": "shape",
+      "type": "action.transform",
+      "category": "action",
+      "config": {
+        "expression": "body.items"
+      },
+      "inputs": [
+        {
+          "name": "body",
+          "type": "any",
+          "required": true
+        }
+      ],
+      "outputs": [
+        {
+          "name": "items",
+          "type": "array",
+          "required": true
+        }
+      ],
+      "metadata": {
+        "label": "shape",
+        "description": null,
+        "position": {
+          "x": 400,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    },
+    {
+      "id": "route",
+      "type": "condition.branch",
+      "category": "condition",
+      "config": {
+        "expression": "len(items) > 0"
+      },
+      "inputs": [
+        {
+          "name": "items",
+          "type": "array",
+          "required": true
+        }
+      ],
+      "outputs": [
+        {
+          "name": "matched",
+          "type": "boolean",
+          "required": true
+        }
+      ],
+      "metadata": {
+        "label": "route",
+        "description": null,
+        "position": {
+          "x": 600,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    },
+    {
+      "id": "summarize",
+      "type": "agent.llm",
+      "category": "agent",
+      "config": {
+        "prompt": "Summarize the items",
+        "model": null
+      },
+      "inputs": [
+        {
+          "name": "items",
+          "type": "array",
+          "required": true
+        }
+      ],
+      "outputs": [
+        {
+          "name": "summary",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "metadata": {
+        "label": "summarize",
+        "description": null,
+        "position": {
+          "x": 800,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    },
+    {
+      "id": "approve",
+      "type": "approval.human",
+      "category": "action",
+      "config": {
+        "prompt": "Approve the summary?"
+      },
+      "inputs": [
+        {
+          "name": "summary",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "outputs": [
+        {
+          "name": "approved",
+          "type": "boolean",
+          "required": true
+        }
+      ],
+      "metadata": {
+        "label": "approve",
+        "description": null,
+        "position": {
+          "x": 1000,
+          "y": 0
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "manual",
+      "target": "fetch",
+      "source_handle": null
+    },
+    {
+      "id": "e2",
+      "source": "cron",
+      "target": "fetch",
+      "source_handle": null
+    },
+    {
+      "id": "e3",
+      "source": "fetch",
+      "target": "shape",
+      "source_handle": null
+    },
+    {
+      "id": "e4",
+      "source": "shape",
+      "target": "route",
+      "source_handle": null
+    },
+    {
+      "id": "e5",
+      "source": "route",
+      "target": "summarize",
+      "source_handle": "true"
+    },
+    {
+      "id": "e6",
+      "source": "summarize",
+      "target": "approve",
+      "source_handle": null
+    }
+  ]
+}
