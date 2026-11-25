@@ -60,4 +60,4 @@ Type compatibility: equal types, `any` on either side, or `integer` produced for
 
 ## Not implemented yet
 
-The HTTP endpoint (validate a stored workflow version) is deferred until ADR-004 (auth) lands.
+`POST /organizations/{org}/workflows/{workflow_id}/validate` (added with ADR-006) runs the engine on a posted raw definition and returns the `ValidationReport`. Viewer and above may call it; it is organization-scoped and stores nothing. The context is currently empty (no connection API yet), so `connection_id` references report `MISSING_CREDENTIALS`. Validating a stored version by id is not offered.

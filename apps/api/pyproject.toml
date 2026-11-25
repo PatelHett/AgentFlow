@@ -15,12 +15,14 @@ dependencies = [
   "pyjwt==2.10.1",
   "agentflow-llm",
   "agentflow-workflow-schema",
+  "agentflow-workflow-validation",
   "agentflow-workflow-generator",
 ]
 
 [tool.uv.sources]
 agentflow-llm = { workspace = true }
 agentflow-workflow-schema = { workspace = true }
+agentflow-workflow-validation = { workspace = true }
 agentflow-workflow-generator = { workspace = true }
 
 [build-system]

@@ -168,6 +168,23 @@ class WorkflowVersionRepository(AppendOnlyRepository[WorkflowVersion]):
             created_by_id=self.scope.user_id,
         )
 
+    def get_by_number(self, workflow_id: uuid.UUID, version_number: int) -> WorkflowVersion | None:
+        return self.session.scalars(
+            self._scoped().where(
+                WorkflowVersion.workflow_id == workflow_id,
+                WorkflowVersion.version_number == version_number,
+            )
+        ).one_or_none()
+
+    def latest_for_workflow(self, workflow_id: uuid.UUID) -> WorkflowVersion | None:
+        query = (
+            self._scoped()
+            .where(WorkflowVersion.workflow_id == workflow_id)
+            .order_by(WorkflowVersion.version_number.desc())
+            .limit(1)
+        )
+        return self.session.scalars(query).one_or_none()
+
     def list_for_workflow(self, workflow_id: uuid.UUID) -> Sequence[WorkflowVersion]:
         query = (
             self._scoped()

@@ -18,6 +18,7 @@ export default defineConfig(
       "apps/web/next-env.d.ts",
       "packages/workflow-schema/src/generated/**",
       "eslint.config.js",
+      "apps/web/postcss.config.mjs",
     ],
   },
   js.configs.recommended,

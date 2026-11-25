@@ -1,0 +1,86 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+import {
+  apiUrl,
+  isTokenPair,
+  readTokens,
+  sameOrigin,
+  storeTokens,
+  type TokenPair,
+} from "@/lib/server/session";
+
+/** The only upstream paths the browser may reach through this proxy (login/logout have routes). */
+const ALLOWED = [/^organizations(\/|$)/, /^auth\/me$/];
+
+interface Context {
+  params: Promise<{ path: string[] }>;
+}
+
+async function forward(
+  request: NextRequest,
+  path: string,
+  body: string | undefined,
+  token: string | undefined,
+): Promise<Response> {
+  const headers: Record<string, string> = { accept: "application/json" };
+  if (token) headers["authorization"] = `Bearer ${token}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return fetch(`${apiUrl()}/${path}${request.nextUrl.search}`, {
+    method: request.method,
+    headers,
+    ...(body === undefined ? {} : { body }),
+    cache: "no-store",
+  });
+}
+
+async function refresh(refreshToken: string): Promise<TokenPair | null> {
+  const response = await fetch(`${apiUrl()}/auth/refresh`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+    cache: "no-store",
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const tokens: unknown = await response.json().catch(() => null);
+  return isTokenPair(tokens) ? tokens : null;
+}
+
+async function handle(request: NextRequest, { params }: Context): Promise<Response> {
+  const segments = (await params).path;
+  const path = segments.join("/");
+  if (
+    segments.some((s) => s === "." || s === ".." || s.includes("/") || s.includes("\\")) ||
+    !ALLOWED.some((pattern) => pattern.test(path))
+  ) {
+    return NextResponse.json({ detail: "not found" }, { status: 404 });
+  }
+  if (request.method !== "GET" && !sameOrigin(request)) {
+    return NextResponse.json({ detail: "forbidden" }, { status: 403 });
+  }
+  const body = request.method === "GET" ? undefined : await request.text();
+  const { access, refresh: refreshToken } = await readTokens();
+
+  let upstream: Response;
+  try {
+    upstream = await forward(request, path, body, access);
+    // The 15-minute access token expired: rotate once with the refresh cookie and retry.
+    if (upstream.status === 401 && refreshToken) {
+      const tokens = await refresh(refreshToken);
+      if (tokens) {
+        await storeTokens(tokens);
+        upstream = await forward(request, path, body, tokens.access_token);
+      }
+    }
+  } catch {
+    return NextResponse.json({ detail: "The API is unreachable" }, { status: 502 });
+  }
+  return new Response(upstream.status === 204 ? null : await upstream.text(), {
+    status: upstream.status,
+    headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
+  });
+}
+
+export const GET = handle;
+export const POST = handle;
+export const PATCH = handle;
+export const DELETE = handle;

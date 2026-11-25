@@ -1,6 +1,6 @@
 # ADR-007: Workflow validation engine
 
-- **Status:** Implemented (pending approval) - engine only; the HTTP endpoint is NOT yet done (see Known limitations)
+- **Status:** Implemented (pending approval) - engine, plus the HTTP endpoint added with ADR-006
 - **Phase:** 2 – Workflow Studio
 - **Priority:** Critical
 - **Depends on:** ADR-005
@@ -38,7 +38,7 @@ Generated and hand-edited workflows must be proven valid before execution.
 - [x] Unit test per rule.
 - [x] Valid workflow; missing trigger; broken connection; unreachable node; missing credentials; incorrect input type; invalid configuration; unsupported cycle.
 - [x] Determinism: repeated runs yield identical output (also under shuffled node/edge order).
-- [ ] HTTP endpoint / validation by stored workflow version: deferred until ADR-004 (auth) lands. Not done.
+- [x] HTTP endpoint (completed in ADR-006): `POST /organizations/{org}/workflows/{workflow_id}/validate` runs the engine on a posted definition (Viewer+ may call it; org-scoped; nothing stored). Validation of a *stored version by id* is still not offered: the client posts the definition. Tested in `apps/api/tests/db/test_workflow_versions.py`.
 
 ## Implementation notes
 
@@ -62,7 +62,7 @@ Run on branch `feature/adr-007-validation`:
 
 ## Known limitations
 
-- The HTTP endpoint (validate a stored workflow version via the API) is NOT implemented; deferred until ADR-004 (auth). Follow-up: add `POST` validate route that loads a version, builds `ValidationContext` from the caller's connections, and returns `ValidationReport`.
+- The HTTP endpoint (ADR-006) validates a posted definition with an EMPTY `ValidationContext`: no integration connection API exists yet, so nodes with `connection_id` report `MISSING_CREDENTIALS` until ADR-013 supplies connections. Validating a stored version by id is not offered.
 - Edge type compatibility matches ports by name (edges carry no port ids); names present on only one side are not compared.
 - Permission names per node type (`http.request`, `llm.invoke`) are provisional until the integrations ADR defines them; connection expiry/revocation is not modelled.
 - Condition branch completeness (both `true` and `false` wired) is not checked; expression, URL and prompt contents are not parsed.
@@ -71,4 +71,4 @@ Run on branch `feature/adr-007-validation`:
 ## Completion record
 
 - Commit hash: see git log for branch `feature/adr-007-validation`
-- Result: READY (engine); HTTP endpoint pending
+- Result: READY (engine); HTTP endpoint added in ADR-006
