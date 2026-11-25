@@ -39,7 +39,7 @@ make install
 apps/web      Next.js frontend (features/ are isolated modules)
 apps/api      FastAPI backend (api -> services -> schemas -> core)
 apps/worker   Temporal worker package `worker` (workflows/, activities/)
-packages/     shared-types, workflow-schema
+packages/     shared-types, workflow-schema, execution-contract (API/worker contract)
 docs/         adr/, architecture/, api/
 ```
 

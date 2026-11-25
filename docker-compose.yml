@@ -108,6 +108,8 @@ services:
       # URL-encode special characters if you change the Postgres password.
       AGENTFLOW_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agentflow}
       AGENTFLOW_AUTH_SIGNING_KEY: ${AGENTFLOW_AUTH_SIGNING_KEY:-}
+      AGENTFLOW_TEMPORAL_ADDRESS: temporal:7233
+      AGENTFLOW_TEMPORAL_NAMESPACE: ${AGENTFLOW_TEMPORAL_NAMESPACE:-default}
     depends_on: *app-depends
     healthcheck:
       test:
@@ -148,17 +150,17 @@ services:
     environment:
       AGENTFLOW_TEMPORAL_ADDRESS: temporal:7233
       AGENTFLOW_TEMPORAL_NAMESPACE: ${AGENTFLOW_TEMPORAL_NAMESPACE:-default}
+      AGENTFLOW_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agentflow}
+      AGENTFLOW_OPENAI_API_KEY: ${AGENTFLOW_OPENAI_API_KEY:-}
+      AGENTFLOW_LLM_MODEL: ${AGENTFLOW_LLM_MODEL:-gpt-4o-mini}
     depends_on: *app-depends
     healthcheck:
-      # Verifies PID 1 is the worker process (replaced by a Temporal poller check in ADR-011).
-      test:
-        - CMD
-        - python
-        - -c
-        - import sys; sys.exit(0 if b'worker' in open('/proc/1/cmdline', 'rb').read() else 1)
+      # Healthy only while Temporal reports a poller on the execution task queue (ADR-011).
+      test: [CMD, python, -m, worker.healthcheck]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 5
+      start_period: 15s
 
 volumes:
   postgres_data:

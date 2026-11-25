@@ -12,7 +12,12 @@ dependencies = [
   "alembic==1.20.1",
   "psycopg[binary]==3.3.9",
   "pyjwt==2.10.1",
+  "temporalio==1.37.0",
+  "agentflow-execution-contract",
 ]
+
+[tool.uv.sources]
+agentflow-execution-contract = { workspace = true }
 
 [build-system]
 requires = ["hatchling==1.27.0"]

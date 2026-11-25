@@ -1,0 +1,201 @@
+"""Activities: the only place the worker touches Postgres, the LLM or any other outside world.
+
+Every activity is idempotent (safe on retry and duplicate delivery). Blocking store calls run in
+a thread so the activity event loop stays responsive.
+"""
+
+import asyncio
+from typing import Any
+
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
+
+from agentflow_execution import ErrorType
+from worker.errors import ExecutionNotFoundError, NodeExecutionError
+from worker.messages import (
+    BeginInput,
+    CloseStepsInput,
+    FinishInput,
+    NodeOutcome,
+    NodeRunInput,
+    PlanInput,
+    SkippedInput,
+    StatusOutput,
+)
+from worker.plan import ExecutionPlan, build_plan
+from worker.registry import NodeContext, NodeRegistry
+from worker.store import ExecutionStore, StepStatus
+from workflow_validation import ValidationContext, validate
+
+BEGIN = "begin_execution"
+LOAD_PLAN = "load_plan"
+EXECUTE_NODE = "execute_node"
+FINISH = "finish_execution"
+CLOSE_STEPS = "close_open_steps"
+RECORD_SKIPPED = "record_skipped_steps"
+
+
+def _error(error_type: ErrorType, message: str) -> dict[str, Any]:
+    return {"type": error_type.value, "message": message}
+
+
+class ExecutionActivities:
+    def __init__(self, store: ExecutionStore, registry: NodeRegistry) -> None:
+        self._store = store
+        self._registry = registry
+
+    def all(self) -> list[Any]:
+        return [
+            self.begin_execution,
+            self.load_plan,
+            self.execute_node,
+            self.finish_execution,
+            self.close_open_steps,
+            self.record_skipped_steps,
+        ]
+
+    @activity.defn(name=BEGIN)
+    async def begin_execution(self, data: BeginInput) -> StatusOutput:
+        try:
+            status = await asyncio.to_thread(
+                self._store.mark_running,
+                data.ref.organization_id,
+                data.ref.execution_id,
+                data.run_id,
+            )
+        except ExecutionNotFoundError as exc:
+            raise ApplicationError(
+                str(exc), type=ErrorType.EXECUTION_NOT_FOUND.value, non_retryable=True
+            ) from exc
+        return StatusOutput(status=status)
+
+    @activity.defn(name=LOAD_PLAN)
+    async def load_plan(self, data: PlanInput) -> ExecutionPlan:
+        """Load the exact version, re-validate it and refuse it unless it can run here."""
+        request = data.request
+        version = await asyncio.to_thread(
+            self._store.load_version,
+            request.organization_id,
+            request.workflow_id,
+            request.workflow_version_id,
+        )
+        if version is None:
+            raise ApplicationError(
+                "workflow version not found",
+                type=ErrorType.WORKFLOW_INVALID.value,
+                non_retryable=True,
+            )
+        report = validate(version.definition, ValidationContext(connections=version.connections))
+        if not report.valid:
+            codes = sorted(
+                {issue.code.value for issue in report.issues if issue.severity.value == "error"}
+            )
+            raise ApplicationError(
+                f"workflow version failed validation: {', '.join(codes)}",
+                type=ErrorType.WORKFLOW_INVALID.value,
+                non_retryable=True,
+            )
+        plan = build_plan(version.definition, request.trigger_type)
+        unsupported = self._registry.unsupported([n.type for n in plan.nodes])
+        if unsupported:
+            raise ApplicationError(
+                f"unsupported node types: {', '.join(unsupported)}",
+                type=ErrorType.UNSUPPORTED_NODE_TYPE.value,
+                non_retryable=True,
+            )
+        return plan
+
+    @activity.defn(name=EXECUTE_NODE)
+    async def execute_node(self, data: NodeRunInput) -> NodeOutcome:
+        org, execution_id, node = data.ref.organization_id, data.ref.execution_id, data.node
+        attempt = activity.info().attempt
+        stored = await asyncio.to_thread(self._store.completed_step, org, execution_id, node.id)
+        if stored is not None:  # result of an earlier delivery was lost: do not run it again
+            branch = (stored.details or {}).get("branch")
+            return NodeOutcome(output=stored.output, branch=branch)
+        if attempt > 1:
+            # An earlier attempt that never reported back (timeout, killed worker) is over.
+            abandoned = _error(ErrorType.ATTEMPT_ABANDONED, "attempt ended without a result")
+            await asyncio.to_thread(
+                self._store.close_open_steps,
+                org,
+                execution_id,
+                node.id,
+                StepStatus.FAILED,
+                abandoned,
+            )
+        step_input = {"input": data.trigger_input, "upstream": data.upstream}
+        await asyncio.to_thread(
+            self._store.begin_step, org, execution_id, node.id, attempt, step_input
+        )
+        context = NodeContext(
+            organization_id=org,
+            execution_id=execution_id,
+            node=node,
+            trigger_input=data.trigger_input,
+            upstream=data.upstream,
+            attempt=attempt,
+        )
+        try:
+            result = await self._registry.handler(node.type)(context)
+        except NodeExecutionError as failure:
+            error = _error(failure.error_type, str(failure))
+            await asyncio.to_thread(
+                self._store.fail_step, org, execution_id, node.id, attempt, error
+            )
+            raise ApplicationError(
+                str(failure),
+                type=failure.error_type.value,
+                non_retryable=not failure.retryable,
+            ) from failure
+        except Exception as exc:
+            error = _error(ErrorType.ACTIVITY_FAILED, f"{type(exc).__name__}: {exc}")
+            await asyncio.to_thread(
+                self._store.fail_step, org, execution_id, node.id, attempt, error
+            )
+            raise ApplicationError(error["message"], type=ErrorType.ACTIVITY_FAILED.value) from exc
+        details = {**(result.details or {})}
+        if result.branch is not None:
+            details["branch"] = result.branch
+        await asyncio.to_thread(
+            self._store.complete_step,
+            org,
+            execution_id,
+            node.id,
+            attempt,
+            result.output,
+            details or None,
+        )
+        return NodeOutcome(output=result.output, branch=result.branch)
+
+    @activity.defn(name=FINISH)
+    async def finish_execution(self, data: FinishInput) -> StatusOutput:
+        status = await asyncio.to_thread(
+            self._store.finish_execution,
+            data.ref.organization_id,
+            data.ref.execution_id,
+            data.status,
+            data.output,
+            data.error,
+        )
+        return StatusOutput(status=status)
+
+    @activity.defn(name=CLOSE_STEPS)
+    async def close_open_steps(self, data: CloseStepsInput) -> None:
+        await asyncio.to_thread(
+            self._store.close_open_steps,
+            data.ref.organization_id,
+            data.ref.execution_id,
+            data.node_id,
+            data.status,
+            data.error,
+        )
+
+    @activity.defn(name=RECORD_SKIPPED)
+    async def record_skipped_steps(self, data: SkippedInput) -> None:
+        await asyncio.to_thread(
+            self._store.record_skipped,
+            data.ref.organization_id,
+            data.ref.execution_id,
+            data.node_ids,
+        )

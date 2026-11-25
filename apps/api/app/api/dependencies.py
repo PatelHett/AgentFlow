@@ -13,7 +13,9 @@ from app.core.config import Settings
 from app.core.database import make_engine, make_session_factory
 from app.repositories.scoped import OrgScope
 from app.services.auth import AuthService, Clock, Principal
+from app.services.dispatch import TemporalExecutionDispatcher
 from app.services.errors import AuthenticationError
+from app.services.executions import ExecutionDispatcher
 from app.services.health import HealthService
 from app.services.oidc import OidcProvider, build_provider
 from app.services.organizations import OrganizationService
@@ -80,3 +82,21 @@ def get_org_scope(
 ) -> OrgScope:
     """Turn the path's organization id into an OrgScope only if the principal is a member."""
     return OrganizationService(session).open_scope(principal, organization_id)
+
+
+@lru_cache
+def _dispatcher(
+    address: str, namespace: str, task_queue: str, timeout_seconds: int
+) -> TemporalExecutionDispatcher:
+    return TemporalExecutionDispatcher(address, namespace, task_queue, timeout_seconds)
+
+
+def get_execution_dispatcher(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ExecutionDispatcher:
+    return _dispatcher(
+        settings.temporal_address,
+        settings.temporal_namespace,
+        settings.task_queue,
+        settings.execution_timeout_seconds,
+    )

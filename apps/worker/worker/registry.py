@@ -1,0 +1,197 @@
+"""Pluggable node handlers keyed by node type.
+
+ADR-012/013 add tool-backed handlers (for example an email fetch) by calling ``register``; the
+workflow and the generic ``execute_node`` activity never change. A node type without a handler
+fails the execution with ``UnsupportedNodeType`` instead of being skipped.
+"""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+
+from agentflow_agents import (
+    Agent,
+    AgentConfig,
+    AgentError,
+    AgentProviderError,
+    AgentTimeoutError,
+    ToolAuditRecord,
+    ToolCall,
+    ToolDecision,
+)
+from agentflow_execution import ErrorType
+from agentflow_llm import LLMError, LLMProvider
+from worker.errors import NodeExecutionError
+from worker.expressions import ExpressionError, evaluate
+from worker.plan import PlanNode
+
+
+@dataclass(frozen=True)
+class NodeContext:
+    organization_id: uuid.UUID
+    execution_id: uuid.UUID
+    node: PlanNode
+    trigger_input: dict[str, Any]
+    upstream: dict[str, dict[str, Any]]  # output of each live predecessor, by node id
+    attempt: int
+
+    @property
+    def variables(self) -> dict[str, Any]:
+        """Names visible to expressions: ``input``, ``upstream`` and the flattened outputs."""
+        return {**self.flattened, "input": self.trigger_input, "upstream": self.upstream}
+
+    @property
+    def flattened(self) -> dict[str, Any]:
+        flat: dict[str, Any] = {}
+        for node_id in sorted(self.upstream):
+            flat.update(self.upstream[node_id])
+        return flat
+
+
+@dataclass(frozen=True)
+class NodeResult:
+    output: dict[str, Any]
+    branch: str | None = None  # the edge handle a condition selected ("true"/"false")
+    details: dict[str, Any] | None = None
+
+
+NodeHandler = Callable[[NodeContext], Awaitable[NodeResult]]
+
+
+@dataclass
+class NodeRegistry:
+    _handlers: dict[str, NodeHandler] = field(default_factory=dict)
+
+    def register(self, node_type: str, handler: NodeHandler) -> None:
+        self._handlers[node_type] = handler
+
+    def supports(self, node_type: str) -> bool:
+        return node_type in self._handlers
+
+    def handler(self, node_type: str) -> NodeHandler:
+        try:
+            return self._handlers[node_type]
+        except KeyError:
+            raise NodeExecutionError(
+                ErrorType.UNSUPPORTED_NODE_TYPE,
+                f"node type {node_type!r} is not supported by this worker",
+            ) from None
+
+    def unsupported(self, node_types: list[str]) -> list[str]:
+        return sorted({t for t in node_types if t not in self._handlers})
+
+
+# --- built-in handlers -------------------------------------------------------------------------
+
+
+def _expression(ctx: NodeContext) -> str:
+    expression = ctx.node.config.get("expression")
+    if not isinstance(expression, str):
+        raise NodeExecutionError(
+            ErrorType.EXPRESSION_ERROR, f"node {ctx.node.id!r} has no expression"
+        )
+    return expression
+
+
+async def trigger_handler(ctx: NodeContext) -> NodeResult:
+    return NodeResult(output=dict(ctx.trigger_input))
+
+
+async def transform_handler(ctx: NodeContext) -> NodeResult:
+    try:
+        value = evaluate(_expression(ctx), ctx.variables)
+    except ExpressionError as exc:
+        raise NodeExecutionError(ErrorType.EXPRESSION_ERROR, str(exc)) from exc
+    return NodeResult(output=value if isinstance(value, dict) else {"value": value})
+
+
+async def branch_handler(ctx: NodeContext) -> NodeResult:
+    try:
+        matched = bool(evaluate(_expression(ctx), ctx.variables))
+    except ExpressionError as exc:
+        raise NodeExecutionError(ErrorType.EXPRESSION_ERROR, str(exc)) from exc
+    # A condition forwards its input data so the selected branch can keep working with it.
+    return NodeResult(
+        output={**ctx.flattened, "matched": matched}, branch="true" if matched else "false"
+    )
+
+
+class _AgentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    input: dict[str, Any]
+    upstream: dict[str, Any]
+
+
+class _AgentOutput(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class _NoToolsGateway:
+    """Agents get no tools until the tool registry exists (ADR-012): everything is denied."""
+
+    async def authorize(self, agent: str, call: ToolCall) -> ToolDecision:
+        return ToolDecision(allowed=False, reason="no tools are available to agents yet")
+
+    async def invoke(self, agent: str, call: ToolCall) -> dict[str, Any]:
+        raise PermissionError("no tools are available to agents yet")
+
+    async def audit(self, agent: str, record: ToolAuditRecord) -> None:
+        return None
+
+
+def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandler:
+    """LLM reasoning (LangGraph via ``agentflow_agents``) runs only inside this handler, which
+    only ever runs inside a Temporal activity. Tools arrive with ADR-012: until then the agent
+    has none, so the gateway denies everything."""
+
+    async def agent_handler(ctx: NodeContext) -> NodeResult:
+        prompt = ctx.node.config.get("prompt")
+        model = ctx.node.config.get("model")
+        agent = Agent(
+            config=AgentConfig(
+                name=ctx.node.id,
+                system_prompt="You are one step of an automated workflow. Follow the task exactly.",
+                task_prompt=str(prompt),
+                allowed_tools=[],
+                model=model if isinstance(model, str) else None,
+            ),
+            provider=provider_factory(),
+            gateway=_NoToolsGateway(),
+            input_schema=_AgentInput,
+            output_schema=_AgentOutput,
+        )
+        try:
+            result = await agent.run({"input": ctx.trigger_input, "upstream": ctx.upstream})
+        except (AgentProviderError, AgentTimeoutError) as exc:
+            raise NodeExecutionError(ErrorType.AGENT_FAILED, str(exc), retryable=True) from exc
+        except (AgentError, LLMError) as exc:
+            raise NodeExecutionError(ErrorType.AGENT_FAILED, str(exc)) from exc
+        return NodeResult(
+            output=result.output.model_dump(),
+            details={
+                "llm_calls": result.usage.llm_calls,
+                "prompt_tokens": result.usage.prompt_tokens,
+                "completion_tokens": result.usage.completion_tokens,
+                "estimated_cost_usd": (
+                    None
+                    if result.usage.estimated_cost_usd is None
+                    else str(result.usage.estimated_cost_usd)
+                ),
+            },
+        )
+
+    return agent_handler
+
+
+def default_registry(provider_factory: Callable[[], LLMProvider]) -> NodeRegistry:
+    registry = NodeRegistry()
+    registry.register("trigger.manual", trigger_handler)
+    registry.register("trigger.schedule", trigger_handler)
+    registry.register("action.transform", transform_handler)
+    registry.register("condition.branch", branch_handler)
+    registry.register("agent.llm", make_agent_handler(provider_factory))
+    return registry

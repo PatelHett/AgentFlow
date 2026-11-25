@@ -2,11 +2,13 @@
 FROM python:3.13-slim AS base
 COPY --from=ghcr.io/astral-sh/uv:0.12.0 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv \
-    PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONPATH=/app/apps/api
+    PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONPATH=/app/apps/api:/app/packages/execution-contract
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY apps/api/pyproject.toml apps/api/pyproject.toml
 COPY apps/worker/pyproject.toml apps/worker/pyproject.toml
+# Shared contract package (Temporal client helpers); its code comes via PYTHONPATH
+COPY packages/execution-contract packages/execution-contract
 RUN uv sync --frozen --no-dev --no-install-workspace --package agentflow-api
 
 FROM base AS dev

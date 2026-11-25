@@ -16,3 +16,7 @@ class InvalidInvitationError(Exception):
 
 class ConflictError(Exception):
     """The request conflicts with current state, e.g. removing the last owner: HTTP 409."""
+
+
+class DispatchError(Exception):
+    """The execution engine (Temporal) could not be reached or refused the request: HTTP 503."""
