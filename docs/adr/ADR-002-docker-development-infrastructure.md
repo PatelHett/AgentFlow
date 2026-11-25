@@ -1,6 +1,6 @@
 # ADR-002: Docker development infrastructure
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 1 – Foundation
 - **Priority:** Critical
 - **Depends on:** ADR-001
@@ -41,14 +41,14 @@ Reproducible local environments are required so every contributor and CI run the
 
 ## Acceptance tests
 
-- [ ] `docker compose config` validates.
-- [ ] All infrastructure containers start healthy.
-- [ ] PostgreSQL accepts connections.
-- [ ] Redis responds to health checks.
-- [ ] Temporal server is reachable.
-- [ ] Temporal UI is accessible.
-- [ ] Data survives container restarts.
-- [ ] Application containers can reach infrastructure services.
+- [x] `docker compose config` validates.
+- [x] All infrastructure containers start healthy.
+- [x] PostgreSQL accepts connections.
+- [x] Redis responds to health checks.
+- [x] Temporal server is reachable.
+- [x] Temporal UI is accessible.
+- [x] Data survives container restarts.
+- [x] Application containers can reach infrastructure services.
 
 ## Security considerations
 
@@ -57,15 +57,31 @@ Reproducible local environments are required so every contributor and CI run the
 
 ## Implementation notes
 
-_To be completed after implementation._
+- Compose split: `docker-compose.yml` (base) + `.dev.yml` + `.prod.yml`; Makefile targets `up`, `down`, `reset`, `logs`, `ps`, `up-prod`, `down-prod`, `compose-config`, `test-infra`.
+- Postgres 17 and Redis 8 (AOF on) on named volumes; Temporal server 1.32.2 + UI 2.58.1 with Postgres persistence.
+- `temporalio/auto-setup` stopped at 1.29.x, so schema and namespace are created by one-shot jobs using `admin-tools`.
+- Temporal's config loader does not expand env vars; `infrastructure/temporal/start.sh` renders a template at start with literal, YAML-quoted replacement.
+- Secrets have no defaults in compose (`${VAR:?}`); dev defaults live only in `.env.example`.
+- Host ports default to 5433 / 6380 / 7233 / 8233 / 8000 / 3000 and are bound to 127.0.0.1 in dev.
+- Worker gets a minimal entrypoint (wait for Temporal, idle) until ADR-011.
+- Also: `output: standalone` and `outputFileTracingRoot` for the web prod image; `.import_linter_cache/` ignored.
+- Seams agreed with the user: stack health, data persistence, app-to-infra connectivity, compose config contract.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+- `make test-infra`: **38 passed** (26 compose config contract tests for dev and prod, 12 integration tests on a real stack with fresh volumes).
+- `make check` (ruff, mypy, ESLint, Prettier, tsc, lint-imports, madge, pytest, vitest, next build): passes; pytest 10 passed, vitest 2 passed.
+- Manual: production overlay built and started healthy; api, web and worker run as non-root `agentflow`; only `web` publishes a port; web served "API operational".
+- Failures found and fixed during the work: Temporal could not start because `${VAR}` was not expanded in its config; dev web container lacked `tsconfig.base.json`; one test asserted text that the Temporal UI shell does not contain (replaced with a check that the UI API lists the `default` namespace).
 
 ## Known limitations
 
-_To be completed after implementation._
+- Temporal health check is a TCP check; real cluster health is verified by `temporal-namespace` and the tests.
+- Dev containers are not tested for hot reload behavior.
+- The worker container is a placeholder until ADR-011.
+- Prod overlay has no TLS, reverse proxy or secret manager (ADR-018). Images are not scanned yet.
+- Infra tests need Docker and ~1 minute; they are not part of `make check`.
+- Passwords containing newlines are not supported by `start.sh`.
 
 ## Completion record
 

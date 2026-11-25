@@ -1,0 +1,162 @@
+# Base configuration shared by dev and prod. Use via the overlay files:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# Secrets have no defaults here: they must come from .env or the environment.
+
+x-db-credentials: &db-credentials
+  POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+
+x-app-depends: &app-depends
+  postgres:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
+  temporal-namespace:
+    condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      <<: *db-credentials
+      POSTGRES_DB: ${POSTGRES_DB:-agentflow}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  temporal-schema:
+    image: temporalio/admin-tools:1.32.2
+    entrypoint: ["/bin/sh", "/schema-setup.sh"]
+    environment:
+      <<: *db-credentials
+    volumes:
+      - ./infrastructure/temporal/schema-setup.sh:/schema-setup.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  temporal:
+    image: temporalio/server:1.32.2
+    entrypoint: ["/bin/sh", "/start.sh"]
+    environment:
+      <<: *db-credentials
+    volumes:
+      - ./infrastructure/temporal/start.sh:/start.sh:ro
+      - ./infrastructure/temporal/config/docker.yaml.tmpl:/templates/docker.yaml.tmpl:ro
+    depends_on:
+      temporal-schema:
+        condition: service_completed_successfully
+    healthcheck:
+      # TCP check on the frontend gRPC port; full cluster health is verified by temporal-namespace.
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 7233"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  temporal-namespace:
+    image: temporalio/admin-tools:1.32.2
+    entrypoint: ["/bin/sh", "/namespace-setup.sh"]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: ${AGENTFLOW_TEMPORAL_NAMESPACE:-default}
+    volumes:
+      - ./infrastructure/temporal/namespace-setup.sh:/namespace-setup.sh:ro
+    depends_on:
+      temporal:
+        condition: service_healthy
+    restart: "no"
+
+  temporal-ui:
+    image: temporalio/ui:2.58.1
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://localhost:${WEB_HOST_PORT:-3000}
+    depends_on:
+      temporal:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    environment:
+      AGENTFLOW_ENVIRONMENT: ${AGENTFLOW_ENVIRONMENT:-development}
+      AGENTFLOW_LOG_LEVEL: ${AGENTFLOW_LOG_LEVEL:-INFO}
+    depends_on: *app-depends
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+    environment:
+      API_URL: http://api:8000
+    depends_on:
+      <<: *app-depends
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/worker.Dockerfile
+    environment:
+      AGENTFLOW_TEMPORAL_ADDRESS: temporal:7233
+      AGENTFLOW_TEMPORAL_NAMESPACE: ${AGENTFLOW_TEMPORAL_NAMESPACE:-default}
+    depends_on: *app-depends
+    healthcheck:
+      # Verifies PID 1 is the worker process (replaced by a Temporal poller check in ADR-011).
+      test:
+        - CMD
+        - python
+        - -c
+        - import sys; sys.exit(0 if b'worker' in open('/proc/1/cmdline', 'rb').read() else 1)
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
+  redis_data:

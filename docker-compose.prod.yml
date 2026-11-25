@@ -1,0 +1,24 @@
+# Production overlay: production build targets, restart policies, no infrastructure ports published.
+# Secrets must be injected by the environment/secret manager (see ADR-018); none are defined here.
+services:
+  postgres:
+    restart: unless-stopped
+  redis:
+    restart: unless-stopped
+  temporal:
+    restart: unless-stopped
+  temporal-ui:
+    restart: unless-stopped
+  api:
+    build:
+      target: prod
+    restart: unless-stopped
+  web:
+    build:
+      target: prod
+    restart: unless-stopped
+    ports: ["${WEB_HOST_PORT:-3000}:3000"]
+  worker:
+    build:
+      target: prod
+    restart: unless-stopped

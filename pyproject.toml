@@ -39,12 +39,13 @@ known-first-party = ["app", "worker"]
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-mypy_path = "apps/api:apps/worker"
+mypy_path = "apps/api:apps/worker:infrastructure/tests"
 explicit_package_bases = true
 namespace_packages = true
 
 [tool.pytest.ini_options]
 testpaths = ["apps/api/tests", "apps/worker/tests"]
+pythonpath = ["infrastructure/tests"]
 addopts = "-ra --import-mode=importlib"
 
 [tool.importlinter]

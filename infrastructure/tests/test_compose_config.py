@@ -1,0 +1,91 @@
+"""Contract tests over the *rendered* compose configuration (needs docker CLI, not a daemon)."""
+
+from typing import Any
+
+import pytest
+from helpers import BASE, DEV, PROD, compose, rendered_config
+
+INFRA_WITH_HEALTHCHECK = ["postgres", "redis", "temporal", "temporal-ui"]
+APP_SERVICES = ["api", "web", "worker"]
+
+
+@pytest.fixture(scope="module", params=["dev", "prod"])
+def config(request: pytest.FixtureRequest) -> dict[str, Any]:
+    files = (BASE, DEV) if request.param == "dev" else (BASE, PROD)
+    return rendered_config(files)
+
+
+def test_compose_files_validate() -> None:
+    for files in ((BASE, DEV), (BASE, PROD)):
+        assert compose("config", "--quiet", files=files).returncode == 0
+
+
+def test_all_expected_services_exist(config: dict[str, Any]) -> None:
+    expected = {*INFRA_WITH_HEALTHCHECK, *APP_SERVICES, "temporal-schema", "temporal-namespace"}
+    assert expected <= set(config["services"])
+
+
+@pytest.mark.parametrize("name", INFRA_WITH_HEALTHCHECK + APP_SERVICES)
+def test_long_running_services_define_healthchecks(name: str, config: dict[str, Any]) -> None:
+    assert config["services"][name].get("healthcheck", {}).get("test"), name
+
+
+def test_services_wait_for_healthy_dependencies(config: dict[str, Any]) -> None:
+    services = config["services"]
+
+    def condition(svc: str, dep: str) -> str:
+        return str(services[svc]["depends_on"][dep]["condition"])
+
+    assert condition("temporal-schema", "postgres") == "service_healthy"
+    assert condition("temporal", "temporal-schema") == "service_completed_successfully"
+    assert condition("temporal-namespace", "temporal") == "service_healthy"
+    assert condition("temporal-ui", "temporal") == "service_healthy"
+    for app in APP_SERVICES:
+        assert condition(app, "postgres") == "service_healthy"
+        assert condition(app, "redis") == "service_healthy"
+        assert condition(app, "temporal-namespace") == "service_completed_successfully"
+    assert condition("web", "api") == "service_healthy"
+
+
+def test_postgres_data_is_on_a_named_volume(config: dict[str, Any]) -> None:
+    mounts = config["services"]["postgres"]["volumes"]
+    assert any(m["type"] == "volume" and m["target"] == "/var/lib/postgresql/data" for m in mounts)
+
+
+def test_dev_publishes_only_localhost_ports() -> None:
+    services = rendered_config((BASE, DEV))["services"]
+    published = [(name, port) for name, svc in services.items() for port in svc.get("ports", [])]
+    assert published, "dev should publish ports"
+    assert all(port.get("host_ip") == "127.0.0.1" for _, port in published), published
+
+
+def test_prod_does_not_publish_infrastructure_ports() -> None:
+    services = rendered_config((BASE, PROD))["services"]
+    for name in ["postgres", "redis", "temporal", "temporal-ui"]:
+        assert not services[name].get("ports"), name
+
+
+def test_prod_uses_production_build_targets_and_restart_policy() -> None:
+    services = rendered_config((BASE, PROD))["services"]
+    for app in APP_SERVICES:
+        assert services[app]["build"]["target"] == "prod"
+        assert services[app]["restart"] == "unless-stopped"
+
+
+def test_prod_refuses_to_render_without_secrets() -> None:
+    result = compose(
+        "config",
+        "--quiet",
+        files=(BASE, PROD),
+        env_file=None,
+        check=False,
+        env={"POSTGRES_PASSWORD": ""},
+    )
+    assert result.returncode != 0
+    assert "POSTGRES_PASSWORD" in result.stderr
+
+
+def test_no_secret_literals_in_compose_files() -> None:
+    for path in (BASE, DEV, PROD):
+        text = path.read_text()
+        assert "password:" not in text.lower().replace("postgres_password", ""), path

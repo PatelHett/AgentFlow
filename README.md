@@ -2,7 +2,7 @@
 
 AI-powered workflow automation platform. Built ADR-by-ADR; see [docs/adr](docs/adr/README.md).
 
-Current stage: **ADR-001 – monorepo foundation.**
+Current stage: **ADR-002 – Docker infrastructure** (on top of the ADR-001 monorepo).
 
 ## Prerequisites
 
@@ -17,17 +17,20 @@ make install
 
 ## Commands
 
-| Command          | What it does                                          |
-| ---------------- | ----------------------------------------------------- |
-| `make dev-api`   | FastAPI on :8000 (`GET /health`)                      |
-| `make dev-web`   | Next.js on :3000                                      |
-| `make lint`      | Ruff + ESLint + Prettier checks                       |
-| `make format`    | Auto-format everything                                |
-| `make typecheck` | mypy (strict) + `tsc --noEmit`                        |
-| `make cycles`    | Python layer contracts + circular-import check for TS |
-| `make test`      | Pytest + Vitest                                       |
-| `make build`     | Production build of the web app                       |
-| `make check`     | All of the above                                      |
+| Command                 | What it does                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `make dev-api`          | FastAPI on :8000 (`GET /health`)                                                               |
+| `make dev-web`          | Next.js on :3000                                                                               |
+| `make lint`             | Ruff + ESLint + Prettier checks                                                                |
+| `make format`           | Auto-format everything                                                                         |
+| `make typecheck`        | mypy (strict) + `tsc --noEmit`                                                                 |
+| `make cycles`           | Python layer contracts + circular-import check for TS                                          |
+| `make test`             | Pytest + Vitest                                                                                |
+| `make build`            | Production build of the web app                                                                |
+| `make up` / `make down` | Start / stop the full Docker stack (see [infrastructure](docs/architecture/infrastructure.md)) |
+| `make reset`            | Stop the stack and delete its data volumes                                                     |
+| `make test-infra`       | Docker config contract + full-stack integration tests                                          |
+| `make check`            | All of the above                                                                               |
 
 ## Layout
 

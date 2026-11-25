@@ -9,3 +9,4 @@ uv.lock
 .agents
 skills-lock.json
 docs/adr
+.import_linter_cache

@@ -1,4 +1,8 @@
-.PHONY: install dev-api dev-web lint format typecheck test build cycles check
+.PHONY: install dev-api dev-web lint format typecheck test build cycles check \
+	env up down reset logs ps up-prod down-prod compose-config test-infra
+
+COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
+COMPOSE_PROD = docker compose -f docker-compose.yml -f docker-compose.prod.yml
 
 install:
 	uv sync --all-packages
@@ -21,7 +25,7 @@ format:
 	pnpm format
 
 typecheck:
-	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests
+	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests
 	pnpm typecheck
 
 test:
@@ -36,3 +40,38 @@ build:
 	pnpm build
 
 check: lint typecheck cycles test build
+
+# --- Docker infrastructure (ADR-002) ---------------------------------------------------------
+
+env:
+	@test -f .env || (cp .env.example .env && echo "Created .env from .env.example (dev defaults only)")
+
+up: env
+	$(COMPOSE_DEV) up -d --build --wait
+
+down:
+	$(COMPOSE_DEV) down
+
+# Destroys all local data volumes (postgres, redis).
+reset:
+	$(COMPOSE_DEV) down -v --remove-orphans
+
+logs:
+	$(COMPOSE_DEV) logs -f --tail=100
+
+ps:
+	$(COMPOSE_DEV) ps -a
+
+compose-config:
+	$(COMPOSE_DEV) config --quiet
+	$(COMPOSE_PROD) config --quiet
+
+up-prod:
+	$(COMPOSE_PROD) up -d --build --wait
+
+down-prod:
+	$(COMPOSE_PROD) down
+
+# Config contract + full-stack integration tests (needs Docker; uses its own project and ports).
+test-infra:
+	uv run pytest infrastructure/tests
