@@ -1,15 +1,19 @@
+import asyncio
+import contextlib
 import datetime as dt
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import AbstractContextManager
 from functools import lru_cache
 from typing import Annotated
 
 import httpx
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from agentflow_execution import new_trace_id, valid_trace_id
 from agentflow_integrations import CredentialCipher, GmailConnector, GoogleClientConfig
 from agentflow_integrations.connector import Connector
 from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
@@ -167,3 +171,37 @@ def get_execution_dispatcher(
         settings.task_queue,
         settings.execution_timeout_seconds,
     )
+
+
+TRACE_HEADER = "X-Trace-Id"
+
+
+def get_trace_id(request: Request, response: Response) -> str:
+    """The request's trace id: the caller's ``X-Trace-Id`` if well formed, else a fresh one.
+
+    It is echoed in the response header, stored on executions started by this request and handed
+    to the workflow, the activities and the LLM calls (ADR-016).
+    """
+    supplied = request.headers.get(TRACE_HEADER, "").strip().lower()
+    trace_id = supplied if valid_trace_id(supplied) else new_trace_id()
+    response.headers[TRACE_HEADER] = trace_id
+    return trace_id
+
+
+def get_stream_session_factory(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> Callable[[], AbstractContextManager[Session]]:
+    """Fresh short-lived sessions for the SSE poll loop (the request's own session is closed
+    when the handler returns, long before a stream ends)."""
+    if not settings.database_url:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "database is not configured")
+    factory = make_session_factory(_engine(settings.database_url))
+
+    def open_session() -> AbstractContextManager[Session]:
+        return contextlib.closing(factory())
+
+    return open_session
+
+
+def get_stream_sleep() -> Callable[[float], Awaitable[None]]:
+    return asyncio.sleep

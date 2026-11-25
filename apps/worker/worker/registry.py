@@ -37,6 +37,7 @@ class NodeContext:
     trigger_input: dict[str, Any]
     upstream: dict[str, dict[str, Any]]  # output of each live predecessor, by node id
     attempt: int
+    trace_id: str | None = None  # correlates this step with the API request and LLM calls
 
     @property
     def variables(self) -> dict[str, Any]:
@@ -165,7 +166,9 @@ def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandl
             output_schema=_AgentOutput,
         )
         try:
-            result = await agent.run({"input": ctx.trigger_input, "upstream": ctx.upstream})
+            result = await agent.run(
+                {"input": ctx.trigger_input, "upstream": ctx.upstream}, trace_id=ctx.trace_id
+            )
         except (AgentProviderError, AgentTimeoutError) as exc:
             raise NodeExecutionError(ErrorType.AGENT_FAILED, str(exc), retryable=True) from exc
         except (AgentError, LLMError) as exc:
@@ -181,6 +184,7 @@ def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandl
                     if result.usage.estimated_cost_usd is None
                     else str(result.usage.estimated_cost_usd)
                 ),
+                "llm_correlation_ids": result.usage.correlation_ids,
             },
         )
 

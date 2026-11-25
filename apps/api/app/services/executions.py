@@ -1,23 +1,43 @@
+import datetime as dt
 import uuid
-from typing import Protocol
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from decimal import Decimal, InvalidOperation
+from typing import Any, Protocol
 
 from sqlalchemy.orm import Session
 
-from agentflow_execution import ErrorType, ExecutionRequest, workflow_id_for
-from app.models import WorkflowExecution
+from agentflow_execution import ErrorType, ExecutionRequest, redact, workflow_id_for
+from app.models import ExecutionEvent, ExecutionStep, WorkflowExecution
 from app.models.enums import ExecutionStatus, TriggerType
 from app.repositories.scoped import (
     AuditLogRepository,
+    ExecutionEventRepository,
     ExecutionStepRepository,
     OrgScope,
     WorkflowExecutionRepository,
     WorkflowRepository,
     WorkflowVersionRepository,
 )
-from app.schemas.executions import ExecutionCreate, ExecutionResponse, StepResponse
+from app.schemas.executions import (
+    EventPage,
+    EventResponse,
+    ExecutionCreate,
+    ExecutionPage,
+    ExecutionResponse,
+    StepPage,
+    StepResponse,
+    UsageSummary,
+)
 from app.services.auth import Clock
 from app.services.authorization import Permission, require
 from app.services.errors import ConflictError, DispatchError, NotFoundError
+from app.services.pagination import (
+    decode_seq_cursor,
+    decode_time_cursor,
+    encode_seq_cursor,
+    encode_time_cursor,
+)
 
 TERMINAL = {ExecutionStatus.COMPLETED, ExecutionStatus.FAILED, ExecutionStatus.CANCELLED}
 
@@ -53,11 +73,12 @@ class ExecutionService:
         self._timeout_seconds = timeout_seconds
         self._executions = WorkflowExecutionRepository(session, scope)
         self._steps = ExecutionStepRepository(session, scope)
+        self._events = ExecutionEventRepository(session, scope)
         self._workflows = WorkflowRepository(session, scope)
         self._versions = WorkflowVersionRepository(session, scope)
         self._audit = AuditLogRepository(session, scope)
 
-    def start(self, body: ExecutionCreate) -> ExecutionResponse:
+    def start(self, body: ExecutionCreate, trace_id: str | None = None) -> ExecutionResponse:
         require(self._scope, Permission.EXECUTION_RUN)
         workflow = self._workflows.get(body.workflow_id)
         if workflow is None:
@@ -75,8 +96,14 @@ class ExecutionService:
             status=ExecutionStatus.PENDING.value,
             input=body.input,
             created_by_id=self._scope.user_id,
+            trace_id=trace_id,
         )
-        self._audit.record("execution.started", "workflow_execution", resource_id=row.id)
+        self._audit.record(
+            "execution.started",
+            "workflow_execution",
+            resource_id=row.id,
+            details={"trace_id": trace_id},
+        )
         self._db.commit()  # the row exists before the workflow does, so workers always find it
         request = ExecutionRequest(
             organization_id=self._scope.organization_id,
@@ -86,6 +113,7 @@ class ExecutionService:
             trigger_type=TriggerType.MANUAL.value,
             trigger_input=body.input,
             timeout_seconds=self._timeout_seconds,
+            trace_id=trace_id,
         )
         try:
             self._dispatcher.start(request)
@@ -139,24 +167,89 @@ class ExecutionService:
             raise NotFoundError("execution")
         return row
 
-    def _response(self, row: WorkflowExecution, *, with_steps: bool = False) -> ExecutionResponse:
-        steps = (
-            [
-                StepResponse(
-                    node_id=s.node_id,
-                    attempt=s.attempt,
-                    status=s.status,
-                    input=s.input,
-                    output=s.output,
-                    error=s.error,
-                    started_at=s.started_at,
-                    finished_at=s.finished_at,
-                )
-                for s in self._steps.list_for_execution(row.id)
-            ]
-            if with_steps
-            else []
+    # --- history, logs and usage (ADR-016) -----------------------------------------------------
+
+    def list_history(
+        self,
+        *,
+        limit: int,
+        cursor: str | None,
+        status: str | None,
+        workflow_id: uuid.UUID | None,
+    ) -> ExecutionPage:
+        require(self._scope, Permission.EXECUTION_READ)
+        after = decode_time_cursor(cursor) if cursor else None
+        rows = self._executions.page(
+            limit=limit, after=after, status=status, workflow_id=workflow_id
         )
+        page = rows[:limit]
+        usage = self._usage_by_execution([r.id for r in page])
+        return ExecutionPage(
+            items=[self._response(r, usage=usage.get(r.id) or _sum_usage([])) for r in page],
+            next_cursor=(
+                encode_time_cursor(page[-1].created_at, page[-1].id)
+                if len(rows) > limit and page
+                else None
+            ),
+        )
+
+    def list_steps(
+        self, execution_id: uuid.UUID, *, limit: int, cursor: str | None, node_id: str | None
+    ) -> StepPage:
+        require(self._scope, Permission.EXECUTION_READ)
+        self._load(execution_id)
+        after = decode_time_cursor(cursor) if cursor else None
+        rows = self._steps.page_for_execution(
+            execution_id, limit=limit, after=after, node_id=node_id
+        )
+        page = rows[:limit]
+        return StepPage(
+            items=[_step_response(s) for s in page],
+            next_cursor=(
+                encode_time_cursor(page[-1].created_at, page[-1].id)
+                if len(rows) > limit and page
+                else None
+            ),
+        )
+
+    def list_logs(
+        self,
+        execution_id: uuid.UUID,
+        *,
+        limit: int,
+        cursor: str | None,
+        level: str | None,
+        node_id: str | None,
+    ) -> EventPage:
+        require(self._scope, Permission.EXECUTION_READ)
+        self._load(execution_id)
+        after = decode_seq_cursor(cursor) if cursor else 0
+        rows = self._events.after(execution_id, after, limit=limit, level=level, node_id=node_id)
+        page = rows[:limit]
+        return EventPage(
+            items=[event_response(e) for e in page],
+            next_cursor=encode_seq_cursor(page[-1].seq) if len(rows) > limit and page else None,
+        )
+
+    def _usage_by_execution(self, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, UsageSummary]:
+        grouped: dict[uuid.UUID, list[UsageSummary]] = defaultdict(list)
+        for execution_id, details in self._steps.details_for(ids):
+            usage = _step_usage(details)
+            if usage is not None:
+                grouped[execution_id].append(usage)
+        return {eid: _sum_usage(parts) for eid, parts in grouped.items()}
+
+    def _response(
+        self,
+        row: WorkflowExecution,
+        *,
+        with_steps: bool = False,
+        usage: UsageSummary | None = None,
+    ) -> ExecutionResponse:
+        steps = list(self._steps.list_for_execution(row.id)) if with_steps else []
+        if with_steps:
+            usage = _sum_usage([u for s in steps if (u := _step_usage(s.details)) is not None])
+        error = redact(row.error) if row.error is not None else None
         return ExecutionResponse(
             id=row.id,
             workflow_id=row.workflow_id,
@@ -164,11 +257,109 @@ class ExecutionService:
             trigger_type=row.trigger_type,
             temporal_workflow_id=row.temporal_workflow_id,
             status=row.status,
-            input=row.input,
-            output=row.output,
-            error=row.error,
+            input=redact(row.input) if row.input is not None else None,
+            output=redact(row.output) if row.output is not None else None,
+            error=error,
+            failure_reason=_failure_reason(error),
+            trace_id=row.trace_id,
             created_at=row.created_at,
             started_at=row.started_at,
             finished_at=row.finished_at,
-            steps=steps,
+            duration_ms=_duration_ms(row.started_at, row.finished_at),
+            usage=usage,
+            steps=[_step_response(s) for s in steps],
         )
+
+
+def _duration_ms(started: dt.datetime | None, finished: dt.datetime | None) -> int | None:
+    if started is None or finished is None:
+        return None
+    return round((finished - started).total_seconds() * 1000)
+
+
+def _failure_reason(error: Mapping[str, Any] | None) -> str | None:
+    if not error:
+        return None
+    message = error.get("message")
+    return str(message) if message else str(error.get("type") or "unknown failure")
+
+
+def _decimal(value: Any) -> Decimal | None:  # noqa: ANN401 - JSON value
+    try:
+        return None if value is None else Decimal(str(value))
+    except InvalidOperation:
+        return None
+
+
+def _step_usage(details: Mapping[str, Any] | None) -> UsageSummary | None:
+    """Usage recorded by the worker on an agent step; None for steps that made no LLM call."""
+    if not details or "prompt_tokens" not in details:
+        return None
+    prompt = int(details.get("prompt_tokens") or 0)
+    completion = int(details.get("completion_tokens") or 0)
+    cost = _decimal(details.get("estimated_cost_usd"))
+    return UsageSummary(
+        llm_calls=int(details.get("llm_calls") or 0),
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        total_tokens=prompt + completion,
+        estimated_cost_usd=None if cost is None else str(cost),
+        cost_complete=cost is not None,
+    )
+
+
+def _sum_usage(parts: Sequence[UsageSummary]) -> UsageSummary:
+    cost = sum((Decimal(p.estimated_cost_usd) for p in parts if p.estimated_cost_usd), Decimal(0))
+    prompt = sum(p.prompt_tokens for p in parts)
+    completion = sum(p.completion_tokens for p in parts)
+    return UsageSummary(
+        llm_calls=sum(p.llm_calls for p in parts),
+        prompt_tokens=prompt,
+        completion_tokens=completion,
+        total_tokens=prompt + completion,
+        estimated_cost_usd=str(cost),
+        cost_complete=all(p.cost_complete for p in parts),
+    )
+
+
+def _step_response(s: ExecutionStep) -> StepResponse:
+    error = redact(s.error) if s.error is not None else None
+    details = s.details or {}
+    ids = details.get("llm_correlation_ids")
+    trace = details.get("trace_id")
+    return StepResponse(
+        id=s.id,
+        node_id=s.node_id,
+        attempt=s.attempt,
+        status=s.status,
+        input=redact(s.input) if s.input is not None else None,
+        output=redact(s.output) if s.output is not None else None,
+        error=error,
+        failure_reason=_failure_reason(error),
+        started_at=s.started_at,
+        finished_at=s.finished_at,
+        duration_ms=_duration_ms(s.started_at, s.finished_at),
+        usage=_step_usage(s.details),
+        llm_correlation_ids=[str(i) for i in ids] if isinstance(ids, list) else [],
+        trace_id=str(trace) if trace else None,
+    )
+
+
+def event_response(e: ExecutionEvent) -> EventResponse:
+    """The API view of an event: always redacted, whatever the writer stored."""
+    data = redact(e.data, email_bodies=True) if e.data is not None else None
+    status = data.get("status") if isinstance(data, dict) else None
+    return EventResponse(
+        id=e.id,
+        seq=e.seq,
+        execution_id=e.execution_id,
+        node_id=e.node_id,
+        attempt=e.attempt,
+        kind=e.kind,
+        level=e.level,
+        message=redact(e.message, email_bodies=True),
+        status=status if isinstance(status, str) else None,
+        data=data,
+        trace_id=e.trace_id,
+        created_at=e.created_at,
+    )

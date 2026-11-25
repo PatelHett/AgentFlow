@@ -6,12 +6,13 @@ organization from the scope. A scope can only be obtained through
 client is never trusted on its own.
 """
 
+import datetime as dt
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.models import (
@@ -19,6 +20,7 @@ from app.models import (
     ApprovalRequest,
     AuditLog,
     Base,
+    ExecutionEvent,
     ExecutionStep,
     IntegrationConnection,
     Project,
@@ -130,6 +132,40 @@ class IntegrationConnectionRepository(ScopedRepository[IntegrationConnection]):
 class WorkflowExecutionRepository(ScopedRepository[WorkflowExecution]):
     model = WorkflowExecution
 
+    def page(
+        self,
+        *,
+        limit: int,
+        after: tuple[dt.datetime, uuid.UUID] | None = None,
+        status: str | None = None,
+        workflow_id: uuid.UUID | None = None,
+    ) -> Sequence[WorkflowExecution]:
+        """Newest first, keyset-paginated; ``limit`` + 1 rows tell the caller if more exist."""
+        query = self._scoped()
+        if status is not None:
+            query = query.where(WorkflowExecution.status == status)
+        if workflow_id is not None:
+            query = query.where(WorkflowExecution.workflow_id == workflow_id)
+        if after is not None:
+            created, row_id = after
+            query = query.where(
+                or_(
+                    WorkflowExecution.created_at < created,
+                    and_(WorkflowExecution.created_at == created, WorkflowExecution.id < row_id),
+                )
+            )
+        query = query.order_by(WorkflowExecution.created_at.desc(), WorkflowExecution.id.desc())
+        return self.session.scalars(query.limit(limit + 1)).all()
+
+    def status_of(self, execution_id: uuid.UUID) -> str | None:
+        """The current status straight from the database (never from the identity map)."""
+        return self.session.scalar(
+            select(WorkflowExecution.status).where(
+                WorkflowExecution.organization_id == self.scope.organization_id,
+                WorkflowExecution.id == execution_id,
+            )
+        )
+
 
 class ExecutionStepRepository(ScopedRepository[ExecutionStep]):
     model = ExecutionStep
@@ -141,6 +177,62 @@ class ExecutionStepRepository(ScopedRepository[ExecutionStep]):
             .order_by(ExecutionStep.created_at, ExecutionStep.node_id, ExecutionStep.attempt)
         )
         return self.session.scalars(query).all()
+
+    def page_for_execution(
+        self,
+        execution_id: uuid.UUID,
+        *,
+        limit: int,
+        after: tuple[dt.datetime, uuid.UUID] | None = None,
+        node_id: str | None = None,
+    ) -> Sequence[ExecutionStep]:
+        """Oldest first (attempts of a node in order), keyset-paginated, ``limit`` + 1 rows."""
+        query = self._scoped().where(ExecutionStep.execution_id == execution_id)
+        if node_id is not None:
+            query = query.where(ExecutionStep.node_id == node_id)
+        if after is not None:
+            created, row_id = after
+            query = query.where(
+                or_(
+                    ExecutionStep.created_at > created,
+                    and_(ExecutionStep.created_at == created, ExecutionStep.id > row_id),
+                )
+            )
+        query = query.order_by(ExecutionStep.created_at, ExecutionStep.id)
+        return self.session.scalars(query.limit(limit + 1)).all()
+
+    def details_for(self, execution_ids: Iterable[uuid.UUID]) -> Sequence[tuple[uuid.UUID, Any]]:
+        """(execution id, details) of every step that has details, for usage aggregation."""
+        query = select(ExecutionStep.execution_id, ExecutionStep.details).where(
+            ExecutionStep.organization_id == self.scope.organization_id,
+            ExecutionStep.execution_id.in_(list(execution_ids)),
+            ExecutionStep.details.is_not(None),
+        )
+        return [(row[0], row[1]) for row in self.session.execute(query)]
+
+
+class ExecutionEventRepository(AppendOnlyRepository[ExecutionEvent]):
+    """Append-only structured logs and status changes; ``seq`` is the pagination cursor."""
+
+    model = ExecutionEvent
+
+    def after(
+        self,
+        execution_id: uuid.UUID,
+        seq: int,
+        *,
+        limit: int,
+        level: str | None = None,
+        node_id: str | None = None,
+    ) -> Sequence[ExecutionEvent]:
+        query = self._scoped().where(
+            ExecutionEvent.execution_id == execution_id, ExecutionEvent.seq > seq
+        )
+        if level is not None:
+            query = query.where(ExecutionEvent.level == level)
+        if node_id is not None:
+            query = query.where(ExecutionEvent.node_id == node_id)
+        return self.session.scalars(query.order_by(ExecutionEvent.seq).limit(limit + 1)).all()
 
 
 class ApprovalRequestRepository(ScopedRepository[ApprovalRequest]):

@@ -34,3 +34,8 @@ class Settings(BaseSettings):
     temporal_namespace: str = "default"
     task_queue: str = "agentflow-executions"
     execution_timeout_seconds: int = Field(default=24 * 3600, gt=0)  # whole-execution budget
+    # Real-time updates (ADR-016). EventSource cannot send an Authorization header, so a client
+    # first trades its access token for a stream token that is valid for a few seconds.
+    stream_token_ttl_seconds: int = Field(default=60, gt=0)
+    stream_poll_interval_seconds: float = Field(default=0.5, gt=0)
+    stream_max_seconds: int = Field(default=900, gt=0)  # then the stream ends; clients reconnect

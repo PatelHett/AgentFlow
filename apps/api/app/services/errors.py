@@ -10,6 +10,10 @@ class NotFoundError(Exception):
     """The resource does not exist, or is not visible to the caller: HTTP 404."""
 
 
+class InvalidCursorError(Exception):
+    """A pagination cursor that this server did not issue: HTTP 422."""
+
+
 class InvalidInvitationError(Exception):
     """Unknown, used, revoked, expired or foreign invitation token: HTTP 400."""
 

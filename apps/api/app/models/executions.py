@@ -3,21 +3,24 @@ import uuid
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     desc,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, IdMixin, TimestampMixin
-from app.models.enums import ExecutionStatus, StepStatus, TriggerType, sql_in
+from app.models.base import Base, CreatedAtMixin, IdMixin, TimestampMixin
+from app.models.enums import EventLevel, ExecutionStatus, StepStatus, TriggerType, sql_in
 
 
 class WorkflowExecution(IdMixin, TimestampMixin, Base):
@@ -29,6 +32,7 @@ class WorkflowExecution(IdMixin, TimestampMixin, Base):
     trigger_type: Mapped[str] = mapped_column(String(20))
     temporal_workflow_id: Mapped[str] = mapped_column(String(255))
     temporal_run_id: Mapped[str | None] = mapped_column(String(255))
+    trace_id: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(20), server_default=ExecutionStatus.PENDING.value)
     input: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     output: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
@@ -97,4 +101,37 @@ class ExecutionStep(IdMixin, TimestampMixin, Base):
             "finished_at IS NULL OR (started_at IS NOT NULL AND finished_at >= started_at)",
             name="finished_after_started",
         ),
+    )
+
+
+class ExecutionEvent(IdMixin, CreatedAtMixin, Base):
+    """Append-only structured log / status-change record of an execution (ADR-016).
+
+    ``seq`` is a database-assigned, strictly increasing number: the pagination and SSE resume
+    cursor. Immutable via database triggers (see migration 0006).
+    """
+
+    __tablename__ = "execution_events"
+
+    seq: Mapped[int] = mapped_column(BigInteger, Identity())
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    execution_id: Mapped[uuid.UUID]
+    node_id: Mapped[str | None] = mapped_column(String(200))
+    attempt: Mapped[int | None] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(50))
+    level: Mapped[str] = mapped_column(String(10), server_default=EventLevel.INFO.value)
+    message: Mapped[str] = mapped_column(Text)
+    data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    trace_id: Mapped[str | None] = mapped_column(String(64))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["execution_id", "organization_id"],
+            ["workflow_executions.id", "workflow_executions.organization_id"],
+            name="fk_execution_events_execution_org",
+        ),
+        UniqueConstraint("seq"),
+        CheckConstraint(f"level IN {sql_in(EventLevel)}", name="level_valid"),
+        CheckConstraint("attempt IS NULL OR attempt >= 1", name="attempt_positive"),
+        Index("ix_execution_events_org_execution_seq", "organization_id", "execution_id", "seq"),
     )

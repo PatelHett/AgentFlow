@@ -135,6 +135,7 @@ class ExecutionActivities:
             trigger_input=data.trigger_input,
             upstream=data.upstream,
             attempt=attempt,
+            trace_id=data.ref.trace_id,
         )
         try:
             result = await self._registry.handler(node.type)(context)
@@ -155,6 +156,8 @@ class ExecutionActivities:
             )
             raise ApplicationError(error["message"], type=ErrorType.ACTIVITY_FAILED.value) from exc
         details = {**(result.details or {})}
+        if data.ref.trace_id is not None:
+            details["trace_id"] = data.ref.trace_id
         if result.branch is not None:
             details["branch"] = result.branch
         await asyncio.to_thread(

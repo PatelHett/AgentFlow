@@ -11,6 +11,7 @@ from app.services.errors import (
     GenerationFailedError,
     GenerationUnavailableError,
     IntegrationNotConfiguredError,
+    InvalidCursorError,
     InvalidInvitationError,
     InvalidOAuthStateError,
     NotFoundError,
@@ -43,6 +44,10 @@ def register_exception_handlers(app: FastAPI) -> None:
     )
     app.add_exception_handler(
         NotFoundError, _fixed_response(status.HTTP_404_NOT_FOUND, "not found")
+    )
+    app.add_exception_handler(
+        InvalidCursorError,
+        _fixed_response(422, "invalid pagination cursor"),
     )
     app.add_exception_handler(
         InvalidInvitationError,

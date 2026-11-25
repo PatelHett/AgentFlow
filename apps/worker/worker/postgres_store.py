@@ -6,20 +6,44 @@ Alembic migrations (ADR-003), stays the single source of truth and a schema mism
 the first write. All statements are organization-scoped and idempotent.
 """
 
+import json
 import uuid
 from functools import cached_property
 from typing import Any
 
-from sqlalchemy import Connection, Engine, MetaData, Table, func, select, update
+from sqlalchemy import (
+    Connection,
+    Engine,
+    MetaData,
+    Table,
+    func,
+    literal_column,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 
-from agentflow_execution import TERMINAL_STATUSES, ExecutionStatus
+from agentflow_execution import TERMINAL_STATUSES, ExecutionStatus, redact, redact_text
 from worker.errors import ExecutionNotFoundError
 from worker.store import StepStatus, StoredStep, VersionDefinition
 from workflow_validation import IntegrationConnection
 
 _OPEN_STEP = (StepStatus.PENDING.value, StepStatus.RUNNING.value, StepStatus.WAITING_APPROVAL.value)
 _OPEN_EXECUTION = tuple(s.value for s in ExecutionStatus if s not in TERMINAL_STATUSES)
+
+
+_USAGE_KEYS = ("llm_calls", "prompt_tokens", "completion_tokens", "estimated_cost_usd")
+_INSERT_EVENT = text(
+    "INSERT INTO execution_events (organization_id, execution_id, node_id, attempt, kind, level, "
+    "message, data, trace_id) "
+    "SELECT :org, :execution, :node, :attempt, :kind, :level, :message, CAST(:data AS jsonb), "
+    "trace_id FROM workflow_executions WHERE id = :execution AND organization_id = :org"
+)
+
+
+def _failure(error: dict[str, Any] | None) -> str:
+    return str((error or {}).get("message") or "no reason recorded")
 
 
 class PostgresExecutionStore:
@@ -83,6 +107,7 @@ class PostgresExecutionStore:
     ) -> ExecutionStatus:
         e = self._executions.c
         with self._engine.begin() as conn:
+            before = self._status(conn, organization_id, execution_id)
             conn.execute(
                 update(self._executions)
                 .where(
@@ -97,6 +122,16 @@ class PostgresExecutionStore:
                     updated_at=func.now(),
                 )
             )
+            if before == ExecutionStatus.PENDING:
+                self._emit(
+                    conn,
+                    organization_id,
+                    execution_id,
+                    "execution.status",
+                    "info",
+                    "execution started",
+                    {"status": ExecutionStatus.RUNNING.value},
+                )
             return self._status(conn, organization_id, execution_id)
 
     def finish_execution(
@@ -108,8 +143,9 @@ class PostgresExecutionStore:
         error: dict[str, Any] | None,
     ) -> ExecutionStatus:
         e = self._executions.c
+        error = redact(error) if error is not None else None
         with self._engine.begin() as conn:
-            conn.execute(
+            finished = conn.execute(
                 update(self._executions)
                 .where(
                     e.id == execution_id,
@@ -124,7 +160,19 @@ class PostgresExecutionStore:
                     finished_at=func.now(),
                     updated_at=func.now(),
                 )
-            )
+            ).rowcount
+            if finished:
+                level = {"FAILED": "error", "CANCELLED": "warning"}.get(status.value, "info")
+                reason = f": {_failure(error)}" if error else ""
+                self._emit(
+                    conn,
+                    organization_id,
+                    execution_id,
+                    "execution.status",
+                    level,
+                    f"execution {status.value.lower()}{reason}",
+                    {"status": status.value, **({"error": error} if error else {})},
+                )
             return self._status(conn, organization_id, execution_id)
 
     def _status(
@@ -138,6 +186,35 @@ class PostgresExecutionStore:
             raise ExecutionNotFoundError(f"execution {execution_id} not found")
         return ExecutionStatus(current)
 
+    def _emit(
+        self,
+        conn: Connection,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        kind: str,
+        level: str,
+        message: str,
+        data: dict[str, Any],
+        *,
+        node_id: str | None = None,
+        attempt: int | None = None,
+    ) -> None:
+        """Append a structured log record in the caller's transaction (so it commits with the
+        state change it describes). Everything is redacted before it is written (ADR-016)."""
+        conn.execute(
+            _INSERT_EVENT,
+            {
+                "org": organization_id,
+                "execution": execution_id,
+                "node": node_id,
+                "attempt": attempt,
+                "kind": kind,
+                "level": level,
+                "message": redact_text(message),
+                "data": json.dumps(redact(data, email_bodies=True)),
+            },
+        )
+
     # --- steps -------------------------------------------------------------------------------
 
     def begin_step(
@@ -148,7 +225,7 @@ class PostgresExecutionStore:
         attempt: int,
         step_input: dict[str, Any],
     ) -> None:
-        statement = insert(self._steps).values(
+        insert_step = insert(self._steps).values(
             organization_id=organization_id,
             execution_id=execution_id,
             node_id=node_id,
@@ -157,13 +234,25 @@ class PostgresExecutionStore:
             input=step_input,
             started_at=func.now(),
         )
-        statement = statement.on_conflict_do_update(
+        statement: Any = insert_step.on_conflict_do_update(
             index_elements=["execution_id", "node_id", "attempt"],
             set_={"status": StepStatus.RUNNING.value, "input": step_input},
             where=self._steps.c.status != StepStatus.COMPLETED.value,
-        )
+        ).returning(literal_column("xmax = 0").label("inserted"))
         with self._engine.begin() as conn:
-            conn.execute(statement)
+            row = conn.execute(statement).one_or_none()
+            if row is not None and row.inserted:
+                self._emit(
+                    conn,
+                    organization_id,
+                    execution_id,
+                    "step.status",
+                    "info",
+                    f"step {node_id} started (attempt {attempt})",
+                    {"status": StepStatus.RUNNING.value},
+                    node_id=node_id,
+                    attempt=attempt,
+                )
 
     def _step_where(
         self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str, attempt: int
@@ -185,10 +274,15 @@ class PostgresExecutionStore:
         output: dict[str, Any],
         details: dict[str, Any] | None,
     ) -> None:
+        s = self._steps.c
+        details = redact(details) if details is not None else None
         with self._engine.begin() as conn:
-            conn.execute(
+            done = conn.execute(
                 update(self._steps)
-                .where(*self._step_where(organization_id, execution_id, node_id, attempt))
+                .where(
+                    *self._step_where(organization_id, execution_id, node_id, attempt),
+                    s.status != StepStatus.COMPLETED.value,
+                )
                 .values(
                     status=StepStatus.COMPLETED.value,
                     output=output,
@@ -196,7 +290,23 @@ class PostgresExecutionStore:
                     finished_at=func.now(),
                     updated_at=func.now(),
                 )
-            )
+            ).rowcount
+            if done:
+                data: dict[str, Any] = {"status": StepStatus.COMPLETED.value}
+                usage = {k: details[k] for k in _USAGE_KEYS if details and k in details}
+                if usage:
+                    data["usage"] = usage
+                self._emit(
+                    conn,
+                    organization_id,
+                    execution_id,
+                    "step.status",
+                    "info",
+                    f"step {node_id} completed (attempt {attempt})",
+                    data,
+                    node_id=node_id,
+                    attempt=attempt,
+                )
 
     def fail_step(
         self,
@@ -207,8 +317,9 @@ class PostgresExecutionStore:
         error: dict[str, Any],
     ) -> None:
         s = self._steps.c
+        error = redact(error)
         with self._engine.begin() as conn:
-            conn.execute(
+            failed = conn.execute(
                 update(self._steps)
                 .where(
                     *self._step_where(organization_id, execution_id, node_id, attempt),
@@ -220,7 +331,19 @@ class PostgresExecutionStore:
                     finished_at=func.now(),
                     updated_at=func.now(),
                 )
-            )
+            ).rowcount
+            if failed:
+                self._emit(
+                    conn,
+                    organization_id,
+                    execution_id,
+                    "step.status",
+                    "error",
+                    f"step {node_id} failed (attempt {attempt}): {_failure(error)}",
+                    {"status": StepStatus.FAILED.value, "error": error},
+                    node_id=node_id,
+                    attempt=attempt,
+                )
 
     def completed_step(
         self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str
@@ -258,8 +381,9 @@ class PostgresExecutionStore:
         ]
         if node_id is not None:
             conditions.append(s.node_id == node_id)
+        error = redact(error) if error is not None else None
         with self._engine.begin() as conn:
-            conn.execute(
+            closed = conn.execute(
                 update(self._steps)
                 .where(*conditions)
                 .values(
@@ -269,7 +393,22 @@ class PostgresExecutionStore:
                     finished_at=func.now(),
                     updated_at=func.now(),
                 )
-            )
+                .returning(s.node_id, s.attempt)
+            ).all()
+            level = "warning" if status == StepStatus.CANCELLED else "error"
+            for row in closed:
+                self._emit(
+                    conn,
+                    organization_id,
+                    execution_id,
+                    "step.status",
+                    level,
+                    f"step {row.node_id} {status.value.lower()} (attempt {row.attempt}): "
+                    f"{_failure(error)}",
+                    {"status": status.value, **({"error": error} if error else {})},
+                    node_id=row.node_id,
+                    attempt=row.attempt,
+                )
 
     def record_skipped(
         self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_ids: list[str]
@@ -287,8 +426,21 @@ class PostgresExecutionStore:
             for node_id in node_ids
         ]
         with self._engine.begin() as conn:
-            conn.execute(
+            inserted = conn.execute(
                 insert(self._steps)
                 .values(rows)
                 .on_conflict_do_nothing(index_elements=["execution_id", "node_id", "attempt"])
-            )
+                .returning(self._steps.c.node_id)
+            ).all()
+            for row in inserted:
+                self._emit(
+                    conn,
+                    organization_id,
+                    execution_id,
+                    "step.status",
+                    "info",
+                    f"step {row.node_id} skipped",
+                    {"status": StepStatus.SKIPPED.value},
+                    node_id=row.node_id,
+                    attempt=1,
+                )

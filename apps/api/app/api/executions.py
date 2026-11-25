@@ -1,29 +1,63 @@
+import datetime as dt
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
+    bearer_scheme,
+    get_auth_service,
     get_clock,
     get_db_session,
     get_execution_dispatcher,
     get_org_scope,
     get_settings,
+    get_stream_session_factory,
+    get_stream_sleep,
+    get_trace_id,
 )
 from app.core.config import Settings
 from app.repositories.scoped import OrgScope
-from app.schemas.executions import ExecutionCreate, ExecutionResponse
-from app.services.auth import Clock
+from app.schemas.executions import (
+    EventPage,
+    ExecutionCreate,
+    ExecutionPage,
+    ExecutionResponse,
+    StepPage,
+    StreamToken,
+)
+from app.services.auth import AuthService, Clock
+from app.services.errors import AuthenticationError
+from app.services.execution_stream import (
+    SessionFactory,
+    Sleep,
+    check_claims,
+    issue_stream_token,
+    open_stream_scope,
+    parse_last_event_id,
+    stream_events,
+)
 from app.services.executions import ExecutionDispatcher, ExecutionService
+from app.services.stream_tokens import StreamTokenSigner
 
-router = APIRouter(prefix="/organizations/{organization_id}/executions", tags=["executions"])
+# Every route echoes the request's trace id in the X-Trace-Id response header.
+router = APIRouter(
+    prefix="/organizations/{organization_id}/executions",
+    tags=["executions"],
+    dependencies=[Depends(get_trace_id)],
+)
 
 SessionDep = Annotated[Session, Depends(get_db_session)]
 ScopeDep = Annotated[OrgScope, Depends(get_org_scope)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 DispatcherDep = Annotated[ExecutionDispatcher, Depends(get_execution_dispatcher)]
+TraceDep = Annotated[str, Depends(get_trace_id)]
+LimitParam = Annotated[int, Query(ge=1, le=200, description="Page size")]
+CursorParam = Annotated[str | None, Query(description="The next_cursor of the previous page")]
 
 
 def _service(
@@ -44,8 +78,25 @@ def start_execution(
     clock: ClockDep,
     dispatcher: DispatcherDep,
     settings: SettingsDep,
+    trace_id: TraceDep,
 ) -> ExecutionResponse:
-    return _service(session, scope, clock, dispatcher, settings).start(body)
+    return _service(session, scope, clock, dispatcher, settings).start(body, trace_id)
+
+
+@router.get("", response_model=ExecutionPage)
+def list_executions(
+    scope: ScopeDep,
+    session: SessionDep,
+    clock: ClockDep,
+    dispatcher: DispatcherDep,
+    settings: SettingsDep,
+    limit: LimitParam = 50,
+    cursor: CursorParam = None,
+    status: Annotated[str | None, Query()] = None,
+    workflow_id: Annotated[uuid.UUID | None, Query()] = None,
+) -> ExecutionPage:
+    service = _service(session, scope, clock, dispatcher, settings)
+    return service.list_history(limit=limit, cursor=cursor, status=status, workflow_id=workflow_id)
 
 
 @router.get("/{execution_id}", response_model=ExecutionResponse)
@@ -58,6 +109,39 @@ def get_execution(
     settings: SettingsDep,
 ) -> ExecutionResponse:
     return _service(session, scope, clock, dispatcher, settings).get(execution_id)
+
+
+@router.get("/{execution_id}/steps", response_model=StepPage)
+def list_steps(
+    execution_id: uuid.UUID,
+    scope: ScopeDep,
+    session: SessionDep,
+    clock: ClockDep,
+    dispatcher: DispatcherDep,
+    settings: SettingsDep,
+    limit: LimitParam = 50,
+    cursor: CursorParam = None,
+    node_id: Annotated[str | None, Query()] = None,
+) -> StepPage:
+    service = _service(session, scope, clock, dispatcher, settings)
+    return service.list_steps(execution_id, limit=limit, cursor=cursor, node_id=node_id)
+
+
+@router.get("/{execution_id}/logs", response_model=EventPage)
+def list_logs(
+    execution_id: uuid.UUID,
+    scope: ScopeDep,
+    session: SessionDep,
+    clock: ClockDep,
+    dispatcher: DispatcherDep,
+    settings: SettingsDep,
+    limit: LimitParam = 100,
+    cursor: CursorParam = None,
+    level: Annotated[str | None, Query(pattern="^(debug|info|warning|error)$")] = None,
+    node_id: Annotated[str | None, Query()] = None,
+) -> EventPage:
+    service = _service(session, scope, clock, dispatcher, settings)
+    return service.list_logs(execution_id, limit=limit, cursor=cursor, level=level, node_id=node_id)
 
 
 @router.post(
@@ -74,3 +158,76 @@ def cancel_execution(
     settings: SettingsDep,
 ) -> ExecutionResponse:
     return _service(session, scope, clock, dispatcher, settings).cancel(execution_id)
+
+
+def _signer(settings: Settings) -> StreamTokenSigner:
+    if settings.auth_signing_key is None:
+        raise RuntimeError("AGENTFLOW_AUTH_SIGNING_KEY is not configured")
+    return StreamTokenSigner(settings.auth_signing_key.get_secret_value())
+
+
+@router.post("/{execution_id}/stream-token", response_model=StreamToken)
+def create_stream_token(
+    execution_id: uuid.UUID,
+    scope: ScopeDep,
+    session: SessionDep,
+    clock: ClockDep,
+    settings: SettingsDep,
+) -> StreamToken:
+    """Trade the bearer access token for a token that opens this one execution's event stream.
+
+    Needed because a browser's EventSource cannot send an Authorization header.
+    """
+    return issue_stream_token(
+        session,
+        scope,
+        _signer(settings),
+        execution_id,
+        clock(),
+        dt.timedelta(seconds=settings.stream_token_ttl_seconds),
+    )
+
+
+@router.get("/{execution_id}/stream", response_class=StreamingResponse)
+def stream_execution(
+    organization_id: uuid.UUID,
+    execution_id: uuid.UUID,
+    session: SessionDep,
+    clock: ClockDep,
+    settings: SettingsDep,
+    auth: Annotated[AuthService, Depends(get_auth_service)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    open_session: Annotated[SessionFactory, Depends(get_stream_session_factory)],
+    sleep: Annotated[Sleep, Depends(get_stream_sleep)],
+    trace_id: TraceDep,
+    stream_token: Annotated[str | None, Query(description="From POST .../stream-token")] = None,
+    last_event_id: Annotated[str | None, Query(description="Resume after this seq")] = None,
+    last_event_id_header: Annotated[str | None, Header(alias="Last-Event-ID")] = None,
+) -> StreamingResponse:
+    """Server-Sent Events: every status change and log record of the execution, as it happens.
+
+    Authenticate with ``?stream_token=`` (browsers) or a bearer access token (other clients).
+    """
+    if stream_token is not None:
+        claims = _signer(settings).verify(stream_token, now=clock())
+        check_claims(claims, organization_id, execution_id)
+        user_id = claims.user_id
+    elif credentials is not None:
+        user_id = auth.authenticate(credentials.credentials).user_id
+    else:
+        raise AuthenticationError("missing stream token")
+    scope = open_stream_scope(session, user_id, organization_id, execution_id)
+    events = stream_events(
+        open_session,
+        scope,
+        execution_id,
+        after_seq=parse_last_event_id(last_event_id_header or last_event_id),
+        sleep=sleep,
+        interval=settings.stream_poll_interval_seconds,
+        max_seconds=settings.stream_max_seconds,
+    )
+    return StreamingResponse(
+        events,
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-Trace-Id": trace_id},
+    )

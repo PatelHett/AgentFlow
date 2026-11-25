@@ -22,10 +22,14 @@ from agentflow_execution.contract import (
     ExecutionResult,
     ExecutionStatus,
     SignalMessage,
+    new_trace_id,
+    valid_trace_id,
     workflow_id_for,
 )
+from agentflow_execution.redaction import REDACTED, redact, redact_text
 
 __all__ = [
+    "REDACTED",
     "DEFAULT_TASK_QUEUE",
     "SIGNAL_NAME",
     "STATUS_QUERY_NAME",
@@ -38,6 +42,10 @@ __all__ = [
     "SignalMessage",
     "StartOutcome",
     "cancel_execution",
+    "new_trace_id",
+    "redact",
+    "redact_text",
+    "valid_trace_id",
     "connect",
     "signal_execution",
     "start_execution",

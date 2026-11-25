@@ -279,3 +279,125 @@ async def test_status_vocabulary_matches_the_database_constraints() -> None:
 
     assert {s.value for s in ExecutionStatus} == {s.value for s in DbExecutionStatus}
     assert {s.value for s in StepStatus} == {s.value for s in DbStepStatus}
+
+
+# --- ADR-016: structured events, trace ids, redaction, usage ------------------------------------
+
+TRACE = "0af7651916cd43dd8448eb211c80319c"
+
+
+def with_trace(seeded: Seeded, request: ExecutionRequest) -> ExecutionRequest:
+    with seeded.engine.begin() as conn:
+        conn.execute(
+            text("update workflow_executions set trace_id = :t where id = :e"),
+            {"t": TRACE, "e": request.execution_id},
+        )
+    return request.model_copy(update={"trace_id": TRACE})
+
+
+def events_of(seeded: Seeded, request: ExecutionRequest) -> list[Any]:
+    return seeded.rows(
+        "select * from execution_events where execution_id = :e order by seq",
+        e=request.execution_id,
+    )
+
+
+async def test_status_changes_and_attempts_are_recorded_as_ordered_events_with_the_trace_id(
+    seeded: Seeded, store: PostgresExecutionStore
+) -> None:
+    async def always_fails(ctx: NodeContext) -> NodeResult:
+        raise ConnectionError("upstream down")
+
+    registry = default_registry(MockProvider)
+    registry.register("action.transform", always_fails)
+    request = with_trace(
+        seeded,
+        seeded.execution(
+            linear(node("flaky", "action.transform", {"expression": "1"}, max_attempts=2))
+        ),
+    )
+
+    await run_to_completion(store, registry, request)
+
+    events = events_of(seeded, request)
+    summary = [(e["kind"], e["node_id"], e["attempt"], e["data"]["status"]) for e in events]
+    assert summary == [
+        ("execution.status", None, None, "RUNNING"),
+        ("step.status", "start", 1, "RUNNING"),
+        ("step.status", "start", 1, "COMPLETED"),
+        ("step.status", "flaky", 1, "RUNNING"),
+        ("step.status", "flaky", 1, "FAILED"),
+        ("step.status", "flaky", 2, "RUNNING"),
+        ("step.status", "flaky", 2, "FAILED"),
+        ("execution.status", None, None, "FAILED"),
+    ]
+    failed = [e for e in events if e["data"]["status"] == "FAILED" and e["node_id"] == "flaky"]
+    assert [e["level"] for e in failed] == ["error", "error"]
+    assert "upstream down" in failed[0]["message"]
+    assert {e["trace_id"] for e in events} == {TRACE}
+    assert all(e["organization_id"] == request.organization_id for e in events)
+    assert [e["seq"] for e in events] == sorted(e["seq"] for e in events)
+
+
+async def test_secrets_in_failure_reasons_are_redacted_before_they_are_stored(
+    seeded: Seeded, store: PostgresExecutionStore
+) -> None:
+    async def leaks(ctx: NodeContext) -> NodeResult:
+        raise RuntimeError("401 for https://u:pa55word@api.example/x?access_token=tok123")
+
+    registry = default_registry(MockProvider)
+    registry.register("action.transform", leaks)
+    request = with_trace(
+        seeded, seeded.execution(linear(node("t", "action.transform", {"expression": "1"})))
+    )
+
+    await run_to_completion(store, registry, request)
+
+    stored = json.dumps(
+        {
+            "run": seeded.row(
+                "select error from workflow_executions where id = :e", e=request.execution_id
+            )["error"],
+            "steps": [
+                r["error"]
+                for r in seeded.rows(
+                    "select error from execution_steps where execution_id = :e",
+                    e=request.execution_id,
+                )
+            ],
+            "events": [[e["message"], e["data"]] for e in events_of(seeded, request)],
+        }
+    )
+    assert "pa55word" not in stored and "tok123" not in stored
+    assert "401 for" in stored
+
+
+async def test_agent_usage_cost_and_llm_correlation_ids_are_attached_to_the_step(
+    seeded: Seeded, store: PostgresExecutionStore
+) -> None:
+    provider = MockProvider()
+    provider.enqueue(
+        '{"action": "final", "output": {"ok": true}}', prompt_tokens=11, completion_tokens=4
+    )
+    request = with_trace(
+        seeded, seeded.execution(linear(node("ask", "agent.llm", {"prompt": "hi"})))
+    )
+
+    await run_to_completion(store, default_registry(lambda: provider), request)
+
+    step = seeded.row(
+        "select details from execution_steps where execution_id = :e and node_id = 'ask'",
+        e=request.execution_id,
+    )
+    details = step["details"]
+    assert (details["prompt_tokens"], details["completion_tokens"]) == (11, 4)
+    assert details["estimated_cost_usd"] == "0"
+    assert details["trace_id"] == TRACE
+    assert [c.split(":")[0] for c in details["llm_correlation_ids"]] == [TRACE]
+    assert provider.requests[0].correlation_id == details["llm_correlation_ids"][0]
+    done = [
+        e
+        for e in events_of(seeded, request)
+        if e["node_id"] == "ask" and e["data"]["status"] == "COMPLETED"
+    ]
+    assert done[0]["data"]["usage"]["prompt_tokens"] == 11

@@ -76,7 +76,9 @@ class ExecutionWorkflow:
     @workflow.run
     async def run(self, request: ExecutionRequest) -> ExecutionResult:
         ref = ExecutionRef(
-            organization_id=request.organization_id, execution_id=request.execution_id
+            organization_id=request.organization_id,
+            execution_id=request.execution_id,
+            trace_id=request.trace_id,
         )
         begun = await workflow.execute_activity(
             acts.BEGIN,

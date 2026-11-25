@@ -1,5 +1,6 @@
 """Names and message shapes shared by the API and the worker. Pure data: no I/O, no Temporal."""
 
+import re
 import uuid
 from enum import StrEnum
 from typing import Any
@@ -44,6 +45,18 @@ class ErrorType(StrEnum):
     DISPATCH_FAILED = "DispatchFailed"
 
 
+_TRACE_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def new_trace_id() -> str:
+    """A W3C-style trace id: 32 lowercase hex characters."""
+    return uuid.uuid4().hex
+
+
+def valid_trace_id(value: str | None) -> bool:
+    return value is not None and _TRACE_ID.fullmatch(value) is not None and set(value) != {"0"}
+
+
 def workflow_id_for(execution_id: uuid.UUID) -> str:
     """The stable Temporal workflow id of an execution: one execution, one workflow id."""
     return f"execution-{execution_id}"
@@ -63,6 +76,7 @@ class ExecutionRequest(_Message):
     trigger_type: str = "manual"
     trigger_input: dict[str, Any] = Field(default_factory=dict)
     timeout_seconds: int | None = Field(default=None, gt=0)  # whole-execution budget
+    trace_id: str | None = None  # correlates API request, workflow, activities, LLM calls
 
 
 class ExecutionResult(_Message):

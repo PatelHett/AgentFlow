@@ -17,6 +17,7 @@ class _Message(BaseModel):
 class ExecutionRef(_Message):
     organization_id: uuid.UUID
     execution_id: uuid.UUID
+    trace_id: str | None = None
 
 
 class BeginInput(_Message):

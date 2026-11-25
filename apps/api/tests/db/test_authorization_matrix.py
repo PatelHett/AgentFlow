@@ -204,7 +204,17 @@ def test_creating_an_organization_makes_the_creator_its_owner(client: TestClient
 def test_every_route_except_the_public_ones_requires_authentication() -> None:
     # The OAuth callback is a browser redirect without a bearer token: it is authenticated by the
     # single-use `state` it carries (ADR-013).
-    public = {"/health", "/auth/login", "/auth/refresh", "/integrations/{provider}/callback"}
+    # The execution event stream is authenticated by a short-lived stream token (or a bearer
+    # token) checked inside the handler, because a browser's EventSource cannot send headers
+    # (ADR-016); its tests are in test_execution_observability.py.
+    stream = "/organizations/{organization_id}/executions/{execution_id}/stream"
+    public = {
+        "/health",
+        "/auth/login",
+        "/auth/refresh",
+        "/integrations/{provider}/callback",
+        stream,
+    }
     app = create_app()
 
     unprotected = []

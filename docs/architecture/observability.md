@@ -1,0 +1,53 @@
+# Execution logs and observability (ADR-016)
+
+Users can inspect every execution: history, per-step attempts, durations, failure reasons, structured logs, token usage and estimated cost, trace ids, and live updates.
+
+## Data
+
+| Where                                      | What                                                                                                                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workflow_executions` (+ `trace_id`)       | status, started/finished (duration), `error` (failure reason)                                                                                                             |
+| `execution_steps`                          | one row per node _attempt_ (retry history), `error`, `details` JSONB (usage, cost, LLM correlation ids, trace id)                                                         |
+| `execution_events` (new, migration `0006`) | append-only structured log: `seq` (identity, the cursor), `kind` (`execution.status`, `step.status`, `log`), `level`, `message`, `data`, `node_id`, `attempt`, `trace_id` |
+
+`execution_events` follows ADR-003: `organization_id`, composite FK `(execution_id, organization_id)` to `workflow_executions`, `forbid_modification()` triggers (UPDATE, DELETE, TRUNCATE rejected). Index `(organization_id, execution_id, seq)`.
+
+## Who writes events
+
+The worker's `PostgresExecutionStore` appends an event in the same transaction as every state change (execution started/finished, step started/completed/failed/closed/skipped), so an event is visible exactly when its state is. Duplicate activity deliveries do not duplicate events (events are only written when the row actually changed). Step completion events carry the agent usage. No interpreter or workflow change: the activities already call the store port.
+
+## Trace ids
+
+`X-Trace-Id` (32 hex chars) is accepted on API requests if well formed, otherwise generated, and always echoed in the response. `POST /executions` stores it on the execution, writes it into the audit log details and passes it in `ExecutionRequest.trace_id`; the workflow puts it on `ExecutionRef` so every activity sees it; step `details.trace_id` and each event carry it. The agent runtime gives each LLM call the correlation id `<trace_id>:<n>` and returns the ids in `usage.correlation_ids`, stored as `details.llm_correlation_ids`. A single trace id therefore joins API request, execution row, Temporal activities, events, and provider logs.
+
+## Redaction
+
+`agentflow_execution.redact` (pure, tested) replaces values under secret-like keys (password, secret, token, api key, authorization, credential, cookie, private key...) and masks secrets in free text (bearer tokens, JWTs, `sk-` keys, URL credentials, `token=` query params). With `email_bodies=True` message body keys (`body`, `html_body`, `text_body`, `raw_email`, `snippet`) are also dropped.
+
+- Write time (worker): error details, step `details` and all events are redacted before storage; events also drop email bodies.
+- Read time (API): execution/step `input`, `output`, `error`, and every event are redacted again, so data written by other code paths cannot leak. Step `output` is stored raw because downstream nodes consume it; it is redacted only in responses.
+
+## API (all under `/organizations/{org}/executions`)
+
+| Endpoint                  | Notes                                                                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /`                   | history, newest first; filters `status`, `workflow_id`; cursor pagination (`limit` 1-200, `cursor`)                            |
+| `GET /{id}`               | detail with `duration_ms`, `failure_reason`, `trace_id`, aggregated `usage`, all steps (attempts) with per-step duration/usage |
+| `GET /{id}/steps`         | paginated, `node_id` filter gives one node's retry history                                                                     |
+| `GET /{id}/logs`          | paginated structured logs (`level`, `node_id` filters); cursor is the event `seq`                                              |
+| `POST /{id}/stream-token` | exchange bearer token for a stream token                                                                                       |
+| `GET /{id}/stream`        | Server-Sent Events                                                                                                             |
+
+Cursors are opaque, keyset based (`created_at,id` or `seq`), stable under inserts; a cursor this server did not issue is a 422. Roles: any member with `execution:read` (viewer and up). Another organization's execution is a 404 on every endpoint.
+
+Usage: step usage comes from `details` (`llm_calls`, tokens, `estimated_cost_usd` as a decimal string). Execution usage is the sum; `cost_complete` is false if any call used a model with no known price (cost then covers only priced calls).
+
+## Real-time updates (SSE)
+
+The stream tails `execution_events`: one frame per event, `id: <seq>`, `event: <kind>`, `data:` the redacted event JSON (including `status`). It ends with `event: end` once the execution is terminal and drained, or with `end` + `reconnect: true` after `AGENTFLOW_STREAM_MAX_SECONDS` (900). `Last-Event-ID` (or `?last_event_id=`) resumes. Keep-alive comments every 15 s. Polling interval is `AGENTFLOW_STREAM_POLL_INTERVAL_SECONDS` (0.5).
+
+Auth: a browser `EventSource` cannot send an `Authorization` header, so a client calls `POST .../stream-token` (normal bearer auth, `execution:read`) and opens `GET .../stream?stream_token=...`. The token is an HS256 JWT bound to user, organization and execution, with its own issuer and audience (an access token cannot open a stream, a stream token cannot call the API), valid for `AGENTFLOW_STREAM_TOKEN_TTL_SECONDS` (60), checked only when the stream opens; membership and role are re-checked then. Non-browser clients may use a bearer token directly. Because the token is in the URL it can appear in access logs: it is short lived and single-purpose.
+
+## Operations
+
+Events grow with executions (storage growth is the stated trade-off); there is no retention job yet.

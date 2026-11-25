@@ -33,6 +33,13 @@ class StepStatus(StrEnum):
     CANCELLED = "CANCELLED"
 
 
+class EventLevel(StrEnum):
+    DEBUG = "debug"
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+
+
 class TriggerType(StrEnum):
     MANUAL = "manual"
     SCHEDULE = "schedule"

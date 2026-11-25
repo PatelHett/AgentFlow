@@ -95,7 +95,11 @@ class Agent[I: BaseModel, O: BaseModel]:
         user = f"{self._config.task_prompt}\n\nInput:\n{agent_input.model_dump_json()}"
         return [Message(role="system", content=system), Message(role="user", content=user)]
 
-    async def run(self, raw_input: dict[str, Any]) -> AgentRunResult[O]:
+    async def run(
+        self, raw_input: dict[str, Any], *, trace_id: str | None = None
+    ) -> AgentRunResult[O]:
+        """Run the agent. With a ``trace_id`` each LLM call gets the correlation id
+        ``<trace_id>:<call number>``, so provider logs can be joined to the execution."""
         try:
             agent_input = self._input_schema.model_validate(raw_input)
         except ValidationError as exc:
@@ -106,7 +110,12 @@ class Agent[I: BaseModel, O: BaseModel]:
         async def reason(state: _GraphState) -> _GraphState:
             try:
                 response = await self._provider.complete_structured(
-                    LLMRequest(messages=state["messages"], model=self._config.model), AgentStep
+                    LLMRequest(
+                        messages=state["messages"],
+                        model=self._config.model,
+                        correlation_id=f"{trace_id}:{run.iterations + 1}" if trace_id else None,
+                    ),
+                    AgentStep,
                 )
             except LLMStructuredOutputError as exc:
                 run.iterations += 1
@@ -118,7 +127,7 @@ class Agent[I: BaseModel, O: BaseModel]:
                     run, AgentProviderError(f"LLM provider failed: {type(exc).__name__}")
                 ) from exc
             run.iterations += 1
-            run.usage = run.usage.plus(response.response.usage)
+            run.usage = run.usage.plus(response.response.usage, response.response.correlation_id)
             step = response.data
             if step.action == "tool" and run.iterations >= self._config.max_iterations:
                 raise _failed(

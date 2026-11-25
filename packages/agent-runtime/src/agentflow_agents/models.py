@@ -30,12 +30,13 @@ class AgentUsage(BaseModel):
     prompt_tokens: int = 0
     completion_tokens: int = 0
     estimated_cost_usd: Decimal | None = Decimal(0)  # None once any call had an unknown price
+    correlation_ids: list[str] = Field(default_factory=list)  # one per LLM call, in order
 
     @property
     def total_tokens(self) -> int:
         return self.prompt_tokens + self.completion_tokens
 
-    def plus(self, call: Usage) -> AgentUsage:
+    def plus(self, call: Usage, correlation_id: str | None = None) -> AgentUsage:
         """A new total including one more LLM call (cost stays unknown once any price is)."""
         cost = (
             None
@@ -47,6 +48,7 @@ class AgentUsage(BaseModel):
             prompt_tokens=self.prompt_tokens + call.prompt_tokens,
             completion_tokens=self.completion_tokens + call.completion_tokens,
             estimated_cost_usd=cost,
+            correlation_ids=[*self.correlation_ids, *([correlation_id] if correlation_id else [])],
         )
 
 
