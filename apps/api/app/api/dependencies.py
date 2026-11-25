@@ -17,7 +17,9 @@ from app.core.config import Settings
 from app.core.database import make_engine, make_session_factory
 from app.repositories.scoped import OrgScope
 from app.services.auth import AuthService, Clock, Principal
+from app.services.dispatch import TemporalExecutionDispatcher
 from app.services.errors import AuthenticationError
+from app.services.executions import ExecutionDispatcher
 from app.services.health import HealthService
 from app.services.integrations import ConnectionService
 from app.services.oidc import OidcProvider, build_provider
@@ -146,4 +148,22 @@ def get_connection_service(
         connectors,
         cipher,
         dt.timedelta(seconds=settings.oauth_state_ttl_seconds),
+    )
+
+
+@lru_cache
+def _dispatcher(
+    address: str, namespace: str, task_queue: str, timeout_seconds: int
+) -> TemporalExecutionDispatcher:
+    return TemporalExecutionDispatcher(address, namespace, task_queue, timeout_seconds)
+
+
+def get_execution_dispatcher(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ExecutionDispatcher:
+    return _dispatcher(
+        settings.temporal_address,
+        settings.temporal_namespace,
+        settings.task_queue,
+        settings.execution_timeout_seconds,
     )

@@ -19,7 +19,7 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["apps/api", "apps/worker", "packages/workflow-schema-py", "packages/workflow-validation-py", "packages/llm", "packages/agent-runtime", "packages/workflow-generator", "packages/integrations"]
+members = ["apps/api", "apps/worker", "packages/workflow-schema-py", "packages/workflow-validation-py", "packages/llm", "packages/agent-runtime", "packages/workflow-generator", "packages/integrations", "packages/execution-contract"]
 
 [tool.uv.sources]
 agentflow-agents = { workspace = true }
@@ -30,6 +30,7 @@ agentflow-workflow-validation = { workspace = true }
 agentflow-llm = { workspace = true }
 agentflow-workflow-generator = { workspace = true }
 agentflow-integrations = { workspace = true }
+agentflow-execution-contract = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -40,26 +41,28 @@ extend-exclude = [".venv", "node_modules", ".claude", ".agents"]
 select = ["E", "F", "I", "UP", "B", "SIM", "N", "S", "ANN"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "worker", "workflow_schema", "workflow_validation", "agentflow_llm", "agentflow_agents", "workflow_generator", "agentflow_integrations"]
+known-first-party = ["app", "worker", "workflow_schema", "workflow_validation", "agentflow_llm", "agentflow_agents", "workflow_generator", "agentflow_integrations", "agentflow_execution"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106", "S603", "S607", "ANN"]  # fake tokens in tests are not secrets
+# test modules import shared pytest fixtures by name (see apps/worker/tests/pg_fixtures.py)
+"apps/worker/tests/**" = ["F811"]
 
 [tool.mypy]
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-mypy_path = "infrastructure/aws:apps/api:apps/worker:infrastructure/tests:apps/api/tests/db:packages/workflow-schema-py:packages/workflow-validation-py:packages/llm/src:packages/llm/tests:packages/agent-runtime/src:packages/agent-runtime/tests:packages/workflow-generator:packages/integrations/src:packages/integrations/tests"
+mypy_path = "infrastructure/aws:apps/api:apps/worker:apps/worker/tests:infrastructure/tests:apps/api/tests/db:packages/workflow-schema-py:packages/workflow-validation-py:packages/llm/src:packages/llm/tests:packages/agent-runtime/src:packages/agent-runtime/tests:packages/workflow-generator:packages/integrations/src:packages/integrations/tests:packages/execution-contract"
 explicit_package_bases = true
 namespace_packages = true
 
 [tool.pytest.ini_options]
 testpaths = ["apps/api/tests", "apps/worker/tests", "packages/workflow-schema-py/tests", "packages/workflow-validation-py/tests", "packages/llm/tests", "packages/agent-runtime/tests", "packages/workflow-generator/tests", "packages/integrations/tests"]
-pythonpath = ["infrastructure/tests", "apps/api/tests/db", "packages/llm/tests", "packages/agent-runtime/tests", "packages/integrations/tests"]
+pythonpath = ["infrastructure/tests", "apps/worker/tests", "apps/api/tests/db", "packages/llm/tests", "packages/agent-runtime/tests", "packages/integrations/tests"]
 addopts = "-ra --import-mode=importlib"
 
 [tool.importlinter]
-root_packages = ["app", "worker", "workflow_schema", "workflow_validation", "agentflow_llm", "agentflow_agents", "workflow_generator", "agentflow_integrations"]
+root_packages = ["app", "worker", "workflow_schema", "workflow_validation", "agentflow_llm", "agentflow_agents", "workflow_generator", "agentflow_integrations", "agentflow_execution"]
 include_external_packages = false
 
 [[tool.importlinter.contracts]]
@@ -122,4 +125,10 @@ forbidden_modules = ["app", "worker"]
 name = "Shared integrations package never imports the API or the worker"
 type = "forbidden"
 source_modules = ["agentflow_integrations"]
+forbidden_modules = ["app", "worker"]
+
+[[tool.importlinter.contracts]]
+name = "Shared execution contract never imports the API or the worker"
+type = "forbidden"
+source_modules = ["agentflow_execution"]
 forbidden_modules = ["app", "worker"]

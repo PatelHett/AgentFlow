@@ -7,6 +7,7 @@ from app.services.errors import (
     AuthenticationError,
     ConflictError,
     ConnectionUnusableError,
+    DispatchError,
     GenerationFailedError,
     GenerationUnavailableError,
     IntegrationNotConfiguredError,
@@ -70,4 +71,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         ConnectionUnusableError,
         _fixed_response(status.HTTP_409_CONFLICT, "connection must be reconnected"),
+    )
+    app.add_exception_handler(
+        DispatchError,
+        _fixed_response(status.HTTP_503_SERVICE_UNAVAILABLE, "execution engine unavailable"),
     )

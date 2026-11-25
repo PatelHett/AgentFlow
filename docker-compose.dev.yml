@@ -36,3 +36,5 @@ services:
       target: dev
     volumes:
       - ./apps/worker:/app/apps/worker
+      # shared workspace packages the worker imports (execution-contract, workflow schema, llm, ...)
+      - ./packages:/app/packages:ro

@@ -36,3 +36,7 @@ class IntegrationNotConfiguredError(Exception):
 
 class ConnectionUnusableError(Exception):
     """The connection is expired or revoked and must be reconnected: HTTP 409."""
+
+
+class DispatchError(Exception):
+    """The execution engine (Temporal) could not be reached or refused the request: HTTP 503."""

@@ -33,7 +33,7 @@ redis (healthy) ────┘                                                 
 - **Image pinning:** Temporal, `uv` and `pnpm` are pinned to exact versions. Postgres (`17-alpine`), Redis (`8-alpine`), `python:3.13-slim` and `node:24-slim` use floating minor tags; pin by digest in ADR-018.
 - **Prod policy:** `restart: unless-stopped`, non-root users, and only `web` publishes a port (all interfaces; put a TLS reverse proxy in front, ADR-018). Dev containers run as root for bind-mount convenience.
 - **Temporal databases:** `temporal` and `temporal_visibility` live in the same Postgres instance as the application database, created by `temporal-schema`. The schema job passes credentials through `SQL_*` env vars, not the command line.
-- **Worker:** the container only waits for Temporal and idles until ADR-011 adds workflow registration.
+- **Worker:** runs the real execution worker (ADR-011, see [execution](execution.md)); healthy only while Temporal reports a poller on its task queue. It reflects the database tables lazily, so it can start before migrations ran.
 
 ## Commands
 

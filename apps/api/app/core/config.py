@@ -29,3 +29,8 @@ class Settings(BaseSettings):
     google_client_secret: SecretStr | None = None
     google_redirect_uri: str = "http://localhost:8000/integrations/gmail/callback"
     oauth_state_ttl_seconds: int = Field(default=600, gt=0)
+    # Durable execution (ADR-011): the API is only a Temporal client.
+    temporal_address: str = "localhost:7233"
+    temporal_namespace: str = "default"
+    task_queue: str = "agentflow-executions"
+    execution_timeout_seconds: int = Field(default=24 * 3600, gt=0)  # whole-execution budget

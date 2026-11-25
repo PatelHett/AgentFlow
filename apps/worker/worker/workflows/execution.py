@@ -1,0 +1,236 @@
+"""The generic interpreter workflow. Deterministic: all external work happens in activities.
+
+It executes one validated workflow version node by node, following the graph. Nothing here reads
+a clock, a database, the network or random numbers; control flow depends only on activity
+results, which Temporal records in history and replays.
+"""
+
+import asyncio
+from datetime import timedelta
+from typing import Any
+
+from temporalio import workflow
+from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError, ApplicationError
+from temporalio.exceptions import CancelledError as TemporalCancelledError
+from temporalio.exceptions import TimeoutError as TemporalTimeoutError
+
+with workflow.unsafe.imports_passed_through():
+    from agentflow_execution import (
+        SIGNAL_NAME,
+        STATUS_QUERY_NAME,
+        WORKFLOW_NAME,
+        ErrorType,
+        ExecutionRequest,
+        ExecutionResult,
+        ExecutionStatus,
+        SignalMessage,
+    )
+    from worker.activities import execution as acts
+    from worker.messages import (
+        BeginInput,
+        CloseStepsInput,
+        ExecutionRef,
+        FinishInput,
+        NodeOutcome,
+        NodeRunInput,
+        PlanInput,
+        SkippedInput,
+        StatusOutput,
+    )
+    from worker.plan import ExecutionPlan, PlanNode, live_sources
+    from worker.store import StepStatus
+
+DEFAULT_NODE_TIMEOUT = timedelta(minutes=5)
+# State writes must survive a database blip: keep retrying with a capped backoff.
+STATE_RETRY = RetryPolicy(
+    initial_interval=timedelta(seconds=1),
+    maximum_interval=timedelta(seconds=30),
+    non_retryable_error_types=[ErrorType.EXECUTION_NOT_FOUND.value],
+)
+STATE_TIMEOUT = timedelta(seconds=30)
+
+
+class NodeFailedError(Exception):
+    def __init__(self, node_id: str | None, error: dict[str, Any]) -> None:
+        super().__init__(error["message"])
+        self.node_id = node_id
+        self.error = error
+
+
+@workflow.defn(name=WORKFLOW_NAME)
+class ExecutionWorkflow:
+    def __init__(self) -> None:
+        self._status = ExecutionStatus.PENDING
+        self._signals: dict[str, SignalMessage] = {}  # by signal_id: redelivery is a no-op
+
+    @workflow.query(name=STATUS_QUERY_NAME)
+    def execution_state(self) -> str:
+        return self._status.value
+
+    @workflow.signal(name=SIGNAL_NAME)
+    def deliver_signal(self, message: SignalMessage) -> None:
+        """Generic signal intake. Approval semantics (ADR-014) are layered on top of this."""
+        self._signals.setdefault(message.signal_id, message)
+
+    @workflow.run
+    async def run(self, request: ExecutionRequest) -> ExecutionResult:
+        ref = ExecutionRef(
+            organization_id=request.organization_id, execution_id=request.execution_id
+        )
+        begun = await workflow.execute_activity(
+            acts.BEGIN,
+            BeginInput(ref=ref, run_id=workflow.info().run_id),
+            result_type=StatusOutput,
+            start_to_close_timeout=STATE_TIMEOUT,
+            retry_policy=STATE_RETRY,
+        )
+        if begun.status not in (ExecutionStatus.PENDING, ExecutionStatus.RUNNING):
+            return ExecutionResult(status=begun.status)  # already finished: duplicate run
+        self._status = ExecutionStatus.RUNNING
+        try:
+            async with asyncio.timeout(request.timeout_seconds):
+                output = await self._execute(request, ref)
+        except TimeoutError as expired:
+            error = {
+                "type": ErrorType.EXECUTION_TIMEOUT.value,
+                "message": f"execution exceeded its {request.timeout_seconds}s timeout",
+            }
+            await self._close_steps(ref, None, StepStatus.FAILED, error)
+            await self._finish(ref, ExecutionStatus.FAILED, None, error)
+            raise ApplicationError(
+                error["message"], type=error["type"], non_retryable=True
+            ) from expired
+        except asyncio.CancelledError:
+            # Cancellation is delivered once; the cleanup activities below still run.
+            error = {
+                "type": ErrorType.EXECUTION_CANCELLED.value,
+                "message": "execution was cancelled",
+            }
+            await self._close_steps(ref, None, StepStatus.CANCELLED, error)
+            await self._finish(ref, ExecutionStatus.CANCELLED, None, error)
+            raise
+        except NodeFailedError as failure:
+            await self._close_steps(ref, failure.node_id, StepStatus.FAILED, failure.error)
+            await self._finish(ref, ExecutionStatus.FAILED, None, failure.error)
+            raise ApplicationError(
+                failure.error["message"], type=failure.error["type"], non_retryable=True
+            ) from failure
+        await self._finish(ref, ExecutionStatus.COMPLETED, output, None)
+        return ExecutionResult(
+            status=ExecutionStatus.COMPLETED,
+            output=output,
+            signals_received=[m.name for m in self._signals.values()],
+        )
+
+    async def _execute(self, request: ExecutionRequest, ref: ExecutionRef) -> dict[str, Any]:
+        try:
+            plan = await workflow.execute_activity(
+                acts.LOAD_PLAN,
+                PlanInput(request=request),
+                result_type=ExecutionPlan,
+                start_to_close_timeout=STATE_TIMEOUT,
+                retry_policy=STATE_RETRY,
+            )
+        except ActivityError as failure:
+            if isinstance(failure.cause, TemporalCancelledError):
+                raise asyncio.CancelledError from failure
+            raise NodeFailedError(None, _describe(failure)) from failure
+        outputs: dict[str, dict[str, Any]] = {}
+        branches: dict[str, str | None] = {}
+        executed: set[str] = set()
+        skipped: list[str] = []
+        for node in plan.nodes:
+            if node.id in plan.entry_ids:
+                upstream: dict[str, dict[str, Any]] = {}
+            else:
+                sources = live_sources(plan, node.id, executed, branches)
+                if not sources:
+                    skipped.append(node.id)
+                    continue
+                upstream = {source: outputs[source] for source in sources}
+            outcome = await self._run_node(ref, node, request.trigger_input, upstream)
+            outputs[node.id] = outcome.output
+            branches[node.id] = outcome.branch
+            executed.add(node.id)
+        if skipped:
+            await workflow.execute_activity(
+                acts.RECORD_SKIPPED,
+                SkippedInput(ref=ref, node_ids=skipped),
+                start_to_close_timeout=STATE_TIMEOUT,
+                retry_policy=STATE_RETRY,
+            )
+        has_executed_successor = {e.source for e in plan.edges if e.target in executed}
+        return {nid: outputs[nid] for nid in outputs if nid not in has_executed_successor}
+
+    async def _run_node(
+        self,
+        ref: ExecutionRef,
+        node: PlanNode,
+        trigger_input: dict[str, Any],
+        upstream: dict[str, dict[str, Any]],
+    ) -> NodeOutcome:
+        try:
+            outcome: NodeOutcome = await workflow.execute_activity(
+                acts.EXECUTE_NODE,
+                NodeRunInput(ref=ref, node=node, trigger_input=trigger_input, upstream=upstream),
+                result_type=NodeOutcome,
+                start_to_close_timeout=(
+                    timedelta(seconds=node.timeout_seconds)
+                    if node.timeout_seconds
+                    else DEFAULT_NODE_TIMEOUT
+                ),
+                retry_policy=RetryPolicy(
+                    maximum_attempts=node.max_attempts,
+                    # constant delay between attempts: the schema's retry_backoff_seconds
+                    initial_interval=timedelta(seconds=max(node.retry_backoff_seconds, 1)),
+                    backoff_coefficient=1.0,
+                ),
+            )
+            return outcome
+        except ActivityError as failure:
+            if isinstance(failure.cause, TemporalCancelledError):
+                raise asyncio.CancelledError from failure  # cancelled from outside, not a failure
+            raise NodeFailedError(node.id, _describe(failure)) from failure
+
+    async def _close_steps(
+        self,
+        ref: ExecutionRef,
+        node_id: str | None,
+        status: StepStatus,
+        error: dict[str, Any] | None,
+    ) -> None:
+        await workflow.execute_activity(
+            acts.CLOSE_STEPS,
+            CloseStepsInput(ref=ref, node_id=node_id, status=status, error=error),
+            start_to_close_timeout=STATE_TIMEOUT,
+            retry_policy=STATE_RETRY,
+        )
+
+    async def _finish(
+        self,
+        ref: ExecutionRef,
+        status: ExecutionStatus,
+        output: dict[str, Any] | None,
+        error: dict[str, Any] | None,
+    ) -> None:
+        await workflow.execute_activity(
+            acts.FINISH,
+            FinishInput(ref=ref, status=status, output=output, error=error),
+            result_type=StatusOutput,
+            start_to_close_timeout=STATE_TIMEOUT,
+            retry_policy=STATE_RETRY,
+        )
+        self._status = status
+
+
+def _describe(failure: BaseException) -> dict[str, Any]:
+    cause = failure.__cause__
+    if isinstance(cause, TemporalTimeoutError):
+        return {
+            "type": ErrorType.ACTIVITY_TIMEOUT.value,
+            "message": f"activity timed out ({cause.type.name if cause.type else 'timeout'})",
+        }
+    if isinstance(cause, ApplicationError):
+        return {"type": cause.type or ErrorType.ACTIVITY_FAILED.value, "message": cause.message}
+    return {"type": ErrorType.ACTIVITY_FAILED.value, "message": str(cause or failure)}

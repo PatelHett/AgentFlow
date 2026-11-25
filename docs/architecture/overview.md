@@ -3,7 +3,7 @@
 ```text
 apps/web     Next.js (TS)        -> calls apps/api over HTTP
 apps/api     FastAPI             main -> api -> services -> schemas -> core
-apps/worker  Temporal worker     (execution wired in ADR-011)
+apps/worker  Temporal worker     (durable execution, ADR-011)
 packages/    shared-types, workflow-schema (TypeScript)
 ```
 

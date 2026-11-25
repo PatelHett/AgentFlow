@@ -1,0 +1,80 @@
+"""Names and message shapes shared by the API and the worker. Pure data: no I/O, no Temporal."""
+
+import uuid
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+WORKFLOW_NAME = "ExecutionWorkflow"
+DEFAULT_TASK_QUEUE = "agentflow-executions"
+SIGNAL_NAME = "deliver_signal"
+STATUS_QUERY_NAME = "execution_state"
+
+
+class ExecutionStatus(StrEnum):
+    """Mirrors the database CHECK constraint on workflow_executions.status (ADR-003)."""
+
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    WAITING_APPROVAL = "WAITING_APPROVAL"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+TERMINAL_STATUSES = frozenset(
+    {ExecutionStatus.COMPLETED, ExecutionStatus.FAILED, ExecutionStatus.CANCELLED}
+)
+
+
+class ErrorType(StrEnum):
+    """Machine-readable failure kinds stored in the execution and step ``error`` columns."""
+
+    WORKFLOW_INVALID = "WorkflowInvalid"
+    UNSUPPORTED_NODE_TYPE = "UnsupportedNodeType"
+    EXPRESSION_ERROR = "ExpressionError"
+    AGENT_FAILED = "AgentFailed"
+    ACTIVITY_FAILED = "ActivityFailed"
+    ACTIVITY_TIMEOUT = "ActivityTimeout"
+    EXECUTION_TIMEOUT = "ExecutionTimeout"
+    EXECUTION_NOT_FOUND = "ExecutionNotFound"
+    ATTEMPT_ABANDONED = "AttemptAbandoned"
+    EXECUTION_CANCELLED = "ExecutionCancelled"
+    DISPATCH_FAILED = "DispatchFailed"
+
+
+def workflow_id_for(execution_id: uuid.UUID) -> str:
+    """The stable Temporal workflow id of an execution: one execution, one workflow id."""
+    return f"execution-{execution_id}"
+
+
+class _Message(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class ExecutionRequest(_Message):
+    """Everything the workflow needs to start. The graph itself is loaded by an activity."""
+
+    organization_id: uuid.UUID
+    execution_id: uuid.UUID
+    workflow_id: uuid.UUID
+    workflow_version_id: uuid.UUID
+    trigger_type: str = "manual"
+    trigger_input: dict[str, Any] = Field(default_factory=dict)
+    timeout_seconds: int | None = Field(default=None, gt=0)  # whole-execution budget
+
+
+class ExecutionResult(_Message):
+    status: ExecutionStatus
+    output: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+    signals_received: list[str] = Field(default_factory=list)
+
+
+class SignalMessage(_Message):
+    """A generic signal; ``signal_id`` makes redelivery harmless (ADR-014 builds on it)."""
+
+    signal_id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    payload: dict[str, Any] = Field(default_factory=dict)

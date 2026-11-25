@@ -1,12 +1,27 @@
 [project]
 name = "agentflow-worker"
 version = "0.1.0"
-description = "AgentFlow Temporal worker (execution wired in ADR-011)"
+description = "AgentFlow Temporal worker (durable execution, ADR-011)"
 requires-python = ">=3.12"
 dependencies = [
   "pydantic==2.12.3",
   "pydantic-settings==2.11.0",
+  "temporalio==1.37.0",
+  "sqlalchemy==2.0.58",
+  "psycopg[binary]==3.3.9",
+  "agentflow-execution-contract",
+  "agentflow-workflow-schema",
+  "agentflow-workflow-validation",
+  "agentflow-llm",
+  "agentflow-agents",
 ]
+
+[tool.uv.sources]
+agentflow-execution-contract = { workspace = true }
+agentflow-workflow-schema = { workspace = true }
+agentflow-workflow-validation = { workspace = true }
+agentflow-llm = { workspace = true }
+agentflow-agents = { workspace = true }
 
 [build-system]
 requires = ["hatchling==1.27.0"]

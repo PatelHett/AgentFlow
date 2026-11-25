@@ -134,6 +134,14 @@ class WorkflowExecutionRepository(ScopedRepository[WorkflowExecution]):
 class ExecutionStepRepository(ScopedRepository[ExecutionStep]):
     model = ExecutionStep
 
+    def list_for_execution(self, execution_id: uuid.UUID) -> Sequence[ExecutionStep]:
+        query = (
+            self._scoped()
+            .where(ExecutionStep.execution_id == execution_id)
+            .order_by(ExecutionStep.created_at, ExecutionStep.node_id, ExecutionStep.attempt)
+        )
+        return self.session.scalars(query).all()
+
 
 class ApprovalRequestRepository(ScopedRepository[ApprovalRequest]):
     model = ApprovalRequest

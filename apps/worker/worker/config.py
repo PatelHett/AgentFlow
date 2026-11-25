@@ -7,3 +7,4 @@ class WorkerSettings(BaseSettings):
     temporal_address: str = "localhost:7233"
     temporal_namespace: str = "default"
     task_queue: str = "agentflow-executions"
+    database_url: str | None = None
