@@ -13,7 +13,7 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [005](ADR-005-workflow-data-model.md) | Workflow data model | 2 – Workflow Studio | Critical | Implemented (pending approval) |
 | [006](ADR-006-visual-workflow-editor.md) | Visual workflow editor | 2 – Workflow Studio | Critical | Proposed |
 | [007](ADR-007-workflow-validation-engine.md) | Workflow validation engine | 2 – Workflow Studio | Critical | Proposed |
-| [008](ADR-008-llm-provider-abstraction.md) | LLM provider abstraction | 3 – AI Intelligence | Critical | Proposed |
+| [008](ADR-008-llm-provider-abstraction.md) | LLM provider abstraction | 3 – AI Intelligence | Critical | Implemented (pending approval) |
 | [009](ADR-009-natural-language-workflow-generator.md) | Natural-language workflow generator | 3 – AI Intelligence | Critical | Proposed |
 | [010](ADR-010-ai-agent-runtime.md) | AI agent runtime | 3 – AI Intelligence | Critical | Proposed |
 | [011](ADR-011-durable-workflow-execution.md) | Durable workflow execution | 4 – Execution Engine | Critical | Proposed |

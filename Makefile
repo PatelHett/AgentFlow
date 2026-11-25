@@ -26,7 +26,7 @@ format:
 	pnpm format
 
 typecheck:
-	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests apps/api/migrations packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests
+	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests apps/api/migrations packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests packages/llm/src packages/llm/tests
 	pnpm typecheck
 
 # Includes database tests, which need Postgres (started here).

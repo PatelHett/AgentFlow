@@ -17,12 +17,13 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["apps/api", "apps/worker", "packages/workflow-schema-py"]
+members = ["apps/api", "apps/worker", "packages/workflow-schema-py", "packages/llm"]
 
 [tool.uv.sources]
 agentflow-api = { workspace = true }
 agentflow-worker = { workspace = true }
 agentflow-workflow-schema = { workspace = true }
+agentflow-llm = { workspace = true }
 
 [tool.ruff]
 line-length = 100
@@ -33,7 +34,7 @@ extend-exclude = [".venv", "node_modules", ".claude", ".agents"]
 select = ["E", "F", "I", "UP", "B", "SIM", "N", "S", "ANN"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "worker", "workflow_schema"]
+known-first-party = ["app", "worker", "workflow_schema", "agentflow_llm"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "ANN"]
@@ -42,17 +43,17 @@ known-first-party = ["app", "worker", "workflow_schema"]
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-mypy_path = "apps/api:apps/worker:infrastructure/tests:apps/api/tests/db:packages/workflow-schema-py"
+mypy_path = "apps/api:apps/worker:infrastructure/tests:apps/api/tests/db:packages/workflow-schema-py:packages/llm/src:packages/llm/tests"
 explicit_package_bases = true
 namespace_packages = true
 
 [tool.pytest.ini_options]
-testpaths = ["apps/api/tests", "apps/worker/tests", "packages/workflow-schema-py/tests"]
-pythonpath = ["infrastructure/tests", "apps/api/tests/db"]
+testpaths = ["apps/api/tests", "apps/worker/tests", "packages/workflow-schema-py/tests", "packages/llm/tests"]
+pythonpath = ["infrastructure/tests", "apps/api/tests/db", "packages/llm/tests"]
 addopts = "-ra --import-mode=importlib"
 
 [tool.importlinter]
-root_packages = ["app", "worker", "workflow_schema"]
+root_packages = ["app", "worker", "workflow_schema", "agentflow_llm"]
 include_external_packages = false
 
 [[tool.importlinter.contracts]]
@@ -85,4 +86,10 @@ forbidden_modules = ["app"]
 name = "Shared workflow schema never imports API or worker"
 type = "forbidden"
 source_modules = ["workflow_schema"]
+forbidden_modules = ["app", "worker"]
+
+[[tool.importlinter.contracts]]
+name = "Shared LLM package never imports the API or the worker"
+type = "forbidden"
+source_modules = ["agentflow_llm"]
 forbidden_modules = ["app", "worker"]
