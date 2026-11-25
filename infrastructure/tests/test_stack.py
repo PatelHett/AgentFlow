@@ -53,10 +53,6 @@ def container_states() -> dict[str, dict[str, Any]]:
     return {row["Service"]: row for row in map(json.loads, out)}
 
 
-def wait_healthy(service: str) -> None:
-    dc("up", "-d", "--wait", "--wait-timeout", "120", service)
-
-
 # --- stack health -----------------------------------------------------------------------------
 
 
@@ -73,13 +69,37 @@ def test_one_shot_setup_jobs_completed_successfully() -> None:
         assert states[name]["State"] == "exited" and states[name]["ExitCode"] == 0, name
 
 
-def test_postgres_accepts_connections_and_has_temporal_databases() -> None:
-    user = "agentflow"
-    assert exec_in("postgres", "psql", "-U", user, "-d", "agentflow", "-tAc", "select 1") == "1"
-    dbs = exec_in(
-        "postgres", "psql", "-U", user, "-d", "agentflow", "-tAc", "select datname from pg_database"
-    ).split()
-    assert {"agentflow", "temporal", "temporal_visibility"} <= set(dbs)
+PSQL_OVER_TCP = (
+    'PGPASSWORD="$PGPW" psql -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "$SQL"'
+)
+
+
+def psql_over_tcp(
+    sql: str,
+    secret_var: str = "POSTGRES_PASSWORD",  # noqa: S107 - env var name
+) -> subprocess.CompletedProcess[str]:
+    """Run psql from a separate container on the compose network (TCP + password auth)."""
+    script = f'PGPW="${secret_var}"; SQL="{sql}"; {PSQL_OVER_TCP}'
+    return dc(
+        "run", "--rm", "--no-deps", "--entrypoint", "sh", "postgres", "-c", script, check=False
+    )
+
+
+def test_postgres_accepts_password_authenticated_tcp_connections() -> None:
+    result = psql_over_tcp("select 1")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "1"
+
+
+def test_postgres_rejects_a_wrong_password() -> None:
+    result = psql_over_tcp("select 1", secret_var="POSTGRES_USER")  # noqa: S106 - env var NAME; username as a bad password
+    assert result.returncode != 0
+    assert "password authentication failed" in result.stderr
+
+
+def test_postgres_has_application_and_temporal_databases() -> None:
+    result = psql_over_tcp("select datname from pg_database")
+    assert {"agentflow", "temporal", "temporal_visibility"} <= set(result.stdout.split())
 
 
 def test_redis_responds_to_ping() -> None:
@@ -118,24 +138,32 @@ def test_temporal_ui_is_accessible_from_the_host() -> None:
 # --- data persistence -------------------------------------------------------------------------
 
 
-def test_postgres_data_survives_container_restart() -> None:
+def recreate(*services: str) -> None:
+    """Remove and recreate containers. Their filesystem is lost; only named volumes survive."""
+    dc("rm", "--stop", "--force", *services)
+    dc("up", "-d", "--no-deps", "--wait", "--wait-timeout", "120", *services)
+
+
+def test_postgres_data_survives_container_recreation() -> None:
     psql = ["psql", "-U", "agentflow", "-d", "agentflow", "-tAc"]
     exec_in("postgres", *psql, "create table if not exists persist_check (v text)")
     exec_in("postgres", *psql, "insert into persist_check values ('survives')")
+    old_id = dc("ps", "-q", "postgres").stdout.strip()
 
-    dc("restart", "postgres")
-    wait_healthy("postgres")
+    recreate("postgres")
 
+    assert dc("ps", "-q", "postgres").stdout.strip() != old_id, "container was not recreated"
     assert exec_in("postgres", *psql, "select v from persist_check") == "survives"
 
 
-def test_redis_data_survives_container_restart() -> None:
+def test_redis_data_survives_container_recreation() -> None:
     exec_in("redis", "redis-cli", "set", "persist_check", "survives")
     exec_in("redis", "redis-cli", "bgrewriteaof")
+    old_id = dc("ps", "-q", "redis").stdout.strip()
 
-    dc("restart", "redis")
-    wait_healthy("redis")
+    recreate("redis")
 
+    assert dc("ps", "-q", "redis").stdout.strip() != old_id, "container was not recreated"
     assert exec_in("redis", "redis-cli", "get", "persist_check") == "survives"
 
 

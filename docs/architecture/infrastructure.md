@@ -29,6 +29,10 @@ redis (healthy) ────┘                                                 
 - **Temporal health check:** a TCP check on the frontend port (the image has no CLI). Real gRPC health (`temporal operator cluster health`) is verified by `temporal-namespace`, which gates the application services.
 - **Ports:** dev binds every published port to `127.0.0.1`. Host ports default to non-standard values (Postgres 5433, Redis 6380, Temporal UI 8233) so they do not clash with local installs; override them in `.env`.
 - **Secrets:** compose files define no secret values. `POSTGRES_USER` and `POSTGRES_PASSWORD` use `${VAR:?}` so compose refuses to start without them.
+- **Redis:** AOF persistence is on (`--appendonly yes`) with a named volume, so cached/coordination state survives container recreation. It has no password and is never published in prod; add auth before exposing it (ADR-018).
+- **Image pinning:** Temporal, `uv` and `pnpm` are pinned to exact versions. Postgres (`17-alpine`), Redis (`8-alpine`), `python:3.13-slim` and `node:24-slim` use floating minor tags; pin by digest in ADR-018.
+- **Prod policy:** `restart: unless-stopped`, non-root users, and only `web` publishes a port (all interfaces; put a TLS reverse proxy in front, ADR-018). Dev containers run as root for bind-mount convenience.
+- **Temporal databases:** `temporal` and `temporal_visibility` live in the same Postgres instance as the application database, created by `temporal-schema`. The schema job passes credentials through `SQL_*` env vars, not the command line.
 - **Worker:** the container only waits for Temporal and idles until ADR-011 adds workflow registration.
 
 ## Commands

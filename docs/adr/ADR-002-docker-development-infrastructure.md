@@ -69,9 +69,10 @@ Reproducible local environments are required so every contributor and CI run the
 
 ## Test results
 
-- `make test-infra`: **38 passed** (26 compose config contract tests for dev and prod, 12 integration tests on a real stack with fresh volumes).
+- `make test-infra`: **44 passed** (30 compose config contract tests for dev and prod, 14 integration tests on a real stack with fresh volumes). Persistence is proven by removing and recreating containers (new container id, data intact), Postgres by password-authenticated TCP from a second container plus a wrong-password rejection.
 - `make check` (ruff, mypy, ESLint, Prettier, tsc, lint-imports, madge, pytest, vitest, next build): passes; pytest 10 passed, vitest 2 passed.
 - Manual: production overlay built and started healthy; api, web and worker run as non-root `agentflow`; only `web` publishes a port; web served "API operational".
+- Code review follow-ups applied: persistence tests now recreate containers (`restart` keeps the container filesystem and proved nothing), Redis named volume asserted, secret-literal test no longer has a blind spot, schema job passes the password via `SQL_PASSWORD` instead of argv, infrastructure docs list every decision.
 - Failures found and fixed during the work: Temporal could not start because `${VAR}` was not expanded in its config; dev web container lacked `tsconfig.base.json`; one test asserted text that the Temporal UI shell does not contain (replaced with a check that the UI API lists the `default` namespace).
 
 ## Known limitations
@@ -82,6 +83,9 @@ Reproducible local environments are required so every contributor and CI run the
 - Prod overlay has no TLS, reverse proxy or secret manager (ADR-018). Images are not scanned yet.
 - Infra tests need Docker and ~1 minute; they are not part of `make check`.
 - Passwords containing newlines are not supported by `start.sh`.
+- Deferred to ADR-018 (from review): image digest pinning, Redis auth, `cap_drop`/`read_only`/resource limits, non-root dev containers, TLS reverse proxy.
+- The worker health check only confirms the process is PID 1; it becomes a Temporal poller check in ADR-011.
+- Postgres/Redis are started and healthy but not yet used by app code (ADR-003 onward).
 
 ## Completion record
 

@@ -1,5 +1,7 @@
 """Contract tests over the *rendered* compose configuration (needs docker CLI, not a daemon)."""
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -47,9 +49,15 @@ def test_services_wait_for_healthy_dependencies(config: dict[str, Any]) -> None:
     assert condition("web", "api") == "service_healthy"
 
 
-def test_postgres_data_is_on_a_named_volume(config: dict[str, Any]) -> None:
-    mounts = config["services"]["postgres"]["volumes"]
-    assert any(m["type"] == "volume" and m["target"] == "/var/lib/postgresql/data" for m in mounts)
+@pytest.mark.parametrize(
+    ("service", "target"),
+    [("postgres", "/var/lib/postgresql/data"), ("redis", "/data")],
+)
+def test_stateful_services_use_named_volumes(
+    service: str, target: str, config: dict[str, Any]
+) -> None:
+    mounts = config["services"][service]["volumes"]
+    assert any(m["type"] == "volume" and m["target"] == target for m in mounts), service
 
 
 def test_dev_publishes_only_localhost_ports() -> None:
@@ -85,7 +93,15 @@ def test_prod_refuses_to_render_without_secrets() -> None:
     assert "POSTGRES_PASSWORD" in result.stderr
 
 
-def test_no_secret_literals_in_compose_files() -> None:
-    for path in (BASE, DEV, PROD):
-        text = path.read_text()
-        assert "password:" not in text.lower().replace("postgres_password", ""), path
+SECRET_LINE = re.compile(
+    r"^\s*\w*(PASSWORD|SECRET|TOKEN|API_KEY)\w*:\s*(\S.*)$", re.IGNORECASE | re.MULTILINE
+)
+
+
+@pytest.mark.parametrize("path", [BASE, DEV, PROD])
+def test_secrets_are_never_literal_values_in_compose_files(path: Path) -> None:
+    for key_value in SECRET_LINE.finditer(path.read_text()):
+        value = key_value.group(2).strip().strip("\"'")
+        assert value.startswith("${"), (
+            f"{path.name}: literal secret-looking value: {key_value.group(0)}"
+        )
