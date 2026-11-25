@@ -71,8 +71,11 @@ def _seed_content(session: Session, scope: OrgScope) -> None:
 
 def main() -> None:
     settings = Settings()
-    if settings.environment == "production":
-        raise SystemExit("Refusing to seed development data in production.")
+    if settings.environment != "development":
+        raise SystemExit(
+            f"Refusing to seed: AGENTFLOW_ENVIRONMENT must be 'development', "
+            f"not '{settings.environment}'."
+        )
     if not settings.database_url:
         raise SystemExit("Set AGENTFLOW_DATABASE_URL (see .env.example).")
     with make_session_factory(make_engine(settings.database_url))() as session, session.begin():

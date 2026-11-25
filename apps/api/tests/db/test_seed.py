@@ -1,3 +1,4 @@
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -11,6 +12,7 @@ from app.models import (
 )
 from app.repositories.identity import IdentityRepository
 from app.seed import DEMO_ORG_SLUG, seed_development_data
+from app.seed import main as seed_main
 
 
 def count(session: Session, model: type) -> int:
@@ -66,3 +68,14 @@ def test_seed_contains_no_real_credentials(session: Session) -> None:
     emails = set(session.scalars(select(User.email)))
 
     assert all(email.endswith("@agentflow.dev") for email in emails)
+
+
+@pytest.mark.parametrize("environment", ["production", "test"])
+def test_seed_command_refuses_to_run_outside_development(
+    environment: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTFLOW_ENVIRONMENT", environment)
+    monkeypatch.setenv("AGENTFLOW_DATABASE_URL", "postgresql+psycopg://x:y@localhost:1/none")
+
+    with pytest.raises(SystemExit, match="development"):
+        seed_main()

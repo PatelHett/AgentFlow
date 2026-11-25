@@ -9,58 +9,125 @@ erDiagram
     users ||--o{ organization_members : "joins"
     organizations ||--o{ organization_members : "has"
     organizations ||--o{ projects : "owns"
+    organizations ||--o{ workflows : "owns"
+    organizations ||--o{ workflow_versions : "owns"
+    organizations ||--o{ workflow_executions : "owns"
+    organizations ||--o{ execution_steps : "owns"
+    organizations ||--o{ agent_definitions : "owns"
+    organizations ||--o{ integration_connections : "owns"
+    organizations ||--o{ approval_requests : "owns"
+    organizations ||--o{ audit_logs : "owns"
     projects ||--o{ workflows : "contains"
     workflows ||--o{ workflow_versions : "snapshots (immutable)"
     workflows ||--o{ workflow_executions : "runs"
     workflow_versions ||--o{ workflow_executions : "executes"
     workflow_executions ||--o{ execution_steps : "records"
     workflow_executions ||--o{ approval_requests : "pauses for"
-    organizations ||--o{ agent_definitions : "owns"
-    organizations ||--o{ integration_connections : "owns"
+    users |o--o{ workflows : "created_by"
+    users |o--o{ workflow_versions : "created_by"
+    users |o--o{ workflow_executions : "created_by"
+    users |o--o{ agent_definitions : "created_by"
     users ||--o{ integration_connections : "connected_by"
-    users ||--o{ approval_requests : "decided_by"
-    organizations ||--o{ audit_logs : "append-only"
-    users ||--o{ audit_logs : "actor"
+    users |o--o{ approval_requests : "decided_by"
+    users |o--o{ audit_logs : "actor"
 
-    users { uuid id PK
-            text email "unique, case-insensitive" }
-    organizations { uuid id PK
-                    text slug UK }
-    organization_members { uuid organization_id FK
-                           uuid user_id FK
-                           text role "owner|admin|editor|viewer" }
-    projects { uuid id PK
-               uuid organization_id FK }
-    workflows { uuid id PK
-                uuid organization_id FK
-                uuid project_id FK }
-    workflow_versions { uuid id PK
-                        uuid workflow_id FK
-                        int version_number
-                        jsonb definition }
-    workflow_executions { uuid id PK
-                          uuid workflow_version_id FK
-                          text status
-                          text temporal_workflow_id "unique per org"
-                          jsonb input }
-    execution_steps { uuid id PK
-                      uuid execution_id FK
-                      text node_id
-                      int attempt }
-    agent_definitions { uuid id PK
-                        jsonb config }
-    integration_connections { uuid id PK
-                              text provider
-                              bytea encrypted_credentials "ciphertext only" }
-    approval_requests { uuid id PK
-                        text status "pending|approved|rejected|expired"
-                        jsonb requested_action }
-    audit_logs { uuid id PK
-                 text action
-                 jsonb details }
+    users {
+        uuid id PK
+        text email "unique, case-insensitive"
+        text display_name
+    }
+    organizations {
+        uuid id PK
+        text name
+        text slug UK
+    }
+    organization_members {
+        uuid id PK
+        uuid organization_id FK "unique with user_id"
+        uuid user_id FK
+        text role "owner|admin|editor|viewer"
+    }
+    projects {
+        uuid id PK
+        uuid organization_id FK
+        text name "unique per org"
+    }
+    workflows {
+        uuid id PK
+        uuid organization_id FK
+        uuid project_id FK "composite with organization_id"
+        uuid created_by_id FK
+        timestamptz archived_at
+    }
+    workflow_versions {
+        uuid id PK
+        uuid organization_id FK
+        uuid workflow_id FK "composite with organization_id"
+        int version_number "unique per workflow, >= 1"
+        jsonb definition
+        uuid created_by_id FK
+    }
+    workflow_executions {
+        uuid id PK
+        uuid organization_id FK
+        uuid workflow_id FK "composite with organization_id"
+        uuid workflow_version_id FK "composite with workflow_id and organization_id"
+        text status
+        text trigger_type
+        text temporal_workflow_id "unique per org"
+        jsonb input
+        jsonb output
+        jsonb error
+        uuid created_by_id FK
+    }
+    execution_steps {
+        uuid id PK
+        uuid organization_id FK
+        uuid execution_id FK "composite with organization_id"
+        text node_id
+        int attempt "unique with execution_id and node_id"
+        text status
+        jsonb details
+    }
+    agent_definitions {
+        uuid id PK
+        uuid organization_id FK
+        text name "unique per org"
+        jsonb config
+        uuid created_by_id FK
+    }
+    integration_connections {
+        uuid id PK
+        uuid organization_id FK
+        uuid connected_by_id FK
+        text provider
+        text external_account_id
+        text status
+        bytea encrypted_credentials "ciphertext only"
+        text encryption_key_id
+    }
+    approval_requests {
+        uuid id PK
+        uuid organization_id FK
+        uuid execution_id FK "composite with organization_id"
+        text node_id
+        text status "pending|approved|rejected|expired"
+        jsonb requested_action
+        uuid decided_by_id FK
+    }
+    audit_logs {
+        uuid id PK
+        uuid organization_id FK
+        uuid actor_user_id FK
+        text actor_type
+        text action
+        text resource_type
+        uuid resource_id
+        jsonb details
+    }
 ```
 
-Every organization-owned table carries `organization_id uuid NOT NULL` with a foreign key to `organizations`.
+Every organization-owned table carries `organization_id uuid NOT NULL` with a foreign key to `organizations` (a test enforces this). `created_at` and `updated_at` are on every mutable table; the two immutable tables have `created_at` only. Columns shown are the important ones, not every column.
 
 ## Design decisions
 
@@ -74,6 +141,13 @@ Every organization-owned table carries `organization_id uuid NOT NULL` with a fo
 - **Constraint names** follow a naming convention and must fit PostgreSQL's 63-character limit; two composite foreign keys use explicit short names.
 - **Postgres evaluates CHECK constraints alphabetically**; the approval decision check is named `valid_decision` so an unknown status is reported as a status error.
 
+## Deliberate deviations and known gaps
+
+- **No ORM `relationship()`s.** Relationships are expressed as foreign keys and queried explicitly through repositories, which keeps every access organization-scoped and avoids implicit lazy loads that bypass the scope.
+- **`OrgScope` is a convention, not a capability.** It is a plain frozen dataclass; the rule "obtain it via `IdentityRepository.open_scope`" is enforced by code review and tests, not by the type system. HTTP-level enforcement arrives with ADR-004.
+- **Roles are not yet enforced** by the repositories (a viewer scope can still write); that is ADR-004.
+- **User references** (`created_by_id`, `decided_by_id`, `connected_by_id`) point at global users and are not checked for membership of the organization at the database level.
+
 ## Indexes
 
 Beyond primary keys and unique constraints: `ix_organization_members_user_id`, `ix_workflow_executions_org_workflow_created` (organization, workflow, newest first), `ix_workflow_executions_organization_id_status`, partial `uq_approval_requests_pending_execution_node` (one pending approval per execution node), partial `ix_approval_requests_pending_expiry`, `ix_audit_logs_organization_id_created_at`, `ix_audit_logs_organization_id_resource_type_resource_id`, and `uq_users_email_lower`.
@@ -86,7 +160,7 @@ Migrations live in `apps/api/migrations/` (Alembic). Revision `0001` creates the
 make db-up        # start Postgres on localhost:5433
 make db-migrate   # alembic upgrade head
 make db-downgrade # alembic downgrade -1
-make db-seed      # idempotent demo data (refuses AGENTFLOW_ENVIRONMENT=production)
+make db-seed      # idempotent demo data (refuses any environment except development)
 make test-db      # database tests on a throwaway database
 ```
 
