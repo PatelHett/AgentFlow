@@ -1,0 +1,19 @@
+# Local AWS emulator (Moto): S3, Secrets Manager, SNS, SES and more, with no AWS account.
+# Standalone overlay (own project/network):  docker compose -f docker-compose.aws.yml up -d
+# Bound to localhost only. Credentials are ignored by the emulator; use any dummy values.
+name: agentflow-aws
+
+services:
+  aws:
+    image: motoserver/moto:5.2.6
+    ports: ["127.0.0.1:${AWS_HOST_PORT:-4566}:5000"]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/moto-api/', timeout=3)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 3s

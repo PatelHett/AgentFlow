@@ -1,6 +1,7 @@
 .PHONY: schema install dev-api dev-web lint format typecheck test build cycles check \
 	env up down reset logs ps up-prod down-prod compose-config test-infra \
-	db-up db-migrate db-downgrade db-seed test-db
+	db-up db-migrate db-downgrade db-seed test-db \
+	aws-up aws-down aws-init db-backup db-backups
 
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
 COMPOSE_PROD = docker compose -f docker-compose.yml -f docker-compose.prod.yml
@@ -26,7 +27,7 @@ format:
 	pnpm format
 
 typecheck:
-	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests apps/api/migrations packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests packages/workflow-validation-py/workflow_validation packages/workflow-validation-py/tests
+	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests infrastructure/aws apps/api/migrations packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests packages/workflow-validation-py/workflow_validation packages/workflow-validation-py/tests
 	# separate run: both apps/api/tests/db and packages/llm/tests have a top-level conftest.py
 	uv run mypy packages/llm/src packages/llm/tests packages/agent-runtime/src packages/agent-runtime/tests
 	pnpm typecheck
@@ -54,6 +55,9 @@ schema:
 
 env:
 	@test -f .env || (cp .env.example .env && echo "Created .env from .env.example (dev defaults only)")
+	@grep -q '^AWS_ENDPOINT_URL=' .env || ( \
+		printf '\n# Local AWS emulator (Moto): dummy values, no AWS account involved\nAWS_ENDPOINT_URL=http://localhost:4566\nAWS_ACCESS_KEY_ID=test\nAWS_SECRET_ACCESS_KEY=test\nAWS_DEFAULT_REGION=us-east-1\nAWS_HOST_PORT=4566\n' >> .env && \
+		echo "Added local AWS emulator settings to .env")
 	@grep -Eq '^AGENTFLOW_AUTH_SIGNING_KEY=.+' .env || ( \
 		sed -i.bak '/^AGENTFLOW_AUTH_SIGNING_KEY=/d' .env && rm -f .env.bak && \
 		echo "AGENTFLOW_AUTH_SIGNING_KEY=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env && \
@@ -109,3 +113,23 @@ db-seed:
 # Needs Postgres (make db-up). Creates and drops its own throwaway database.
 test-db:
 	uv run pytest apps/api/tests/db
+
+# --- Local AWS emulator (Moto, no AWS account needed) ------------------------------------------
+# S3, Secrets Manager, SNS and SES on http://localhost:4566. See docs/architecture/aws-local.md.
+
+aws-up: env
+	docker compose -f docker-compose.aws.yml up -d --wait
+	$(MAKE) aws-init
+
+aws-down:
+	docker compose -f docker-compose.aws.yml down -v
+
+aws-init:
+	set -a && . ./.env && set +a && uv run python infrastructure/aws/init.py
+
+# Dump the dev Postgres (needs `make db-up`) and upload it to the local S3 bucket.
+db-backup:
+	set -a && . ./.env && set +a && uv run python infrastructure/aws/backup_db.py
+
+db-backups:
+	set -a && . ./.env && set +a && uv run python -c "import boto3; [print(o['LastModified'], o['Size'], o['Key']) for o in boto3.client('s3').list_objects_v2(Bucket='agentflow-backups').get('Contents', [])]"
