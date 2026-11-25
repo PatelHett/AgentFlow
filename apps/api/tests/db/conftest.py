@@ -108,10 +108,13 @@ def clock() -> FakeClock:
 
 
 @pytest.fixture
-def api_settings() -> Settings:
+def api_settings(throwaway_database: URL) -> Settings:
     return Settings(
         _env_file=None,
         environment="test",
+        # Routes that open their own sessions (SSE) must reach the throwaway test database
+        # without depending on AGENTFLOW_DATABASE_URL being exported in the caller's shell.
+        database_url=throwaway_database.render_as_string(hide_password=False),
         auth_signing_key=SecretStr(TEST_SIGNING_KEY),
         encryption_keys=SecretStr(f"test-key:{Fernet.generate_key().decode()}"),
         google_client_id="test-client-id.apps.googleusercontent.com",
