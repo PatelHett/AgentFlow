@@ -79,3 +79,15 @@ def test_seed_command_refuses_to_run_outside_development(
 
     with pytest.raises(SystemExit, match="development"):
         seed_main()
+
+
+def test_seeded_workflow_is_a_valid_current_schema_graph(session: Session) -> None:
+    from workflow_schema import WorkflowGraph
+    from workflow_validation import ValidationContext, validate
+
+    seed_development_data(session)
+    definition = session.scalars(select(WorkflowVersion.definition)).one()
+
+    WorkflowGraph.model_validate(definition)  # the editor and executor can open it
+    report = validate(definition, ValidationContext())
+    assert [issue.code for issue in report.issues if issue.severity == "error"] == []

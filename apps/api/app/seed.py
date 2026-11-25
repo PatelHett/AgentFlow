@@ -23,14 +23,57 @@ DEMO_USERS: dict[str, Role] = {
     "editor@agentflow.dev": Role.EDITOR,
     "viewer@agentflow.dev": Role.VIEWER,
 }
-DEMO_WORKFLOW = {
-    "name": "Email Assistant",
-    "version": 1,
+
+
+def _node(
+    node_id: str,
+    node_type: str,
+    category: str,
+    config: dict[str, object],
+    inputs: list[dict[str, object]],
+    outputs: list[dict[str, object]],
+    position: tuple[int, int],
+) -> dict[str, object]:
+    return {
+        "id": node_id,
+        "type": node_type,
+        "category": category,
+        "config": config,
+        "inputs": inputs,
+        "outputs": outputs,
+        "metadata": {
+            "label": node_id,
+            "description": None,
+            "position": {"x": position[0], "y": position[1]},
+        },
+        "execution": {"timeout_seconds": None, "max_attempts": 1, "retry_backoff_seconds": 0},
+    }
+
+
+# A graph in the current ADR-005 schema: a manual trigger feeds an LLM summarizer.
+DEMO_WORKFLOW: dict[str, object] = {
+    "schema_version": "1.0",
     "nodes": [
-        {"id": "trigger_1", "type": "trigger.manual", "config": {}},
-        {"id": "agent_1", "type": "agent.llm", "config": {"prompt": "Summarize the email"}},
+        _node(
+            "start",
+            "trigger.manual",
+            "trigger",
+            {},
+            [],
+            [{"name": "payload", "type": "object", "required": True}],
+            (0, 0),
+        ),
+        _node(
+            "summarize",
+            "agent.llm",
+            "agent",
+            {"prompt": "Summarize the email", "model": None, "connection_id": None},
+            [{"name": "payload", "type": "object", "required": True}],
+            [{"name": "summary", "type": "string", "required": True}],
+            (250, 0),
+        ),
     ],
-    "edges": [{"source": "trigger_1", "target": "agent_1"}],
+    "edges": [{"id": "e1", "source": "start", "target": "summarize", "source_handle": None}],
 }
 
 
