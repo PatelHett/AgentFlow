@@ -1,5 +1,6 @@
 .PHONY: install dev-api dev-web lint format typecheck test build cycles check \
-	env up down reset logs ps up-prod down-prod compose-config test-infra
+	env up down reset logs ps up-prod down-prod compose-config test-infra \
+	db-up db-migrate db-downgrade db-seed test-db
 
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
 COMPOSE_PROD = docker compose -f docker-compose.yml -f docker-compose.prod.yml
@@ -25,10 +26,11 @@ format:
 	pnpm format
 
 typecheck:
-	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests
+	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests apps/api/migrations
 	pnpm typecheck
 
-test:
+# Includes database tests, which need Postgres (started here).
+test: db-up
 	uv run pytest
 	pnpm test
 
@@ -75,3 +77,22 @@ down-prod:
 # Config contract + full-stack integration tests (needs Docker; uses its own project and ports).
 test-infra:
 	uv run pytest infrastructure/tests
+
+# --- Database (ADR-003) -----------------------------------------------------------------------
+# Migrations/seed run on the host against AGENTFLOW_DATABASE_URL from .env (Postgres on :5433).
+
+db-up: env
+	$(COMPOSE_DEV) up -d --wait postgres
+
+db-migrate:
+	cd apps/api && uv run --env-file ../../.env alembic upgrade head
+
+db-downgrade:
+	cd apps/api && uv run --env-file ../../.env alembic downgrade -1
+
+db-seed:
+	cd apps/api && uv run --env-file ../../.env python -m app.seed
+
+# Needs Postgres (make db-up). Creates and drops its own throwaway database.
+test-db:
+	uv run pytest apps/api/tests/db

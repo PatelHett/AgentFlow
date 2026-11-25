@@ -1,0 +1,135 @@
+import datetime as dt
+import uuid
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+    desc,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base, CreatedAtMixin, IdMixin, TimestampMixin
+from app.models.enums import ActorType, ApprovalStatus, ConnectionStatus, sql_in
+
+
+class AgentDefinition(IdMixin, TimestampMixin, Base):
+    __tablename__ = "agent_definitions"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "name"),
+        UniqueConstraint("id", "organization_id"),
+    )
+
+
+class IntegrationConnection(IdMixin, TimestampMixin, Base):
+    """A connected external account. Only ciphertext is stored; encryption lives in ADR-013."""
+
+    __tablename__ = "integration_connections"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    connected_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    provider: Mapped[str] = mapped_column(String(50))
+    external_account_id: Mapped[str] = mapped_column(String(320))
+    status: Mapped[str] = mapped_column(String(20), server_default=ConnectionStatus.ACTIVE.value)
+    scopes: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    encrypted_credentials: Mapped[bytes] = mapped_column(LargeBinary)
+    encryption_key_id: Mapped[str] = mapped_column(String(100))
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    last_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "provider",
+            "external_account_id",
+            name="uq_integration_connections_org_provider_account",
+        ),
+        UniqueConstraint("id", "organization_id"),
+        CheckConstraint(f"status IN {sql_in(ConnectionStatus)}", name="status_valid"),
+    )
+
+
+class ApprovalRequest(IdMixin, TimestampMixin, Base):
+    __tablename__ = "approval_requests"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    execution_id: Mapped[uuid.UUID]
+    node_id: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), server_default=ApprovalStatus.PENDING.value)
+    requested_action: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    context: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    decided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_comment: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["execution_id", "organization_id"],
+            ["workflow_executions.id", "workflow_executions.organization_id"],
+            name="fk_approval_requests_execution_org",
+        ),
+        CheckConstraint(f"status IN {sql_in(ApprovalStatus)}", name="status_valid"),
+        # Named so it sorts after status_valid: Postgres checks constraints alphabetically.
+        CheckConstraint(
+            "(status = 'pending' AND decided_at IS NULL AND decided_by_id IS NULL)"
+            " OR (status IN ('approved', 'rejected')"
+            "     AND decided_at IS NOT NULL AND decided_by_id IS NOT NULL)"
+            " OR (status = 'expired' AND decided_at IS NOT NULL AND decided_by_id IS NULL)",
+            name="valid_decision",
+        ),
+        Index(
+            "uq_approval_requests_pending_execution_node",
+            "execution_id",
+            "node_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index(
+            "ix_approval_requests_pending_expiry",
+            "organization_id",
+            "expires_at",
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+
+class AuditLog(IdMixin, CreatedAtMixin, Base):
+    """Append-only record of security-relevant actions (immutable via database triggers)."""
+
+    __tablename__ = "audit_logs"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    actor_type: Mapped[str] = mapped_column(String(20))
+    action: Mapped[str] = mapped_column(String(100))
+    resource_type: Mapped[str] = mapped_column(String(100))
+    resource_id: Mapped[uuid.UUID | None]
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+    __table_args__ = (
+        CheckConstraint(f"actor_type IN {sql_in(ActorType)}", name="actor_type_valid"),
+        Index("ix_audit_logs_organization_id_created_at", "organization_id", desc("created_at")),
+        Index(
+            "ix_audit_logs_organization_id_resource_type_resource_id",
+            "organization_id",
+            "resource_type",
+            "resource_id",
+        ),
+    )

@@ -12,3 +12,4 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     service_name: str = "agentflow-api"
     service_version: str = "0.1.0"
+    database_url: str | None = None

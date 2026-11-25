@@ -21,3 +21,4 @@ __pycache__/
 .vscode/
 .claude/settings.local.json
 .import_linter_cache/
+.claude/worktrees/

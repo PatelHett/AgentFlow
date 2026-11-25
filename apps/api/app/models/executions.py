@@ -1,0 +1,100 @@
+import datetime as dt
+import uuid
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    desc,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base, IdMixin, TimestampMixin
+from app.models.enums import ExecutionStatus, StepStatus, TriggerType, sql_in
+
+
+class WorkflowExecution(IdMixin, TimestampMixin, Base):
+    __tablename__ = "workflow_executions"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    workflow_id: Mapped[uuid.UUID]
+    workflow_version_id: Mapped[uuid.UUID]
+    trigger_type: Mapped[str] = mapped_column(String(20))
+    temporal_workflow_id: Mapped[str] = mapped_column(String(255))
+    temporal_run_id: Mapped[str | None] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(20), server_default=ExecutionStatus.PENDING.value)
+    input: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["workflow_id", "organization_id"], ["workflows.id", "workflows.organization_id"]
+        ),
+        # The version must belong to the same workflow *and* organization as the execution.
+        ForeignKeyConstraint(
+            ["workflow_version_id", "workflow_id", "organization_id"],
+            [
+                "workflow_versions.id",
+                "workflow_versions.workflow_id",
+                "workflow_versions.organization_id",
+            ],
+            name="fk_workflow_executions_version_workflow_org",
+        ),
+        UniqueConstraint("organization_id", "temporal_workflow_id"),
+        UniqueConstraint("id", "organization_id"),
+        CheckConstraint(f"status IN {sql_in(ExecutionStatus)}", name="status_valid"),
+        CheckConstraint(f"trigger_type IN {sql_in(TriggerType)}", name="trigger_type_valid"),
+        CheckConstraint(
+            "finished_at IS NULL OR (started_at IS NOT NULL AND finished_at >= started_at)",
+            name="finished_after_started",
+        ),
+        Index(
+            "ix_workflow_executions_org_workflow_created",
+            "organization_id",
+            "workflow_id",
+            desc("created_at"),
+        ),
+        Index("ix_workflow_executions_organization_id_status", "organization_id", "status"),
+    )
+
+
+class ExecutionStep(IdMixin, TimestampMixin, Base):
+    __tablename__ = "execution_steps"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    execution_id: Mapped[uuid.UUID]
+    node_id: Mapped[str] = mapped_column(String(200))
+    attempt: Mapped[int] = mapped_column(Integer, server_default="1")
+    status: Mapped[str] = mapped_column(String(20), server_default=StepStatus.PENDING.value)
+    input: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    started_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["execution_id", "organization_id"],
+            ["workflow_executions.id", "workflow_executions.organization_id"],
+            name="fk_execution_steps_execution_org",
+        ),
+        UniqueConstraint("execution_id", "node_id", "attempt"),
+        CheckConstraint("attempt >= 1", name="attempt_positive"),
+        CheckConstraint(f"status IN {sql_in(StepStatus)}", name="status_valid"),
+        CheckConstraint(
+            "finished_at IS NULL OR (started_at IS NOT NULL AND finished_at >= started_at)",
+            name="finished_after_started",
+        ),
+    )

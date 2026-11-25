@@ -1,0 +1,95 @@
+"""Fixtures that run the real Alembic migration on a throwaway Postgres database.
+
+Requires the dev Postgres (`make up` or `docker compose ... up -d postgres`) and
+AGENTFLOW_DATABASE_URL (from .env). A uniquely named database is created per test session and
+dropped afterwards. Each test runs inside a transaction that is rolled back.
+"""
+
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from db_support import Builder, alembic_config
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.orm import Session
+
+from app.core.config import Settings
+
+API_ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(scope="session")
+def base_url() -> URL:
+    database_url = Settings().database_url
+    if not database_url:
+        pytest.fail(
+            "AGENTFLOW_DATABASE_URL is not set; copy .env.example to .env and run `make up`."
+        )
+    return make_url(database_url)
+
+
+@pytest.fixture(scope="session")
+def throwaway_database(base_url: URL) -> Iterator[URL]:
+    name = f"agentflow_test_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(base_url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    try:
+        with admin.connect() as conn:
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
+    except Exception as exc:  # noqa: BLE001
+        pytest.fail(f"Cannot reach Postgres at {base_url.host}:{base_url.port}: {exc}")
+    try:
+        yield base_url.set(database=name)
+    finally:
+        with admin.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
+
+
+@pytest.fixture
+def fresh_database(base_url: URL) -> Iterator[URL]:
+    """An empty, uniquely named database for tests that must control the migration state."""
+    name = f"agentflow_test_{uuid.uuid4().hex[:12]}"
+    admin = create_engine(base_url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f'CREATE DATABASE "{name}"'))
+    try:
+        yield base_url.set(database=name)
+    finally:
+        with admin.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
+
+
+@pytest.fixture(scope="session")
+def alembic_cfg(throwaway_database: URL) -> Config:
+    return alembic_config(throwaway_database)
+
+
+@pytest.fixture(scope="session")
+def migrated_engine(throwaway_database: URL, alembic_cfg: Config) -> Iterator[Engine]:
+    command.upgrade(alembic_cfg, "head")
+    engine = create_engine(throwaway_database)
+    yield engine
+    engine.dispose()
+
+
+@pytest.fixture
+def session(migrated_engine: Engine) -> Iterator[Session]:
+    connection = migrated_engine.connect()
+    outer = connection.begin()
+    db_session = Session(bind=connection, join_transaction_mode="create_savepoint")
+    try:
+        yield db_session
+    finally:
+        db_session.close()
+        outer.rollback()
+        connection.close()
+
+
+@pytest.fixture
+def build(session: Session) -> Builder:
+    return Builder(session)

@@ -24,7 +24,7 @@ agentflow-worker = { workspace = true }
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-extend-exclude = [".venv", "node_modules"]
+extend-exclude = [".venv", "node_modules", ".claude", ".agents"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "N", "S", "ANN"]
@@ -39,13 +39,13 @@ known-first-party = ["app", "worker"]
 strict = true
 python_version = "3.12"
 plugins = ["pydantic.mypy"]
-mypy_path = "apps/api:apps/worker:infrastructure/tests"
+mypy_path = "apps/api:apps/worker:infrastructure/tests:apps/api/tests/db"
 explicit_package_bases = true
 namespace_packages = true
 
 [tool.pytest.ini_options]
 testpaths = ["apps/api/tests", "apps/worker/tests"]
-pythonpath = ["infrastructure/tests"]
+pythonpath = ["infrastructure/tests", "apps/api/tests/db"]
 addopts = "-ra --import-mode=importlib"
 
 [tool.importlinter]
@@ -53,9 +53,17 @@ root_packages = ["app", "worker"]
 include_external_packages = false
 
 [[tool.importlinter.contracts]]
-name = "API layers: controllers -> services -> schemas/core (no upward imports)"
+name = "API layers: main/api -> services -> repositories -> models -> core (no upward imports)"
 type = "layers"
-layers = ["app.main", "app.api", "app.services", "app.schemas", "app.core"]
+layers = [
+  "app.main | app.seed",
+  "app.api",
+  "app.services",
+  "app.repositories",
+  "app.models",
+  "app.schemas",
+  "app.core",
+]
 containers = []
 
 [[tool.importlinter.contracts]]
