@@ -24,6 +24,20 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [016](ADR-016-execution-logs-and-observability.md) | Execution logs and observability | 5 – Safety and Automation | High | Implemented (pending approval) |
 | [017](ADR-017-usage-limits-and-billing.md) | Usage limits and billing | 6 – Product Completion | Medium | Implemented (pending approval) |
 | [018](ADR-018-production-security-and-deployment.md) | Production security and deployment | 6 – Product Completion | Critical | Proposed |
+| [019](ADR-019-node-catalog-and-execution-contracts.md) | Node catalog and execution contracts | 7 – Agent Platform | Critical | Proposed |
+| [020](ADR-020-agent-configuration-and-versioning.md) | Agent configuration and versioning | 7 – Agent Platform | Critical | Proposed |
+| [021](ADR-021-web-search-provider-abstraction.md) | Web search provider abstraction | 7 – Agent Platform | High | Proposed |
+| [022](ADR-022-safe-public-web-fetching.md) | Safe public web fetching | 7 – Agent Platform | High | Proposed |
+| [023](ADR-023-local-llm-provider.md) | Local LLM provider | 7 – Agent Platform | High | Proposed |
+| [024](ADR-024-dag-control-flow-semantics.md) | DAG control-flow semantics | 7 – Agent Platform | Critical | Proposed |
+| [025](ADR-025-agent-delegation.md) | Agent delegation (agent-as-tool) | 7 – Agent Platform | High | Proposed |
+| [026](ADR-026-memory-architecture.md) | Agent memory | 7 – Agent Platform | High | Proposed |
+| [027](ADR-027-evaluator-and-bounded-retries.md) | Evaluator and bounded retries | 7 – Agent Platform | Medium | Proposed |
+| [028](ADR-028-webhook-triggers.md) | Webhook triggers | 7 – Agent Platform | High | Proposed |
+| [029](ADR-029-workflow-templates.md) | Workflow templates | 7 – Agent Platform | Medium | Proposed |
+| [030](ADR-030-workflow-export-and-import.md) | Workflow export and import | 7 – Agent Platform | Medium | Proposed |
+| [031](ADR-031-untrusted-content-policy.md) | Untrusted-content policy | 7 – Agent Platform | Critical | Proposed |
+| [032](ADR-032-execution-timeline-and-inspector.md) | Execution timeline and inspector | 7 – Agent Platform | High | Proposed |
 
 ## Per-ADR workflow
 
@@ -39,3 +53,15 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 ## Template
 
 See [TEMPLATE.md](TEMPLATE.md).
+
+## Build order for ADR-019 to ADR-032
+
+1. ADR-019 and ADR-020.
+2. ADR-021, ADR-022, ADR-023 and ADR-031.
+3. ADR-024 together with ADR-032.
+4. ADR-025, ADR-026 and ADR-027.
+5. ADR-028, ADR-029 and ADR-030. ADR-029 (Templates) reuses the Bundle format of ADR-030, so the Bundle schema of ADR-030 must be built before ADR-029 inside this group; this does not change the approved group sequence.
+
+ADR-014 (approvals) and ADR-018 (Docker-only production setup) precede or accompany these ADRs.
+
+Deferred roadmap items with no ADR yet: MCP, social-media, data-analysis, document, meeting and developer agents.
