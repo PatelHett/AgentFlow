@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.models import AuthSession, OrganizationInvitation
+from app.models import AuthSession, OAuthState, OrganizationInvitation
 from app.repositories.scoped import ScopedRepository
 
 
@@ -108,3 +108,65 @@ class InvitationTokenRepository:
             .returning(OrganizationInvitation.id)
         ).all()
         return len(accepted) == 1
+
+
+class OAuthStateRepository:
+    """Pending OAuth authorizations. Looked up by state hash alone (the callback is not scoped)."""
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def create(
+        self,
+        *,
+        organization_id: uuid.UUID,
+        user_id: uuid.UUID,
+        provider: str,
+        state_hash: str,
+        encrypted_code_verifier: bytes,
+        encryption_key_id: str,
+        expires_at: dt.datetime,
+    ) -> OAuthState:
+        row = OAuthState(
+            organization_id=organization_id,
+            user_id=user_id,
+            provider=provider,
+            state_hash=state_hash,
+            encrypted_code_verifier=encrypted_code_verifier,
+            encryption_key_id=encryption_key_id,
+            expires_at=expires_at,
+        )
+        self.session.add(row)
+        self.session.flush()
+        return row
+
+    def consume(
+        self,
+        state_hash: str,
+        *,
+        provider: str,
+        now: dt.datetime,
+        user_id: uuid.UUID | None = None,
+    ) -> OAuthState | None:
+        """Atomically mark a live, unused state as used and return it; otherwise None.
+
+        A single UPDATE decides, so two concurrent callbacks cannot both succeed. When `user_id`
+        is given (the browser is authenticated) the state must also belong to that user; a
+        mismatch consumes nothing.
+        """
+        conditions = [
+            OAuthState.state_hash == state_hash,
+            OAuthState.provider == provider,
+            OAuthState.consumed_at.is_(None),
+            OAuthState.expires_at > now,
+        ]
+        if user_id is not None:
+            conditions.append(OAuthState.user_id == user_id)
+        query = (
+            update(OAuthState)
+            .where(*conditions)
+            .values(consumed_at=now)
+            .returning(OAuthState)
+            .execution_options(synchronize_session=False)
+        )
+        return self.session.scalars(query).one_or_none()

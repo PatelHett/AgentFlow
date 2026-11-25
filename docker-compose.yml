@@ -108,6 +108,9 @@ services:
       # URL-encode special characters if you change the Postgres password.
       AGENTFLOW_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agentflow}
       AGENTFLOW_AUTH_SIGNING_KEY: ${AGENTFLOW_AUTH_SIGNING_KEY:-}
+      AGENTFLOW_ENCRYPTION_KEYS: ${AGENTFLOW_ENCRYPTION_KEYS:-}
+      AGENTFLOW_GOOGLE_CLIENT_ID: ${AGENTFLOW_GOOGLE_CLIENT_ID:-}
+      AGENTFLOW_GOOGLE_CLIENT_SECRET: ${AGENTFLOW_GOOGLE_CLIENT_SECRET:-}
     depends_on: *app-depends
     healthcheck:
       test:

@@ -12,14 +12,17 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
+from cryptography.fernet import Fernet
 from db_support import TEST_SIGNING_KEY, Builder, FakeClock, alembic_config
+from fake_google import FakeGoogle
 from fastapi.testclient import TestClient
+from integration_helpers import Org, make_org
 from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_clock, get_db_session, get_settings
+from app.api.dependencies import get_clock, get_db_session, get_http_client, get_settings
 from app.core.config import Settings
 from app.main import create_app
 
@@ -110,15 +113,33 @@ def api_settings() -> Settings:
         _env_file=None,
         environment="test",
         auth_signing_key=SecretStr(TEST_SIGNING_KEY),
+        encryption_keys=SecretStr(f"test-key:{Fernet.generate_key().decode()}"),
+        google_client_id="test-client-id.apps.googleusercontent.com",
+        google_client_secret=SecretStr("test-client-secret"),
     )
 
 
 @pytest.fixture
-def client(session: Session, clock: FakeClock, api_settings: Settings) -> Iterator[TestClient]:
+def google() -> FakeGoogle:
+    """Fake Google OAuth + Gmail; no test ever reaches the network."""
+    return FakeGoogle()
+
+
+@pytest.fixture
+def client(
+    session: Session, clock: FakeClock, api_settings: Settings, google: FakeGoogle
+) -> Iterator[TestClient]:
     """The real FastAPI app on the migrated test database, with a controllable clock."""
     app = create_app()
     app.dependency_overrides[get_settings] = lambda: api_settings
     app.dependency_overrides[get_db_session] = lambda: session
     app.dependency_overrides[get_clock] = lambda: clock
+    app.dependency_overrides[get_http_client] = lambda: google.client()
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def build_org(client: TestClient, build: Builder) -> Org:
+    """An organization with one logged-in user per role (for the ADR-013 tests)."""
+    return make_org(client, build, "a")

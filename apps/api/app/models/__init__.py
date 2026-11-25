@@ -1,4 +1,4 @@
-from app.models.auth import AuthSession, OrganizationInvitation
+from app.models.auth import AuthSession, OAuthState, OrganizationInvitation
 from app.models.base import Base
 from app.models.executions import ExecutionStep, WorkflowExecution
 from app.models.identity import Organization, OrganizationMember, User
@@ -13,6 +13,7 @@ __all__ = [
     "Base",
     "ExecutionStep",
     "IntegrationConnection",
+    "OAuthState",
     "Organization",
     "OrganizationInvitation",
     "OrganizationMember",

@@ -1,7 +1,15 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    LargeBinary,
+    String,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, TimestampMixin
@@ -54,3 +62,21 @@ class OrganizationInvitation(IdMixin, TimestampMixin, Base):
             postgresql_where=text("accepted_at IS NULL AND revoked_at IS NULL"),
         ),
     )
+
+
+class OAuthState(IdMixin, TimestampMixin, Base):
+    """A pending OAuth authorization (ADR-013): single use, expiring, bound to user + organization.
+
+    Only the SHA-256 hash of `state` is stored. The PKCE verifier is stored encrypted.
+    """
+
+    __tablename__ = "oauth_states"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    provider: Mapped[str] = mapped_column(String(50))
+    state_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    encrypted_code_verifier: Mapped[bytes] = mapped_column(LargeBinary)
+    encryption_key_id: Mapped[str] = mapped_column(String(100))
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

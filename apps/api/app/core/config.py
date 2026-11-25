@@ -21,3 +21,11 @@ class Settings(BaseSettings):
     access_token_ttl_seconds: int = Field(default=900, gt=0)
     session_ttl_seconds: int = Field(default=30 * 24 * 3600, gt=0)
     invitation_ttl_seconds: int = Field(default=7 * 24 * 3600, gt=0)
+
+    # External integrations (ADR-013). Secrets: never logged, never returned by the API.
+    # "key_id:fernet_key" pairs, comma separated: the first encrypts, the others decrypt old rows.
+    encryption_keys: SecretStr | None = None
+    google_client_id: str = ""
+    google_client_secret: SecretStr | None = None
+    google_redirect_uri: str = "http://localhost:8000/integrations/gmail/callback"
+    oauth_state_ttl_seconds: int = Field(default=600, gt=0)

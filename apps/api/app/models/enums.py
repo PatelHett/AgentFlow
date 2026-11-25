@@ -57,3 +57,7 @@ class ActorType(StrEnum):
     USER = "user"
     SYSTEM = "system"
     AGENT = "agent"
+
+
+class IntegrationProvider(StrEnum):
+    GMAIL = "gmail"

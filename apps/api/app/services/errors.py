@@ -24,3 +24,15 @@ class GenerationUnavailableError(Exception):
 
 class GenerationFailedError(Exception):
     """The model's answer could not be turned into a proposal: HTTP 502."""
+
+
+class InvalidOAuthStateError(Exception):
+    """Unknown, used, expired or foreign OAuth state, or a failed code exchange: HTTP 400."""
+
+
+class IntegrationNotConfiguredError(Exception):
+    """The provider or encryption key is not configured on this server: HTTP 503."""
+
+
+class ConnectionUnusableError(Exception):
+    """The connection is expired or revoked and must be reconnected: HTTP 409."""

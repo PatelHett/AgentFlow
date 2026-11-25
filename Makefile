@@ -29,7 +29,7 @@ format:
 typecheck:
 	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests infrastructure/aws apps/api/migrations packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests packages/workflow-validation-py/workflow_validation packages/workflow-validation-py/tests packages/workflow-generator/workflow_generator packages/workflow-generator/tests packages/workflow-generator/scripts
 	# separate run: both apps/api/tests/db and packages/llm/tests have a top-level conftest.py
-	uv run mypy packages/llm/src packages/llm/tests packages/agent-runtime/src packages/agent-runtime/tests
+	uv run mypy packages/llm/src packages/llm/tests packages/agent-runtime/src packages/agent-runtime/tests packages/integrations/src packages/integrations/tests
 	pnpm typecheck
 
 # Includes database tests, which need Postgres (started here).
