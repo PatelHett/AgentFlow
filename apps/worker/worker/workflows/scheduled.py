@@ -67,6 +67,7 @@ class ScheduledRunWorkflow:
                     trigger_type="schedule",
                     trigger_input=request.trigger_input,
                     timeout_seconds=request.timeout_seconds,
+                    trace_id=recorded.trace_id,
                 ),
                 id=workflow_id_for(execution_id),
                 id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,

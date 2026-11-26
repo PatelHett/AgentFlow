@@ -695,6 +695,7 @@ class PostgresExecutionStore:
         scheduled_for: dt.datetime,
         now: dt.datetime,
         dropped: dict[str, Any] | None,
+        trace_id: str | None = None,
     ) -> RecordedScheduledRun:
         w, v, e = self._workflows.c, self._versions.c, self._executions.c
         org = request.organization_id
@@ -732,6 +733,7 @@ class PostgresExecutionStore:
                 "schedule_id": request.schedule_id,
                 "scheduled_for": scheduled_for,
                 "status": ExecutionStatus.PENDING.value,
+                "trace_id": trace_id,
             }
             if dropped is not None:
                 values.update(
@@ -742,10 +744,10 @@ class PostgresExecutionStore:
                 )
             conn.execute(insert(self._executions).values(**values).on_conflict_do_nothing())
             row = conn.execute(
-                select(e.status, e.workflow_version_id).where(
+                select(e.status, e.workflow_version_id, e.trace_id).where(
                     e.id == execution_id, e.organization_id == org
                 )
             ).one()
         return RecordedScheduledRun(
-            execution_id, row.workflow_version_id, ExecutionStatus(row.status)
+            execution_id, row.workflow_version_id, ExecutionStatus(row.status), row.trace_id
         )

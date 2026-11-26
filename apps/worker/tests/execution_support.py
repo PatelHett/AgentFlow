@@ -312,6 +312,7 @@ class InMemoryExecutionStore:
         scheduled_for: dt.datetime,
         now: dt.datetime,
         dropped: dict[str, Any] | None,
+        trace_id: str | None = None,
     ) -> RecordedScheduledRun:
         if execution_id not in self.statuses:
             self.statuses[execution_id] = (
