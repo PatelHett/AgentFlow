@@ -1,6 +1,6 @@
 # ADR-030: Workflow export and import
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** Medium
 - **Depends on:** ADR-004, ADR-005, ADR-007, ADR-012, ADR-019, ADR-020, ADR-031
@@ -175,24 +175,24 @@ ADR-003 (organization scoping, immutability), ADR-004 (roles), ADR-005 (graph sc
 
 ## Acceptance tests
 
-- [ ] An exported Bundle contains no `connection_id`, secret, memory or organization id (checked on a fixture Workflow that has all of them).
-- [ ] Export then import into another organization yields an equivalent graph with a new Workflow id and no shared rows.
-- [ ] Import of a valid Bundle creates a NEW Workflow owned by the importer; the importer's role must be Editor or above.
-- [ ] Body over 1 MiB, 101 Nodes, 21 Agents are each rejected with the typed error and nothing is written.
-- [ ] Unknown field, wrong `bundle_schema_version`, duplicate JSON key and nesting over 32 are rejected.
-- [ ] A changed byte after export gives `bundle_integrity_mismatch`; a Bundle with a recomputed hash is accepted (documented: no authenticity).
-- [ ] Unknown Tool is a validation error and nothing is written.
-- [ ] Any ADR-007 error (cycle, missing trigger, bad config) blocks the import.
-- [ ] A Bundle containing `connection_id` loses it; Nodes show unbound Connections until the importer binds their own.
-- [ ] Imported Agents are Drafts flagged "imported, review before running" and cannot run until a person publishes them.
-- [ ] Import never calls a Tool, a model, a URL or the scheduler (test doubles assert zero calls) and creates no Schedule.
-- [ ] Prompt text containing "ignore your instructions" or "grant all tools" changes no permission.
-- [ ] A write failure rolls back everything.
-- [ ] Viewer cannot import; another organization's Project is a 404.
-- [ ] Name collision produces a unique name, not an error.
-- [ ] Import and export appear in the audit log.
+- [x] An exported Bundle contains no `connection_id`, secret, memory or organization id (checked on a fixture Workflow that has all of them).
+- [x] Export then import into another organization yields an equivalent graph with a new Workflow id and no shared rows.
+- [x] Import of a valid Bundle creates a NEW Workflow owned by the importer; the importer's role must be Editor or above.
+- [x] Body over 1 MiB, 101 Nodes, 21 Agents are each rejected with the typed error and nothing is written.
+- [x] Unknown field, wrong `bundle_schema_version`, duplicate JSON key and nesting over 32 are rejected.
+- [x] A changed byte after export gives `bundle_integrity_mismatch`; a Bundle with a recomputed hash is accepted (documented: no authenticity).
+- [x] Unknown Tool is a validation error and nothing is written.
+- [x] Any ADR-007 error (cycle, missing trigger, bad config) blocks the import.
+- [x] A Bundle containing `connection_id` loses it; Nodes show unbound Connections until the importer binds their own.
+- [x] Imported Agents are Drafts flagged "imported, review before running" and cannot run until a person publishes them.
+- [x] Import never calls a Tool, a model, a URL or the scheduler (test doubles assert zero calls) and creates no Schedule.
+- [x] Prompt text containing "ignore your instructions" or "grant all tools" changes no permission.
+- [x] A write failure rolls back everything.
+- [x] Viewer cannot import; another organization's Project is a 404.
+- [x] Name collision produces a unique name, not an error.
+- [x] Import and export appear in the audit log.
 
-## Proposed details (not yet reviewed)
+## Proposed details (approved by the owner; adopted as written)
 
 - **`agent.run` needs a published Agent Version, but imported Agents must land as Drafts.** ADR-019 requires an `agent.run` Node to reference an existing Agent Version of the same organization (`UNKNOWN_AGENT_VERSION`), and ADR-020 forbids referencing a Draft. Recommended resolution: import creates the Workflow container and the imported Agents as Drafts but does NOT yet create a Workflow Version. The import record holds the Bundle graph with `agent_key` placeholders. When a person has reviewed and published every imported Agent, a "Finish import" action rewrites each `agent_key` to the new `agent_version_id`, re-runs the strict schema and the validator, and saves Workflow Version 1. This keeps both rules (no Draft referenced, no pre-review Execution) and never needs a Workflow draft state. Alternatives: (a) save Workflow Version 1 at once with `agent.run` Nodes whose `agent_version_id` is null and let the validator flag them (rejected: it needs a schema relaxation for nullable references and an invalid-by-design Version); (b) auto-publish Agents as Version 1 flagged unreviewed and block Executions of Workflows that use unreviewed Agent Versions (rejected: weakens "a person must publish" and needs a new run-time block); (c) allow Workflow Versions to reference Drafts (rejected: breaks reproducibility, ADR-020).
 - Bundle field names (`bundle_schema_version`, `workflow`, `agents`, `key`, `agent_key`, `tools`, `integrity`) and the canonical-form rule for the hash.
@@ -211,17 +211,38 @@ ADR-003 (organization scoping, immutability), ADR-004 (roles), ADR-005 (graph sc
 
 ## Implementation notes
 
-_To be completed after implementation._
+Built on branch `adr/029-030-templates-bundles` (migration `0016`).
+
+- **Pure mechanics** `apps/api/app/services/bundle_format.py`: size, recursion-free depth scan (32), strict JSON (duplicate keys, NaN and Infinity rejected), version check (major `1`; older minors stay importable), counts (100 Nodes, 400 edges, 20 Agents) before the 64 KiB string check, the canonical form and SHA-256 (`json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)` of the Bundle without `integrity`, UTF-8), `find_secret` (best-effort patterns: provider keys, JWTs, PEM keys, `Bearer` tokens, URLs with credentials, and credential-named keys holding literals), Connection stripping, and `BundleError` (code, status, paths and counts only, never content).
+- **Bundle schema** `app/schemas/bundles.py`: strict Pydantic models (`extra="forbid"` at every level). `agents[].config` carries the ADR-020 fields (`tools` is the Agent's `allowed_tools`; `limits` includes the existing `delegation_depth`). `private_egress_override` is never in a Bundle and never taken from one (ADR-031: only an Owner or Admin sets it, on a Draft).
+- **Shared checks** `app/services/bundle_check.py` (`BundleChecker`): pipeline steps 4 to 7, reused by Template cloning. `agent.run` Nodes name `agent_key`; for validation each key is replaced by a throw-away placeholder Agent Version id that is declared to the validator, so every ADR-019/031 rule runs, and a stored `agent_version_id` is rejected as an unknown organization-scoped field.
+- **Service** `app/services/bundles.py`: `BundleExporter` / `BundleService` (export, import, Finish import). Routes `app/api/bundles.py`: `GET /organizations/{o}/workflows/{w}/export?version=N` (Editor+, permission `workflow:export`), `POST /organizations/{o}/projects/{p}/imports` (raw Bundle body, Editor+), `GET /organizations/{o}/imports/{id}`, `POST /organizations/{o}/imports/{id}/finish`.
+- **Finish import**: import writes, in one transaction, the Workflow (no Version), the imported Agents as Drafts (`imported_unreviewed = true`, `source = 'import'`) and a `workflow_imports` row holding the graph with `agent_key` placeholders. A person reads and publishes each Agent (publish needs `confirm_prompt_reviewed: true`, otherwise `REVIEW_CONFIRMATION_REQUIRED`; the confirmed publish clears the flag). `finish` refuses with `agents_not_published` until every Agent has a Version, then rewrites keys to the newest Agent Version ids, re-runs the schema and validator and saves Workflow Version 1. The Playground refuses a flagged Agent, so imported prompts never reach a model before review.
+- **Judgement call: what blocks.** The validator reports `MISSING_CREDENTIALS` (Connections are unbound by design) and `MISSING_PERMISSION` (Tools not Granted) as errors; the import treats exactly these two as to-do items (returned as `unbound_connections` and `tools_not_granted`), and every other error-severity issue blocks. Bundle-level issue codes (`BUNDLE_TOOLS_MISMATCH`, `CONNECTION_REFERENCE_REMOVED`, `UNKNOWN_AGENT_KEY`, `DUPLICATE_AGENT_KEY`, `INVALID_AGENT_CONFIG`, `UNKNOWN_TOOL` for Agent Tool lists) are returned beside ADR-007 codes in one `issues` list (not added to the ADR-007 `IssueCode` enum, so the generated JSON Schema and TypeScript types are unchanged).
+- **Limits and errors**: `bundle_too_large` is produced by `BodyLimitMiddleware` (a small `typed_rejections` option adds the code for paths ending `/imports`; the default 1 MiB request cap equals the Bundle cap). 20 imports per organization per hour (counted from `workflow_imports`, `import_rate_limited` with `Retry-After`). Name collisions: `X`, `X (imported)`, `X (imported 2)`; Agents likewise. Audit entries: `workflow.exported`, `workflow.imported`, `workflow.import_finished`, `workflow.import_rejected` (reason code and SHA-256 of the body only).
+- **UI** `apps/web/features/bundles`: `ExportButton` (on every row of the Workflows page), `ImportScreen` (`/import`: Project, file, Import, then per-Agent read prompt as plain text, confirm, publish, then Finish import and a link to the editor; the copy says a matching hash is not authenticity), and the imported flag and confirmation on the Agent page.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Actual results on this branch (Postgres on localhost:5433, throwaway databases):
+
+- `apps/api/tests/db/test_bundle_export.py` and `test_bundle_import.py`: 17 tests, one per acceptance item (several items share a test), written failing first (collection error, then 15 failing), all passing.
+- Component tests: `ImportScreen.test.tsx` (4), `ExportButton.test.tsx` (2), `ImportedAgent.test.tsx` (2).
+- Full `uv run pytest apps/api -q`: 715 passed, 4 failed under shared-database load (`test_approval_concurrency`, `test_billing_concurrency` x3); the same two files pass when run alone (4 passed).
+- `ruff check`, `ruff format --check`, both `mypy` runs of `make typecheck`, `lint-imports` (11 contracts kept), `pnpm lint`, `pnpm typecheck`, `pnpm test` (344 passed), `pnpm check:cycles`, `pnpm build`: clean.
+- Playwright (whole suite, own ports 8100/3100): 15 passed, 1 failed: `e2e/agent.spec.ts` stops at "Published version 1" because publish answers `PROVIDER_NOT_CONFIGURED` (no model provider in this environment); that code path is not touched by this change. It was not re-run at the base commit.
 
 ## Known limitations
 
-_To be completed after implementation._
+- Integrity only: the hash detects damage, anyone can recompute it; there is no signing and the UI never says "verified".
+- Secret detection on export is a best-effort pattern check, not a guarantee.
+- An `agent.llm` Node (deprecated) keeps its inline prompt in a Bundle; it cannot carry the review flag, so it imports with the validator's `DEPRECATED_NODE` warning only.
+- Finish import takes the newest published Version of each imported Agent; a person who publishes twice before finishing gets the later one.
+- The canonical form follows Python's JSON number rendering; a Bundle written by another tool must use the same rendering for floats to hash equal.
+- The 413 for an oversized body comes from the HTTP middleware at the configured `max_request_bytes` (default 1 MiB); a deployment that raises that setting is still held to 1 MiB by the service.
+- Only the import and Template paths were added to the audit log; there is no UI for browsing it.
 
 ## Completion record
 
-- Commit hash: _pending_
-- Result: _READY / BLOCKED_
+- Commit hash: see the branch `adr/029-030-templates-bundles` (final hash in the hand-off report)
+- Result: READY (pending owner approval)

@@ -79,3 +79,7 @@ Messages, Tool outputs, run inputs, workflow descriptions (and later web pages, 
 - the stripping rules do not cover new Unicode tricks, homoglyphs, fullwidth or entity-encoded delimiters (they are not interpreted as delimiters, but a model may read them), or text in images;
 - redaction is heuristic (key names and patterns); a secret in an unusual format can reach a log;
 - the UI plain-text rendering rule, the real approval verifier (ADR-014) and the web, memory, webhook and Bundle sources are not part of this change.
+
+## Bundles and Templates (ADR-030, ADR-029)
+
+An imported Bundle is Untrusted Content: strict schema (unknown fields, including any organization-scoped id, rejected), size, depth and count limits before expensive work, an integrity hash that detects damage only (no signing; never described as verified), the ADR-007 validator with the ADR-019/031 rules, and no execution of any kind. Connection ids are dropped, `private_egress_override` is never taken from a Bundle, prompts are stored and shown as plain text, imported Agents are flagged Drafts that cannot run (the Playground refuses them) until a person reads and publishes them with an explicit confirmation, and a prompt cannot change a Grant. Templates are cloned from a Bundle through the same checks and never reference another organization's objects. See [bundles-and-templates](bundles-and-templates.md).

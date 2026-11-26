@@ -184,6 +184,13 @@ To change the schema: edit the models, write a new revision under `migrations/ve
 - `tool_idempotency_records` (organization-owned, `created_at` only): `tool_name`, `idempotency_key`, `request_hash`, `result`; unique `(organization_id, tool_name, idempotency_key)`. Written by the worker with `ON CONFLICT DO NOTHING`.
 - Tool invocations use the existing append-only `audit_logs` table.
 
+## Bundles and Templates (ADR-030, ADR-029, revision 0016)
+
+- `workflow_imports` (organization-owned, `created_at` only): `workflow_id` (unique, composite FK), `imported_by_id`, `bundle_hash`, `bundle_schema_version`, `definition` (the Bundle graph with `agent_key` placeholders), `agent_ids` (key to new Agent id), `workflow_version_id` and `finished_at` (set together, CHECK). Index on `(organization_id, created_at)` for the hourly import limit.
+- `workflow_templates` (organization-owned): `name` (unique per organization), `description`, `bundle` JSONB, source Workflow Version (composite FK), `created_by_id`, `published_at`, `created_at`. A trigger (`workflow_templates_guard_update`) rejects any update except `published_at`.
+- `agent_definitions.imported_unreviewed` (boolean, default false) and `source` (`built-in`, `template:<id>`, `import`); `workflows.origin` JSONB (where a clone or import came from; not part of the immutable definition).
+- Downgrade drops the three additions and both tables.
+
 ## Seed data
 
 `app/seed.py` creates a `demo` organization with one user per role (`owner|admin|editor|viewer@agentflow.dev`), a project, a workflow with version 1 and an agent definition. It uses no real credentials.

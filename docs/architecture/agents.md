@@ -68,6 +68,10 @@ Typed failures (`details.error_code`): `ToolDenied` (`ErrorType.TOOL_DENIED`), `
 
 Runtime additions (`packages/agent-runtime`): `AgentConfig.max_tool_calls`, `max_retries`, `temperature`; `AgentMaxToolCallsError`. Defaults keep the previous behaviour for `agent.llm`.
 
+## Imported and cloned Agents (ADR-030, ADR-029)
+
+An Agent created by a Bundle import is a Draft with `imported_unreviewed = true` ("imported, review before running"). Publishing it needs `confirm_prompt_reviewed: true` in the publish request (otherwise 422 `REVIEW_CONFIRMATION_REQUIRED`); the confirmed publish clears the flag, and the Playground refuses a flagged Agent. A Template clone creates Agents (not flagged, `source` = `built-in` or `template:<id>`) with Agent Version 1 written directly; the run-time effective-tools check still applies. See [bundles-and-templates](bundles-and-templates.md).
+
 ## Playground
 
 `POST /agents/{id}/playground {input}` runs the **Draft** inside the API process (interactive, bounded by the Agent's limits). It admits the run against the quotas (ADR-017) and creates a normal `workflow_executions` row with `trigger_type = playground`, `agent_id` and no workflow, plus one step carrying the token usage, so it counts toward the same quotas and appears in Execution history. Read-only Tools run for real through `ToolRunner`. A Sensitive Tool is **never** executed: `PlaygroundGateway` records `would_have_called` (tool and arguments), returns a synthetic `not_executed` result to the model and audits the attempt as denied. No Approval is created and there is no route from a schedule or webhook (the schema forbids a `playground` row with a workflow).
