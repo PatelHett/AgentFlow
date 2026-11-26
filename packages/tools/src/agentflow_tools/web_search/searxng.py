@@ -17,6 +17,7 @@ from agentflow_tools.web_search.errors import (
     SearchTimeout,
 )
 from agentflow_tools.web_search.model import (
+    EngineFailure,
     EngineStatus,
     SearchRequest,
     SearchResponse,
@@ -28,7 +29,7 @@ MAX_RESPONSE_BYTES = 2_000_000
 _BLOCKED_HINTS = ("suspended", "access denied", "captcha", "too many requests", "rate")
 
 
-def _engine_error(reason: str) -> str:
+def _engine_error(reason: str) -> EngineFailure:
     lowered = reason.lower()
     if "timeout" in lowered:
         return "timeout"
@@ -87,7 +88,7 @@ class SearxngProvider:
         try:
             results = [self._result(item) for item in body["results"]]
             failed = [
-                EngineStatus(engine=str(entry[0]), error=_engine_error(str(entry[1])))  # type: ignore[arg-type]
+                EngineStatus(engine=str(entry[0]), error=_engine_error(str(entry[1])))
                 for entry in body.get("unresponsive_engines") or []
             ]
         except (KeyError, TypeError, IndexError, ValidationError):

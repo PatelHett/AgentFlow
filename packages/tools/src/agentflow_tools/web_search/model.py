@@ -4,6 +4,8 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+EngineFailure = Literal["timeout", "blocked", "error"]
+
 
 class SearchRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -31,7 +33,7 @@ class EngineStatus(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     engine: str
-    error: Literal["timeout", "blocked", "error"] | None = None
+    error: EngineFailure | None = None
 
 
 class SearchResponse(BaseModel):

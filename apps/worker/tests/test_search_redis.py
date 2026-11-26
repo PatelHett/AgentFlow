@@ -42,7 +42,10 @@ class FakeRedis:
 
     async def incr(self, name: str) -> int:
         current = int(self.values[name][0]) if name in self.values else 0
-        self.values[name] = (str(current + 1), self.values[name][1] if name in self.values else None)
+        self.values[name] = (
+            str(current + 1),
+            self.values[name][1] if name in self.values else None,
+        )
         return current + 1
 
     async def expire(self, name: str, seconds: int) -> bool:

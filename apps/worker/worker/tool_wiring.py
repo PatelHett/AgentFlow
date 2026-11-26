@@ -4,6 +4,7 @@ This is the only place tools are registered for the worker; workflows and users 
 """
 
 from collections.abc import Callable
+from typing import cast
 
 import httpx
 import redis.asyncio
@@ -25,7 +26,7 @@ from agentflow_tools.web_search import (
 )
 from agentflow_tools.web_search.searxng import SearxngProvider
 from worker.config import WorkerSettings
-from worker.search_redis import RedisSearchBudget, RedisSearchCache
+from worker.search_redis import RedisClient, RedisSearchBudget, RedisSearchCache
 from worker.tool_adapters import (
     PostgresApprovalVerifier,
     PostgresAuditSink,
@@ -45,7 +46,9 @@ def build_web_search_dependencies(settings: WorkerSettings) -> WebSearchDependen
     cache: SearchCache | None = None
     budget: SearchBudget = InMemorySearchBudget()
     if settings.redis_url:
-        client = redis.asyncio.from_url(settings.redis_url, decode_responses=True)
+        client = cast(
+            RedisClient, redis.asyncio.from_url(settings.redis_url, decode_responses=True)
+        )
         budget = RedisSearchBudget(client)
         if settings.search_cache_enabled:
             cache = RedisSearchCache(client)

@@ -48,7 +48,9 @@ class RedisSearchCache:
     async def put(
         self, organization_id: uuid.UUID, key: str, value: SearchResponse, ttl_seconds: int
     ) -> None:
-        await self._redis.set(self._key(organization_id, key), value.model_dump_json(), ex=ttl_seconds)
+        await self._redis.set(
+            self._key(organization_id, key), value.model_dump_json(), ex=ttl_seconds
+        )
         index = self._index(organization_id)
         await self._redis.zadd(index, {key: time.time()})
         await self._redis.expire(index, ttl_seconds)

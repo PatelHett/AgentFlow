@@ -8,8 +8,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from agentflow_tools.spec import ToolContext, ToolSpec, narrow
 from agentflow_tools.errors import ToolError
+from agentflow_tools.spec import ToolContext, ToolSpec, narrow
 from agentflow_tools.web_search.errors import (
     SearchEngineBlocked,
     SearchLimitExceeded,
@@ -57,7 +57,9 @@ class WebSearchInput(BaseModel):
         checked on the cleaned text and a long query is rejected, never truncated."""
         if not isinstance(value, str):
             return value
-        return _CONTROL.sub("", value.replace("\t", " ").replace("\r", " ").replace("\n", " ")).strip()
+        return _CONTROL.sub(
+            "", value.replace("\t", " ").replace("\r", " ").replace("\n", " ")
+        ).strip()
 
 
 class WebSearchOutput(BaseModel):
@@ -111,9 +113,7 @@ def web_search_tool(deps: WebSearchDependencies) -> ToolSpec:
         else:
             response = await deps.provider.search(request)
             if deps.cache is not None and all(e.error is None for e in response.engines):
-                await deps.cache.put(
-                    context.organization_id, key, response, deps.cache_ttl_seconds
-                )
+                await deps.cache.put(context.organization_id, key, response, deps.cache_ttl_seconds)
         failed = [e for e in response.engines if e.error is not None]
         if failed and not response.results:
             raise _all_engines_failed(failed)

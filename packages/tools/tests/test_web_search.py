@@ -10,6 +10,7 @@ from tool_support import EXECUTION, ORG_A, ORG_B, identity, make_rig
 from agentflow_agents import ToolAuditRecord, ToolCall
 from agentflow_tools import RegistryToolGateway, ToolError, ToolInputError
 from agentflow_tools.web_search import (
+    EngineFailure,
     EngineStatus,
     MockSearchProvider,
     SearchEngineBlocked,
@@ -173,9 +174,9 @@ async def test_some_engines_failing_returns_the_results_as_partial_with_a_warnin
     ],
 )
 async def test_every_engine_failing_without_results_is_the_normalised_error(
-    errors: list[str], expected: type[ToolError]
+    errors: list[EngineFailure], expected: type[ToolError]
 ) -> None:
-    engines = [EngineStatus(engine=f"e{i}", error=e) for i, e in enumerate(errors)]  # type: ignore[arg-type]
+    engines = [EngineStatus(engine=f"e{i}", error=e) for i, e in enumerate(errors)]
     rig = search_rig(MockSearchProvider([], engines=engines))
 
     with pytest.raises(expected):
@@ -304,7 +305,9 @@ async def test_the_agent_gateway_audit_record_carries_the_search_details() -> No
     call = ToolCall(tool="web.search", arguments={"query": "q"})
 
     await gateway.invoke("researcher", call)
-    await gateway.audit("researcher", ToolAuditRecord(agent="researcher", call=call, outcome="succeeded"))
+    await gateway.audit(
+        "researcher", ToolAuditRecord(agent="researcher", call=call, outcome="succeeded")
+    )
 
     (entry,) = rig.rig.audit.entries
     assert entry.details["cache_hit"] is False

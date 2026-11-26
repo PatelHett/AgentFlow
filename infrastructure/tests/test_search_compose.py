@@ -39,7 +39,9 @@ def test_the_searxng_service_publishes_no_port(search_config: dict[str, Any]) ->
 
     assert not searxng.get("ports")
     assert not searxng.get("expose") or searxng["expose"] == ["8080"]
-    assert all("searxng" not in str(svc.get("ports", "")) for svc in search_config["services"].values())
+    assert all(
+        "searxng" not in str(svc.get("ports", "")) for svc in search_config["services"].values()
+    )
 
 
 def test_searxng_shares_a_network_with_the_worker_and_nothing_else(

@@ -15,6 +15,7 @@ from agentflow_tools.web_search.guard import (
 )
 from agentflow_tools.web_search.mock import MockSearchProvider
 from agentflow_tools.web_search.model import (
+    EngineFailure,
     EngineStatus,
     SearchProvider,
     SearchRequest,
@@ -29,6 +30,7 @@ from agentflow_tools.web_search.tool import (
 )
 
 __all__ = [
+    "EngineFailure",
     "EngineStatus",
     "InMemorySearchBudget",
     "InMemorySearchCache",
