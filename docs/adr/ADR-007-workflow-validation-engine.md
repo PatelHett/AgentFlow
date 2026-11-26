@@ -66,7 +66,9 @@ Run on branch `feature/adr-007-validation`:
 - Edge type compatibility matches ports by name (edges carry no port ids); names present on only one side are not compared.
 - Permission names per node type (`http.request`, `llm.invoke`) are provisional until the integrations ADR defines them; connection expiry/revocation is not modelled.
 - Condition branch completeness (both `true` and `false` wired) is not checked; expression, URL and prompt contents are not parsed.
-- Missing-field detection covers `config` and config fields; other node/edge fields rely on `UNKNOWN_NODE_TYPE`/shape checks and are not individually diagnosed.
+- Fixed in review: non-object nodes/edges and missing node `id` / edge `id`, `source`, `target` are now reported (`MALFORMED_ENTRY`, `MISSING_REQUIRED_FIELD`); only registered trigger types count as triggers; duplicate ids no longer make results order-dependent (their ports are not compared); cron accepts ASCII digits only and warns on never-firing dates; an invalid registry tool schema is `INVALID_TOOL_SCHEMA`, not an exception.
+- A missing `connection_id` and a wrong-provider connection are only errors for node types the caller lists in `ValidationContext.node_connection_providers`; the API does not populate it yet (`action.http` and `agent.llm` need no connection by default), so those checks are inert in production until a policy defines per-type providers.
+- Never-firing cron detection only covers day-of-month/month combinations (day-of-week `*`); other ports/ids ambiguity is not diagnosed beyond `DUPLICATE_ID`.
 
 ## Completion record
 

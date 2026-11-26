@@ -25,7 +25,19 @@ class ToolGateway(Protocol):
     async def audit(self, agent: str, record: ToolAuditRecord) -> None
 ```
 
-A call is blocked, audited as `denied`, and raises `AgentToolPermissionError` when the tool is not in the agent's `allowed_tools` or the gateway refuses it. Otherwise it is invoked under the per-tool timeout and audited as `succeeded`, `timed_out` or `failed`. Every attempt reaches `audit`. `FakeToolGateway` (register handlers, `deny`, `invocations`, `audit_log`) is shipped for tests. The runtime itself has no file system, shell or network access; the only side-effect path is the gateway.
+A call is blocked, audited as `denied`, and raises `AgentToolPermissionError` when the tool is not in the agent's `allowed_tools` or the gateway refuses it. Otherwise it is invoked under the per-tool timeout and audited as `succeeded`, `timed_out` or `failed`. Every attempt reaches `audit`, including a call cancelled in flight by the overall timeout (`timed_out`). A failing `authorize` denies the call; a failing `audit` never masks the primary error (after a _successful_ call it fails closed with `AgentToolError`). `FakeToolGateway` runs synchronous handlers in a worker thread so a blocking handler cannot evade the timeouts.
+
+### Untrusted data blocks
+
+Tool results and the run input reach the model only as
+
+```
+<untrusted_data kind="tool_result" tool="NAME">
+{compact JSON}
+</untrusted_data>
+```
+
+(`kind="input"` for the input, no `tool`). The JSON is ASCII (so no raw control characters), `<` and `>` are escaped as `\u003c`/`\u003e` so content cannot forge the closing tag, control and format characters are stripped from strings, and the text is capped (8,000 characters for a result, 50,000 for the input) with a `...[truncated N characters]` marker. The system prompt tells the model the content is data, not instructions. A non-serialisable result is an `AgentToolError`, audited `failed`. No redaction is done. `FakeToolGateway` (register handlers, `deny`, `invocations`, `audit_log`) is shipped for tests. The runtime itself has no file system, shell or network access; the only side-effect path is the gateway.
 
 ## Errors
 
@@ -40,6 +52,9 @@ All derive from `AgentError`, which carries `state` (an `AgentRunState` snapshot
 | `AgentMaxIterationsError`                  | no final output within `max_iterations` LLM calls                  |
 | `AgentTimeoutError`                        | overall run timeout                                                |
 | `AgentProviderError`                       | LLM provider failed (after the provider's own retries)             |
+| `AgentInternalError`                       | any other unexpected exception inside the run                      |
+
+Errors are picklable (they rebuild from their attributes), so they cross process/Temporal boundaries with `state` and `tool` intact. `MockAgent.run` takes the same arguments as `Agent.run` (`trace_id`).
 
 ## Tests
 

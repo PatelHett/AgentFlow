@@ -62,11 +62,13 @@ Run on the implementation branch:
 
 ## Known limitations
 
-- Tokens from a model reply that fails structured parsing are not counted (the LLM layer raises before returning usage).
+- Tokens from a model reply that fails structured parsing are still not counted: `LLMStructuredOutputError` carries no usage and `packages/llm` was out of scope for the review fix (a strict xfail test marks it; fix = pass `usage` on the error in `parse_structured`).
 - A tool failure or denial ends the run; the model is not given a chance to recover.
 - One tool call per reasoning step; no parallel tool calls and no streaming.
 - Token budgets and cost caps are not enforced, only reported.
-- Tool results are fed back to the model as plain text without size limits or redaction (ADR-012 concern).
+- Tool results and the run input are fed back inside labelled `<untrusted_data>` blocks (JSON, `<`/`>` escaped, control characters stripped, size capped at 8,000 / 50,000 characters, truncation marked). There is still no secret redaction, and the block is a convention the model may ignore: it reduces, not removes, injection risk (see proposed ADR-031).
+- A blocking synchronous tool handler can only be bounded by `FakeToolGateway` (runs sync handlers in a worker thread; the thread itself cannot be killed). The real ToolGateway must be async or do the same; the runtime cannot interrupt a gateway that blocks the event loop.
+- Fixed in review: `recursion_limit` is derived from `max_iterations` (the installed LangGraph 1.2 default is already 10007, so the 25-step failure did not reproduce, but it is no longer version dependent); unexpected exceptions become `AgentInternalError` with state; authorize/audit failures are wrapped (audit failure never masks the primary error; after a successful call it fails closed); calls in flight at the overall timeout are audited `timed_out`; errors are picklable.
 - The per-run LangGraph is built on every call and uses no checkpointer; persistence is the surrounding engine's job.
 
 ## Completion record
