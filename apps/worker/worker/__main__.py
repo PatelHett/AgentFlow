@@ -36,7 +36,9 @@ async def serve(
         engine or create_engine(settings.database_url, pool_pre_ping=True)
     )
     client = await connect(settings.temporal_address, settings.temporal_namespace)
-    worker = build_worker(client, settings.task_queue, store, registry, tools)
+    worker = build_worker(
+        client, settings.task_queue, store, registry, tools, settings.approval_ttl_seconds
+    )
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):

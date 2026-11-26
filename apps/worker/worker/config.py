@@ -17,3 +17,5 @@ class WorkerSettings(BaseSettings):
     # Comma-separated hosts (exact, or "*.example.com") the http.request tool may call.
     # Empty = the tool can reach nothing.
     http_allowed_hosts: str = ""
+    # Human approvals (ADR-014): how long a person has to decide before the request expires.
+    approval_ttl_seconds: int = 24 * 3600

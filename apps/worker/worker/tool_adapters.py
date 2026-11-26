@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from functools import cached_property
 from typing import Any
 
-from sqlalchemy import Engine, MetaData, Table, select, update
+from sqlalchemy import Engine, MetaData, Table, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from agentflow_integrations import (
@@ -24,6 +24,7 @@ from agentflow_integrations import (
 )
 from agentflow_integrations.connector import Connector
 from agentflow_tools import (
+    ApprovalGrant,
     AuditEntry,
     ConnectionUnavailableError,
     ResolvedConnection,
@@ -94,6 +95,64 @@ class PostgresAuditSink(_Tables):
 
     async def record(self, entry: AuditEntry) -> None:
         await asyncio.to_thread(self._insert, entry)
+
+
+# One atomic statement: either this call consumes the grant, or nothing changes. The grant is the
+# id of an approval request; it must be approved, unexpired, unused and bound to exactly this
+# organization, execution, tool and arguments digest (ADR-014).
+_CONSUME_GRANT = text(
+    "UPDATE approval_requests SET consumed_at = clock_timestamp() "
+    "WHERE id = :id AND organization_id = :org AND execution_id = :execution "
+    "AND tool_name = :tool AND arguments_digest = :digest "
+    "AND status = 'approved' AND consumed_at IS NULL AND expires_at > clock_timestamp() "
+    "RETURNING id"
+)
+
+
+class PostgresApprovalVerifier:
+    """The real ``ApprovalVerifier``: backed by ``approval_requests``, single use."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def _consume(
+        self,
+        organization_id: uuid.UUID,
+        grant: ApprovalGrant,
+        tool: str,
+        arguments_digest: str,
+        execution_id: uuid.UUID | None,
+    ) -> bool:
+        try:
+            request_id = uuid.UUID(grant.token)
+        except ValueError:
+            return False
+        if execution_id is None:
+            return False  # a grant is bound to an execution; a call outside one has none
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                _CONSUME_GRANT,
+                {
+                    "id": request_id,
+                    "org": organization_id,
+                    "execution": execution_id,
+                    "tool": tool,
+                    "digest": arguments_digest,
+                },
+            ).one_or_none()
+        return row is not None
+
+    async def verify(
+        self,
+        organization_id: uuid.UUID,
+        grant: ApprovalGrant,
+        tool: str,
+        arguments_digest: str,
+        execution_id: uuid.UUID | None,
+    ) -> bool:
+        return await asyncio.to_thread(
+            self._consume, organization_id, grant, tool, arguments_digest, execution_id
+        )
 
 
 class PostgresIdempotencyStore(_Tables):
