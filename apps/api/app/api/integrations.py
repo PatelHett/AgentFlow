@@ -46,8 +46,12 @@ def start_connect(
     service: ServiceDep,
     response: Response,
     settings: Annotated[Settings, Depends(get_settings)],
+    reauthorize: Annotated[
+        uuid.UUID | None,
+        Query(description="An existing connection to re-authorize (needs no new plan slot)"),
+    ] = None,
 ) -> AuthorizationStart:
-    started = service.start_connect(provider)
+    started = service.start_connect(provider, reauthorize=reauthorize)
     response.set_cookie(
         binding_cookie_name(started.state_hash),
         started.browser_binding,

@@ -115,10 +115,21 @@ class ConnectionService:
         self._repo = IntegrationConnectionRepository(session, scope)
         self._audit = AuditLogRepository(session, scope)
 
-    def start_connect(self, provider: str) -> StartedAuthorization:
+    def start_connect(
+        self, provider: str, *, reauthorize: uuid.UUID | None = None
+    ) -> StartedAuthorization:
+        """Begin an authorization. `reauthorize` names an existing, live connection to refresh:
+        that does not take a new integration slot, so the plan limit does not block it (the
+        callback still enforces the limit if a different account is authorized)."""
         require(self._scope, Permission.INTEGRATIONS_MANAGE)
         connector, cipher = _connector_for(self._connectors, self._cipher, provider)
-        QuotaService(self._db, self._scope.organization_id, self._clock).admit_integration()
+        existing: IntegrationConnection | None = None
+        if reauthorize is not None:
+            existing = self._row(reauthorize)  # foreign or unknown ids are a 404
+            if existing.provider != provider:
+                raise NotFoundError("integration connection")
+        if existing is None or existing.status == ConnectionStatus.REVOKED.value:
+            QuotaService(self._db, self._scope.organization_id, self._clock).admit_integration()
         state, pkce = generate_state(), generate_pkce()
         sealed = cipher.encrypt_text(pkce.verifier)
         binding = new_opaque_token()
@@ -201,7 +212,9 @@ class ConnectionService:
     def _mail(
         self, connection_id: uuid.UUID
     ) -> tuple[IntegrationConnection, MailConnector, TokenSet]:
-        require(self._scope, Permission.INTEGRATIONS_READ)
+        # Mailbox content is not "integration metadata": a Viewer must not read a mailbox an
+        # Admin connected.
+        require(self._scope, Permission.INTEGRATIONS_MAIL_READ)
         row = self._row(connection_id)
         connector, _, tokens = self._open(row)
         if not isinstance(connector, MailConnector):
