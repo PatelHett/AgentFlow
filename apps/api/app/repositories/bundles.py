@@ -93,5 +93,20 @@ class WorkflowTemplateRepository(ScopedRepository[WorkflowTemplate]):
             or 0
         )
 
+    def clones_last_hour(self) -> int:
+        """Workflows of this organization created from a Template in the last hour."""
+        return (
+            self.session.scalar(
+                select(func.count())
+                .select_from(Workflow)
+                .where(
+                    Workflow.organization_id == self.scope.organization_id,
+                    Workflow.origin["kind"].astext == "template",
+                    Workflow.created_at > func.clock_timestamp() - text("interval '1 hour'"),
+                )
+            )
+            or 0
+        )
+
     def find_by_name(self, name: str) -> WorkflowTemplate | None:
         return self.session.scalars(self._scoped().where(WorkflowTemplate.name == name)).first()

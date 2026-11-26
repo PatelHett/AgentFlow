@@ -19,6 +19,7 @@ from app.api import (
     llm_providers,
     organizations,
     schedules,
+    templates,
     tools,
     webhooks,
 )
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(approvals.router)
     app.include_router(agents.router)
     app.include_router(bundles.router)
+    app.include_router(templates.router)
     app.include_router(webhooks.org_router)
     app.include_router(webhooks.hooks_router)
     return app

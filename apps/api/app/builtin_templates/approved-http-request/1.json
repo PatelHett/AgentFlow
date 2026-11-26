@@ -1,0 +1,164 @@
+{
+  "template": {
+    "slug": "approved-http-request",
+    "template_version": 1,
+    "title": "Approved HTTP Request",
+    "description": "Calls an HTTP endpoint, reshapes the answer and asks a person to approve it.",
+    "requires": {
+      "tools": [],
+      "connections": []
+    },
+    "needs_adrs": [
+      5,
+      14
+    ]
+  },
+  "bundle": {
+    "bundle_schema_version": "1.0",
+    "workflow": {
+      "name": "Approved HTTP Request",
+      "description": "Calls an HTTP endpoint, reshapes the answer and asks a person to approve it.",
+      "definition": {
+        "schema_version": "1.0",
+        "nodes": [
+          {
+            "id": "start",
+            "type": "trigger.manual",
+            "category": "trigger",
+            "config": {},
+            "inputs": [],
+            "outputs": [],
+            "metadata": {
+              "label": "Start",
+              "description": null,
+              "position": {
+                "x": 0,
+                "y": 0
+              }
+            },
+            "execution": {
+              "timeout_seconds": null,
+              "max_attempts": 1,
+              "retry_backoff_seconds": 0
+            }
+          },
+          {
+            "id": "request",
+            "type": "action.http",
+            "category": "action",
+            "config": {
+              "method": "GET",
+              "url": "https://example.com/api",
+              "connection_id": null
+            },
+            "inputs": [
+              {
+                "name": "payload",
+                "type": "any",
+                "required": true
+              }
+            ],
+            "outputs": [],
+            "metadata": {
+              "label": "HTTP request",
+              "description": null,
+              "position": {
+                "x": 1,
+                "y": 0
+              }
+            },
+            "execution": {
+              "timeout_seconds": null,
+              "max_attempts": 1,
+              "retry_backoff_seconds": 0
+            }
+          },
+          {
+            "id": "shape",
+            "type": "action.transform",
+            "category": "action",
+            "config": {
+              "expression": "nodes.request.output"
+            },
+            "inputs": [
+              {
+                "name": "payload",
+                "type": "any",
+                "required": true
+              }
+            ],
+            "outputs": [],
+            "metadata": {
+              "label": "Reshape",
+              "description": null,
+              "position": {
+                "x": 2,
+                "y": 0
+              }
+            },
+            "execution": {
+              "timeout_seconds": null,
+              "max_attempts": 1,
+              "retry_backoff_seconds": 0
+            }
+          },
+          {
+            "id": "approve",
+            "type": "approval.human",
+            "category": "action",
+            "config": {
+              "prompt": "Approve the result of this request?"
+            },
+            "inputs": [
+              {
+                "name": "payload",
+                "type": "any",
+                "required": true
+              }
+            ],
+            "outputs": [],
+            "metadata": {
+              "label": "Approve",
+              "description": null,
+              "position": {
+                "x": 3,
+                "y": 0
+              }
+            },
+            "execution": {
+              "timeout_seconds": null,
+              "max_attempts": 1,
+              "retry_backoff_seconds": 0
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "request",
+            "source_handle": null
+          },
+          {
+            "id": "e2",
+            "source": "request",
+            "target": "shape",
+            "source_handle": null
+          },
+          {
+            "id": "e3",
+            "source": "shape",
+            "target": "approve",
+            "source_handle": null
+          }
+        ]
+      }
+    },
+    "agents": [],
+    "tools": [],
+    "integrity": {
+      "algorithm": "sha256",
+      "hash": "39ce66d1c932776d43a38831f06e897f287ed3488748f642d0c81077225a0098"
+    }
+  }
+}
