@@ -3,7 +3,6 @@ their keys in memory (real migrated schema; the cipher is the ADR-013 one)."""
 
 import uuid
 
-import pytest
 from cryptography.fernet import Fernet
 from pg_fixtures import engine, throwaway_database  # noqa: F401
 from sqlalchemy import Engine, text

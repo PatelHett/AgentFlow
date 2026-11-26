@@ -74,9 +74,16 @@ def main() -> None:
     wait_for_tcp(settings.temporal_address, timeout_seconds=60.0)
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     tools = build_tool_runner(engine, settings, environment_provider)
-    asyncio.run(serve(settings, default_registry(
-            environment_provider, tools, resolver=build_llm_resolver(engine, settings)
-        ), tools, engine))
+    asyncio.run(
+        serve(
+            settings,
+            default_registry(
+                environment_provider, tools, resolver=build_llm_resolver(engine, settings)
+            ),
+            tools,
+            engine,
+        )
+    )
 
 
 if __name__ == "__main__":

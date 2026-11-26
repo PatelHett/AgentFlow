@@ -1,11 +1,10 @@
 """ADR-023: the optional Ollama service. Rendered-config checks only (needs the docker CLI, never
 a daemon); nothing is pulled or started."""
 
+import json
 from typing import Any
 
 from helpers import BASE, DEV, PROD, compose, rendered_config
-
-import json
 
 
 def with_profile(files: tuple[Any, ...]) -> dict[str, Any]:
@@ -27,7 +26,9 @@ def test_the_local_llm_profile_adds_a_healthy_unpublished_ollama_with_a_memory_l
         assert not ollama.get("ports"), "Ollama has no authentication: it must never be published"
         assert ollama["healthcheck"]["test"]
         assert ollama["mem_limit"] == str(8 * 1024**3)  # 8 GiB by default
-        assert any(m["type"] == "volume" and m["target"] == "/root/.ollama" for m in ollama["volumes"])
+        assert any(
+            m["type"] == "volume" and m["target"] == "/root/.ollama" for m in ollama["volumes"]
+        )
 
 
 def test_the_worker_and_api_reach_ollama_by_service_name() -> None:

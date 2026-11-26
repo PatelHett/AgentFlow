@@ -55,7 +55,7 @@ PRESETS: tuple[ProviderPreset, ...] = (
     ProviderPreset(
         id="groq",
         label="Groq",
-        type=LLMProviderType.OPENAI_COMPATIBLE,
+        type="openai_compatible",
         base_url="https://api.groq.com/openai/v1",
         default_model="llama-3.3-70b-versatile",
         needs_key=True,
@@ -64,7 +64,7 @@ PRESETS: tuple[ProviderPreset, ...] = (
     ProviderPreset(
         id="openrouter",
         label="OpenRouter",
-        type=LLMProviderType.OPENAI_COMPATIBLE,
+        type="openai_compatible",
         base_url="https://openrouter.ai/api/v1",
         default_model="meta-llama/llama-3.3-70b-instruct:free",
         needs_key=True,
@@ -73,7 +73,7 @@ PRESETS: tuple[ProviderPreset, ...] = (
     ProviderPreset(
         id="openai",
         label="OpenAI",
-        type=LLMProviderType.OPENAI,
+        type="openai",
         base_url=None,
         default_model="gpt-4o-mini",
         needs_key=True,
@@ -81,7 +81,7 @@ PRESETS: tuple[ProviderPreset, ...] = (
     ProviderPreset(
         id="ollama",
         label="Ollama (local)",
-        type=LLMProviderType.OLLAMA,
+        type="ollama",
         base_url="http://ollama:11434",
         default_model="llama3.1:8b",
         needs_key=False,
@@ -94,7 +94,7 @@ def to_response(row: LLMProviderConfig) -> LLMProviderResponse:
     return LLMProviderResponse(
         id=row.id,
         name=row.name,
-        type=LLMProviderType(row.type),
+        type=row.type,
         base_url=row.base_url,
         default_model=row.default_model,
         has_key=row.encrypted_api_key is not None,
@@ -194,18 +194,18 @@ class LLMProviderService:
 
     def create(self, body: LLMProviderCreate) -> LLMProviderResponse:
         require(self._scope, Permission.LLM_PROVIDERS_MANAGE)
-        self._validate(body.type, body.base_url, body.default_model)
+        self._validate(LLMProviderType(body.type), body.base_url, body.default_model)
         if body.enabled is False and body.is_default:
             raise UnprocessableError("a disabled provider cannot be the default")
         if self._repo.find_by_name(body.name) is not None:
             raise ConflictError("a provider with this name already exists")
-        sealed = self._seal(body.type, body.api_key)
+        sealed = self._seal(LLMProviderType(body.type), body.api_key)
         if body.is_default:
             self._repo.unset_default()
         try:
             row = self._repo.add(
                 name=body.name,
-                type=body.type.value,
+                type=body.type,
                 base_url=body.base_url,
                 default_model=body.default_model,
                 encrypted_api_key=sealed.ciphertext if sealed else None,
@@ -249,9 +249,12 @@ class LLMProviderService:
         for name in ("base_url", "default_model"):
             if name in fields:  # an explicit null clears the value
                 changes[name] = getattr(body, name)
-        if "name" in changes and changes["name"] != row.name:
-            if self._repo.find_by_name(str(changes["name"])) is not None:
-                raise ConflictError("a provider with this name already exists")
+        if (
+            "name" in changes
+            and changes["name"] != row.name
+            and self._repo.find_by_name(str(changes["name"])) is not None
+        ):
+            raise ConflictError("a provider with this name already exists")
         key_changed = False
         if body.api_key is not None:
             sealed = self._seal(provider_type, body.api_key)
@@ -274,14 +277,19 @@ class LLMProviderService:
         changes["is_default"] = default_after
         changes["updated_by_id"] = self._scope.user_id
         updated = self._repo.update(row.id, **changes)
-        assert updated is not None
+        if updated is None:  # deleted concurrently
+            raise NotFoundError("llm provider")
         self._audit.record(
             "llm_provider.update",
             "llm_provider",
             resource_id=row.id,
             details={
                 "name": updated.name,
-                "changed": sorted(k for k in changes if k not in {"encrypted_api_key", "encryption_key_id", "updated_by_id"}),
+                "changed": sorted(
+                    k
+                    for k in changes
+                    if k not in {"encrypted_api_key", "encryption_key_id", "updated_by_id"}
+                ),
                 "api_key_changed": key_changed,
             },
         )

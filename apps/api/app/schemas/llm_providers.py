@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
-from app.models.enums import LLMProviderType
-
+# Mirrors app.models.enums.LLMProviderType (schemas sit below models in the layer contract).
+LLMProviderType = Literal["openai_compatible", "openai", "ollama", "mock"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 ModelName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._:/-]{1,100}$")]
 # Deliberately no cross-field (model-level) validators here: FastAPI echoes the whole input of a

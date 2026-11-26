@@ -57,7 +57,9 @@ def upgrade() -> None:
         sa.UniqueConstraint(
             "organization_id", "name", name="uq_llm_provider_configs_organization_id_name"
         ),
-        sa.UniqueConstraint("id", "organization_id", name="uq_llm_provider_configs_id_organization_id"),
+        sa.UniqueConstraint(
+            "id", "organization_id", name="uq_llm_provider_configs_id_organization_id"
+        ),
         sa.CheckConstraint(f"type IN {TYPES}", name="ck_llm_provider_configs_type_valid"),
         sa.CheckConstraint(
             "(encrypted_api_key IS NULL) = (encryption_key_id IS NULL)",

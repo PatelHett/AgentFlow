@@ -102,9 +102,7 @@ def test_owners_and_admins_may_write(client: TestClient, build_org: Org, role: s
         json={"default_model": "llama-3.1-8b-instant"},
         headers=build_org.headers[role],
     )
-    deleted = client.delete(
-        _url(build_org, f"/{created['id']}"), headers=build_org.headers[role]
-    )
+    deleted = client.delete(_url(build_org, f"/{created['id']}"), headers=build_org.headers[role])
 
     assert patched.status_code == 200
     assert patched.json()["default_model"] == "llama-3.1-8b-instant"
@@ -248,8 +246,10 @@ def test_setting_a_default_unsets_the_previous_one(client: TestClient, build_org
         headers=build_org.headers["admin"],
     )
 
-    listed = {p["name"]: p["is_default"] for p in client.get(
-        _url(build_org), headers=build_org.headers["viewer"]).json()}
+    listed = {
+        p["name"]: p["is_default"]
+        for p in client.get(_url(build_org), headers=build_org.headers["viewer"]).json()
+    }
     assert listed == {"One": False, "Two": True}
 
 
@@ -265,7 +265,9 @@ def test_setting_a_default_unsets_the_previous_one(client: TestClient, build_org
     ],
 )
 def test_invalid_input_is_rejected(client: TestClient, build_org: Org, bad: dict[str, str]) -> None:
-    response = client.post(_url(build_org), json={**GROQ, **bad}, headers=build_org.headers["admin"])
+    response = client.post(
+        _url(build_org), json={**GROQ, **bad}, headers=build_org.headers["admin"]
+    )
 
     assert response.status_code == 422
     assert KEY not in response.text  # validation errors do not echo the key
@@ -384,4 +386,3 @@ def test_database_allows_one_default_per_organization_and_pairs_key_with_key_id(
                 "false, true, created_by_id, '\\x00' from llm_provider_configs limit 1"
             )
         )
-

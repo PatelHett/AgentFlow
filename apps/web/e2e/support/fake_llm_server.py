@@ -25,11 +25,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("authorization") != f"Bearer {E2E_PROVIDER_KEY}":
             status, body = 401, {"error": {"message": "invalid api key"}}
         else:
-            status, body = 200, {
-                "model": "fake-model",
-                "choices": [{"message": {"role": "assistant", "content": "OK"}}],
-                "usage": {"prompt_tokens": 3, "completion_tokens": 1},
-            }
+            status, body = (
+                200,
+                {
+                    "model": "fake-model",
+                    "choices": [{"message": {"role": "assistant", "content": "OK"}}],
+                    "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+                },
+            )
         payload = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("content-type", "application/json")
@@ -42,4 +45,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    HTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8101), Handler).serve_forever()
+    HTTPServer(
+        ("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8101), Handler
+    ).serve_forever()

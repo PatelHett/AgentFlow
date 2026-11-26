@@ -56,4 +56,3 @@ def delete_provider(provider_id: uuid.UUID, service: ServiceDep) -> Response:
 async def test_provider(provider_id: uuid.UUID, service: ServiceDep) -> ProviderTestResult:
     """One tiny completion against the saved provider; reports ok or a key-free error."""
     return await service.test_connection(provider_id)
-
