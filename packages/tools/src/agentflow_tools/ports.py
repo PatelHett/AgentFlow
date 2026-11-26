@@ -25,6 +25,8 @@ class ToolIdentity:
     actor_user_id: uuid.UUID | None = None
     # Execution-level authorization: the tools this execution may use. None = no extra limit.
     authorized_tools: frozenset[str] | None = None
+    # The Agent Version on whose behalf an agent calls the tool (ADR-020), for the audit trail.
+    agent_version_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,8 @@ class AuditEntry:
     connection_id: str | None = None
     idempotency_key: str | None = None
     duration_ms: int | None = None
+    agent_version_id: str | None = None
+    details: dict[str, Any] = field(default_factory=dict)  # tool-reported facts, no secrets
 
 
 class AuditSink(Protocol):

@@ -15,6 +15,8 @@ Every executable capability is a registered, typed, permission-checked tool. Too
 | `agentflow_tools.netguard`, `http_tool`                     | Destination allow-list and SSRF protection; `http.request`                                                                            |
 | `agentflow_tools.text_tools`, `mail_tools`, `calendar_tool` | `text.transform`, `json.extract`, `email.search`, `email.summarize`, `calendar.lookup`                                                |
 | `agentflow_tools.redaction`                                 | Credential redaction for audit records and error text                                                                                 |
+| `agentflow_tools.web_search`                                | `web.search` (ADR-021): `SearchProvider` port, `SearxngProvider`, `MockSearchProvider`, result clean-up, cache and budget ports       |
+| `worker.search_redis`                                       | Redis adapters of the search cache and the per-Execution search budget                                                                |
 | `agentflow_tools.testing`                                   | `mock_tool(...)`: canned output, recorded calls                                                                                       |
 | `worker.tool_adapters`, `worker.tool_wiring`                | Postgres adapters (grants, `audit_logs`, idempotency, connections) and the trusted wiring of the worker's runner                      |
 | `app.services.tools`, `app.api.tools`                       | Org-level grants API and the tool catalogue given to the validator and the generator                                                  |
@@ -29,6 +31,7 @@ Every executable capability is a registered, typed, permission-checked tool. Too
 | `email.search`    | read         | mail       | The N (1..20, default 5) newest unread messages through the ADR-013 `MailConnector` (Gmail is read-only)            |
 | `email.summarize` | none         | none       | One LLM call per message through an `LLMProvider`; email text is untrusted data                                     |
 | `calendar.lookup` | read         | calendar   | Events in a window through the `CalendarConnector` interface (`MockCalendarConnector` only; no Google Calendar yet) |
+| `web.search`      | read         | none       | Web search through a Search Provider (ADR-021, below). Egress Tool; results are untrusted                           |
 
 There is no shell, file or code-execution tool, and no way to add one without a code change.
 
@@ -100,3 +103,19 @@ Worker: `AGENTFLOW_ENCRYPTION_KEYS`, `AGENTFLOW_GOOGLE_CLIENT_ID/SECRET` (Gmail 
 ## `mailbox.read` (ADR-019)
 
 `mailbox.read(limit, unread_only)` (read-only, `connection_kind="mail"`): the N newest Messages, or the N newest unread ones; `limit` 1-50 (default 5), `unread_only` default `false`; extra arguments (search, paging, sender, label) are rejected. Each body is cut at 16 KiB (UTF-8 bytes) with `truncated: true` on that message; every message carries `content_trust: "untrusted"`. It uses the new `MailConnector.list_recent(limit, unread_only)` and the existing `get_message` only. `email.search` stays registered. The tool catalogue endpoint now also returns each tool's `output_schema`, from which the editor derives Preset ports.
+
+## Web search (ADR-021)
+
+`web.search(query, max_results?, language?)` calls a **Search Provider** through the `SearchProvider` port (`async search(SearchRequest) -> SearchResponse`). The provider is trusted worker configuration (`AGENTFLOW_SEARCH_PROVIDER`: `searxng` (default) or `mock`); a Workflow never names one. A keyed provider is a future adapter behind the same port.
+
+- **Input**: `query` is stripped, line breaks become spaces, control characters are removed, then 1..400 characters are required (longer is rejected, never truncated). `max_results` 1..20, default 5. `language` is optional.
+- **Output**: `results` (`title` max 200, `url`, `snippet` max 500, `published_date | null`, `source_engine` as a list), `provider`, `truncated`, `partial`, `warnings` and `content_trust: "untrusted"`.
+- **Clean-up** (`web_search.normalize`): http(s) URLs only and at most 2,048 characters; duplicates merge on a normalised URL (lowercase scheme and host, default port, fragment, trailing slash, `utm_*`, `fbclid`, `gclid` and a few other tracking parameters removed, remaining parameters sorted). The first result of each key is kept as it came and the other engines are added to `source_engine`.
+- **Errors** (all `ToolError`s, so the runner audits them and an Agent receives them as Tool results): `SearchTimeout` (retryable), `SearchProviderUnavailable` (retryable), `SearchEngineBlocked`, `SearchProviderError`, `SearchLimitExceeded`, plus `ToolInputError`. If at least one engine answered, the results come back with `partial: true` and a warning; if every engine failed the normalised error is raised (any `blocked` wins, all `timeout` is `SearchTimeout`, else unavailable).
+- **Per-Execution cap**: 10 searches (`AGENTFLOW_SEARCH_MAX_PER_EXECUTION`), checked before the cache and the provider, so cache hits count. The counter is a `SearchBudget` (Redis in the stack, memory without `AGENTFLOW_REDIS_URL`). A call without an Execution id (not produced by the worker) is not capped.
+- **Short result cache**: enabled by default, per organization, keyed by the normalised `(query, language, max_results)`, TTL 10 minutes, at most 200 entries per organization, in Redis (`AGENTFLOW_SEARCH_CACHE_ENABLED=false` turns it off). Partial responses are not cached. A cache hit returns the same response and is audited with `cache_hit: true`.
+- **Audit**: the runner's record carries the redacted `query` (in `arguments`), the Execution, the node, the Agent Version (`ToolIdentity.agent_version_id`, set by the agent runtime once ADR-020 exists) and the tool-reported `details`: `provider`, `result_count`, `cache_hit`; `duration_ms` is on every record. The Postgres sink stores them under `details.tool_details` and `details.agent_version_id`. The agent gateway keeps the details of an `invoke` and attaches them to the matching `audit` call.
+- **Enabling per organization (Grants)**: `web.search` is in the catalogue like every tool but default-deny. An organization admin enables it with `PUT /organizations/{org}/tools/web.search` (the Tools page); the validator then accepts `action.tool` nodes naming it (`MISSING_PERMISSION` otherwise) and `ToolRunner` re-checks the Grant on every call. Editor palette presets are ADR-019's.
+- **Not done here**: delimiting results in prompts and the Private/Egress labels belong to ADR-031; the Agent runtime still adds Tool results to the prompt without delimiters.
+
+SearXNG runs as the opt-in `searxng` compose service; see [infrastructure](infrastructure.md).

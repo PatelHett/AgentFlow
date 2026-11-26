@@ -174,6 +174,13 @@ services:
       AGENTFLOW_GOOGLE_CLIENT_ID: ${AGENTFLOW_GOOGLE_CLIENT_ID:-}
       AGENTFLOW_GOOGLE_CLIENT_SECRET: ${AGENTFLOW_GOOGLE_CLIENT_SECRET:-}
       AGENTFLOW_HTTP_ALLOWED_HOSTS: ${AGENTFLOW_HTTP_ALLOWED_HOSTS:-}
+      # Web search (ADR-021): provider choice is trusted worker configuration. The cache and the
+      # per-Execution search budget live in Redis; SearXNG is the opt-in `search` profile.
+      AGENTFLOW_SEARCH_PROVIDER: ${AGENTFLOW_SEARCH_PROVIDER:-searxng}
+      AGENTFLOW_SEARXNG_URL: http://searxng:8080
+      AGENTFLOW_SEARCH_CACHE_ENABLED: ${AGENTFLOW_SEARCH_CACHE_ENABLED:-true}
+      AGENTFLOW_REDIS_URL: redis://redis:6379/0
+    networks: [default, search]
     depends_on: *app-depends
     healthcheck:
       # Healthy only while Temporal reports a poller on the execution task queue (ADR-011).
@@ -200,6 +207,36 @@ services:
       timeout: 10s
       retries: 5
       start_period: 20s
+
+  # Opt-in (ADR-021): `make search-up` starts it, `make up` does not (it is a heavy container).
+  # Internal network only: NO published port, so neither the browser nor the host can reach it;
+  # the worker reaches it as http://searxng:8080. It shares no network with Postgres or Temporal.
+  searxng:
+    profiles: [search]
+    image: searxng/searxng:2026.11.17-b99cf7496
+    user: "977:977"
+    environment:
+      # Signs SearXNG's own tokens; there is no default, SearXNG refuses to start without one.
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+    volumes:
+      - ./infrastructure/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+      - /var/cache/searxng:rw,noexec,nosuid,nodev,size=64m,uid=977,gid=977
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [search]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+networks:
+  # Not internal: SearXNG must reach the search engines. Only the worker and searxng join it.
+  search: {}
 
 volumes:
   postgres_data:

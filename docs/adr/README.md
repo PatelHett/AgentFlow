@@ -26,7 +26,7 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [018](ADR-018-production-security-and-deployment.md) | Production security and deployment | 6 – Product Completion | Critical | Implemented (pending approval) |
 | [019](ADR-019-node-catalog-and-execution-contracts.md) | Node catalog and execution contracts | 7 – Agent Platform | Critical | Implemented (pending approval) |
 | [020](ADR-020-agent-configuration-and-versioning.md) | Agent configuration and versioning | 7 – Agent Platform | Critical | Proposed |
-| [021](ADR-021-web-search-provider-abstraction.md) | Web search provider abstraction | 7 – Agent Platform | High | Proposed |
+| [021](ADR-021-web-search-provider-abstraction.md) | Web search provider abstraction | 7 – Agent Platform | High | Implemented (pending approval) |
 | [022](ADR-022-safe-public-web-fetching.md) | Safe public web fetching | 7 – Agent Platform | High | Proposed |
 | [023](ADR-023-local-llm-provider.md) | Local LLM provider | 7 – Agent Platform | High | Implemented (pending approval) |
 | [024](ADR-024-dag-control-flow-semantics.md) | DAG control-flow semantics | 7 – Agent Platform | Critical | Proposed |

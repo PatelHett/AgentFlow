@@ -1,7 +1,7 @@
 .PHONY: schema install dev-api dev-web lint format typecheck test build cycles check \
 	env up up-local-llm ollama-pull down reset logs ps up-prod down-prod compose-config test-infra \
 	db-up db-migrate db-downgrade db-seed db-reencrypt test-db \
-	aws-up aws-down aws-init db-backup db-backups \
+	search-up search-down aws-up aws-down aws-init db-backup db-backups \
 	ci ci-test ci-infra security prod-images prod-env prod-secrets prod-db-backup prod-db-restore-check
 
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
@@ -97,6 +97,18 @@ logs:
 
 ps:
 	$(COMPOSE_DEV) ps -a
+
+# Opt-in web search (ADR-021): SearXNG on the internal `search` network, no published port.
+# Generates SEARXNG_SECRET in .env on first use. `make up` does not start it.
+search-up: env
+	@grep -Eq '^SEARXNG_SECRET=.+' .env || ( \
+		sed -i.bak '/^SEARXNG_SECRET=/d' .env && rm -f .env.bak && \
+		echo "SEARXNG_SECRET=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')" >> .env && \
+		echo "Generated a random SEARXNG_SECRET in .env")
+	$(COMPOSE_DEV) --profile search up -d --wait searxng
+
+search-down:
+	$(COMPOSE_DEV) --profile search rm -sf searxng
 
 compose-config:
 	docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.dev.yml config --quiet

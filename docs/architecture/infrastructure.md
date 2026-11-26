@@ -37,7 +37,17 @@ redis (healthy) ────┘                                                 
 
 ## Commands
 
-`make up`, `make down`, `make reset` (deletes volumes), `make logs`, `make ps`, `make compose-config`, `make up-prod`, `make down-prod`, `make test-infra`.
+`make up`, `make down`, `make reset` (deletes volumes), `make search-up`, `make search-down`, `make logs`, `make ps`, `make compose-config`, `make up-prod`, `make down-prod`, `make test-infra`.
+
+## Web search: SearXNG (ADR-021)
+
+`searxng` is a compose service in the **`search` profile**: `make up` does not start it (it is a heavy container and the stack stays light on battery). Start it with `make search-up` (generates `SEARXNG_SECRET` in `.env` on first use, waits for the health check) and stop it with `make search-down`; in production use `COMPOSE_PROFILES=search make up-prod` with `SEARXNG_SECRET` in `.env.prod`.
+
+- **Network**: it joins only the `search` network, shared with the worker. It has **no `ports:` entry** in any overlay, so the browser and the host cannot reach it. The worker reaches it by service name at `http://searxng:8080` (`AGENTFLOW_SEARXNG_URL`). It cannot reach Postgres, Redis or Temporal (it is not on their networks). The network is not `internal` because SearXNG must reach the search engines; its queries leave the machine.
+- **Hardening**: image pinned by tag (`searxng/searxng:2026.11.17-b99cf7496`, and by digest in the prod overlay), non-root user 977, read-only root filesystem with tmpfs for `/tmp` and `/var/cache/searxng`, all capabilities dropped, `no-new-privileges`, health check on `/healthz`, resource limits in prod.
+- **Config** (`infrastructure/searxng/settings.yml`, mounted read-only): fixed engine list (duckduckgo, brave, mojeek), JSON output only, bot limiter off (one trusted client), no Valkey, engine timeouts of 4 s (maximum 6 s), safe search on. `secret_key` is the SearXNG refuse-to-start placeholder; the real value comes from `SEARXNG_SECRET`.
+- **Redis** is now used by the worker for the `web.search` cache and per-Execution budget (`AGENTFLOW_REDIS_URL`, default `redis://redis:6379/0` in compose). It still has no password.
+- Worker settings: `AGENTFLOW_SEARCH_PROVIDER` (`searxng` | `mock`), `AGENTFLOW_SEARXNG_URL`, `AGENTFLOW_SEARCH_CACHE_ENABLED`, `AGENTFLOW_SEARCH_CACHE_TTL_SECONDS`, `AGENTFLOW_SEARCH_MAX_PER_EXECUTION`, `AGENTFLOW_REDIS_URL`. See [tools](tools.md#web-search-adr-021).
 
 ## Production stack (ADR-018)
 

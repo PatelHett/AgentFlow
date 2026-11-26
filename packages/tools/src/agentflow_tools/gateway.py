@@ -28,6 +28,7 @@ class RegistryToolGateway:
         self._connection_id = connection_id
         # ADR-031: the Agent Version holds private-data and egress Tools by Owner/Admin override
         self._force_egress_approval = force_egress_approval
+        self._details: dict[str, dict[str, Any]] = {}  # tool -> details of its last invoke
 
     def _request(self, agent: str, call: ToolCall) -> ToolRequest:
         identity = dataclasses.replace(self._identity, actor="agent", node_id=agent)
@@ -47,9 +48,14 @@ class RegistryToolGateway:
         return ToolDecision(allowed=True)
 
     async def invoke(self, agent: str, call: ToolCall) -> dict[str, Any]:
-        return await self._runner.run(self._request(agent, call), audit=False)
+        run = await self._runner.run_metered(self._request(agent, call), audit=False)
+        self._details[call.tool] = run.audit_details
+        return run.output
 
     async def audit(self, agent: str, record: ToolAuditRecord) -> None:
         await self._runner.record(
-            self._request(agent, record.call), record.outcome, reason=record.reason
+            self._request(agent, record.call),
+            record.outcome,
+            reason=record.reason,
+            details=self._details.pop(record.call.tool, None),
         )
