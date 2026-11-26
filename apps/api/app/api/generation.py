@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from agentflow_llm import LLMProvider
 from app.api.dependencies import get_db_session, get_llm_provider, get_org_scope
+from app.api.rate_limits import rate_limited
 from app.repositories.scoped import OrgScope
 from app.schemas.generation import GenerateWorkflowRequest
 from app.services.generation import GenerationService
@@ -18,7 +19,11 @@ ProviderDep = Annotated[LLMProvider | None, Depends(get_llm_provider)]
 SessionDep = Annotated[Session, Depends(get_db_session)]
 
 
-@router.post("/{organization_id}/workflows/generate", response_model=WorkflowProposal)
+@router.post(
+    "/{organization_id}/workflows/generate",
+    response_model=WorkflowProposal,
+    dependencies=[Depends(rate_limited("generation"))],
+)
 async def generate_workflow(
     body: GenerateWorkflowRequest, scope: ScopeDep, provider: ProviderDep, session: SessionDep
 ) -> WorkflowProposal:

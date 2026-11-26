@@ -5,6 +5,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_clock, get_db_session, get_org_scope, get_settings
+from app.api.rate_limits import rate_limited
 from app.core.config import Settings
 from app.models.enums import PlanKey
 from app.repositories.scoped import OrgScope
@@ -74,7 +75,11 @@ def cancel_subscription(service: ServiceDep) -> CancelResponse:
     return service.cancel()
 
 
-@webhook_router.post("/webhooks/{provider}", response_model=WebhookResponse)
+@webhook_router.post(
+    "/webhooks/{provider}",
+    response_model=WebhookResponse,
+    dependencies=[Depends(rate_limited("webhook"))],
+)
 async def receive_webhook(
     provider: str,
     request: Request,

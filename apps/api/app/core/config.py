@@ -63,6 +63,31 @@ class Settings(BaseSettings):
     cors_allowed_origins: str = ""
     hsts_enabled: bool = False  # only behind TLS (the reverse proxy in docker-compose.prod.yml)
     max_request_bytes: int = Field(default=1_048_576, gt=0)
+    # Behind the reverse proxy the client address is the proxy's: trust its X-Forwarded-For.
+    trust_forwarded_for: bool = False
+
+    # Rate limits (ADR-018): requests per window and client address. None = on in production only.
+    rate_limit_enabled: bool | None = None
+    rate_limit_window_seconds: int = Field(default=60, gt=0)
+    rate_limit_login: int = Field(default=10, gt=0)
+    rate_limit_login_per_account: int = Field(default=10, gt=0)
+    rate_limit_refresh: int = Field(default=30, gt=0)
+    rate_limit_webhook: int = Field(default=120, gt=0)
+    rate_limit_oauth_callback: int = Field(default=30, gt=0)
+    rate_limit_generation: int = Field(default=10, gt=0)
+    rate_limit_execution_start: int = Field(default=30, gt=0)
+
+    @property
+    def rate_limits_active(self) -> bool:
+        if self.rate_limit_enabled is None:
+            return self.environment == "production"
+        return self.rate_limit_enabled
+
+    def rate_limit_for(self, bucket: str) -> int:
+        limit = getattr(self, f"rate_limit_{bucket}", None)
+        if not isinstance(limit, int):
+            raise KeyError(f"unknown rate limit bucket {bucket!r}")
+        return limit
 
     @property
     def cors_origins(self) -> list[str]:

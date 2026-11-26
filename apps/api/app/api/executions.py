@@ -19,6 +19,7 @@ from app.api.dependencies import (
     get_stream_sleep,
     get_trace_id,
 )
+from app.api.rate_limits import rate_limited
 from app.core.config import Settings
 from app.repositories.scoped import OrgScope
 from app.schemas.executions import (
@@ -70,7 +71,12 @@ def _service(
     return ExecutionService(session, scope, clock, dispatcher, settings.execution_timeout_seconds)
 
 
-@router.post("", response_model=ExecutionResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=ExecutionResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limited("execution_start"))],
+)
 def start_execution(
     body: ExecutionCreate,
     scope: ScopeDep,

@@ -17,6 +17,7 @@ from app.api.dependencies import (
     get_connectors,
     get_db_session,
 )
+from app.api.rate_limits import rate_limited
 from app.schemas.integrations import AuthorizationStart, ConnectionResponse
 from app.services.auth import AuthService, Clock
 from app.services.integrations import ConnectionService, OAuthCallbackService
@@ -37,7 +38,11 @@ def start_connect(provider: str, service: ServiceDep) -> AuthorizationStart:
     return AuthorizationStart(authorization_url=service.start_connect(provider))
 
 
-@callback_router.get("/{provider}/callback", response_model=ConnectionResponse)
+@callback_router.get(
+    "/{provider}/callback",
+    response_model=ConnectionResponse,
+    dependencies=[Depends(rate_limited("oauth_callback"))],
+)
 def oauth_callback(
     provider: str,
     session: Annotated[Session, Depends(get_db_session)],
