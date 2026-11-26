@@ -12,6 +12,7 @@ from agentflow_tools.mail_tools import email_search_tool, email_summarize_tool
 from agentflow_tools.netguard import HttpPolicy, Resolver, system_resolver
 from agentflow_tools.registry import ToolRegistry
 from agentflow_tools.text_tools import json_extract_tool, text_transform_tool
+from agentflow_tools.web_search import WebSearchDependencies, web_search_tool
 
 BUILTIN_TOOL_NAMES = (
     "http.request",
@@ -20,6 +21,7 @@ BUILTIN_TOOL_NAMES = (
     "email.search",
     "email.summarize",
     "calendar.lookup",
+    "web.search",
 )
 
 
@@ -31,6 +33,7 @@ class BuiltinDependencies:
     http_policy: HttpPolicy = field(default_factory=HttpPolicy)  # default: no destination allowed
     resolver: Resolver = system_resolver
     transport: httpx.AsyncBaseTransport | None = None
+    web_search: WebSearchDependencies = field(default_factory=WebSearchDependencies)  # ADR-021
 
 
 def default_tool_registry(deps: BuiltinDependencies | None = None) -> ToolRegistry:
@@ -45,5 +48,6 @@ def default_tool_registry(deps: BuiltinDependencies | None = None) -> ToolRegist
     registry.register(email_search_tool())
     registry.register(email_summarize_tool(deps.llm_provider))
     registry.register(calendar_lookup_tool())
+    registry.register(web_search_tool(deps.web_search))
     registry.seal()
     return registry

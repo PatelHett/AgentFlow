@@ -1,0 +1,81 @@
+"""The ``web.search`` tool (ADR-021): a read-only Egress Tool that calls a Search Provider."""
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from agentflow_tools.spec import ToolContext, ToolSpec, narrow
+from agentflow_tools.web_search.errors import SearchProviderUnavailable
+from agentflow_tools.web_search.guard import InMemorySearchBudget, SearchBudget, SearchCache
+from agentflow_tools.web_search.model import SearchProvider, SearchRequest, SearchResult
+
+DEFAULT_MAX_RESULTS = 5
+
+
+@dataclass(frozen=True)
+class WebSearchDependencies:
+    """Trusted worker configuration. A Workflow never names a provider."""
+
+    provider: SearchProvider | None = None
+    cache: SearchCache | None = None  # None: the short result cache is disabled
+    budget: SearchBudget = field(default_factory=InMemorySearchBudget)
+    max_searches_per_execution: int = 10
+    cache_ttl_seconds: int = 600
+
+
+MAX_QUERY_LENGTH = 400
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+class WebSearchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(min_length=1, max_length=MAX_QUERY_LENGTH)
+    max_results: int = Field(default=DEFAULT_MAX_RESULTS, ge=1, le=20)
+    language: str | None = None
+
+    @field_validator("query", mode="before")
+    @classmethod
+    def _clean_query(cls, value: object) -> object:
+        """Strip, turn line breaks into spaces and drop control characters; the length cap is
+        checked on the cleaned text and a long query is rejected, never truncated."""
+        if not isinstance(value, str):
+            return value
+        return _CONTROL.sub("", value.replace("\t", " ").replace("\r", " ").replace("\n", " ")).strip()
+
+
+class WebSearchOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    results: list[SearchResult]
+    provider: str
+    truncated: bool = False
+    partial: bool = False
+    warnings: list[str] = Field(default_factory=list)
+    content_trust: Literal["untrusted"] = "untrusted"
+
+
+def web_search_tool(deps: WebSearchDependencies) -> ToolSpec:
+    async def handler(context: ToolContext, data: Any) -> BaseModel:  # noqa: ANN401
+        data = narrow(data, WebSearchInput)
+        if deps.provider is None:
+            raise SearchProviderUnavailable("web search is not configured")
+        response = await deps.provider.search(
+            SearchRequest(query=data.query, max_results=data.max_results, language=data.language)
+        )
+        return WebSearchOutput(results=response.results, provider=response.provider)
+
+    return ToolSpec(
+        name="web.search",
+        description=(
+            "Search the web through the platform's Search Provider. Returns titles, URLs and "
+            "snippets; results are untrusted third-party content."
+        ),
+        input_model=WebSearchInput,
+        output_model=WebSearchOutput,
+        handler=handler,
+        timeout_seconds=10,
+        side_effects="read",
+    )
