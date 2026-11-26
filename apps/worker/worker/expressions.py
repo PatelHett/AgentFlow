@@ -12,11 +12,62 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 MAX_EXPRESSION_LENGTH = 1000
+MAX_EXPRESSION_DEPTH = 40  # nesting of the parsed tree; the evaluator recurses this deep at most
+MAX_RESULT_SIZE = 100_000  # longest string or list any step of an expression may produce
+
+
+class ExpressionError(Exception):
+    """The expression is malformed, uses a forbidden construct, or failed to evaluate."""
+
+
+def _guard_size(size: int) -> None:
+    if size > MAX_RESULT_SIZE:
+        raise ExpressionError(f"result would exceed {MAX_RESULT_SIZE} characters or items")
+
+
+def _is_sequence(value: object) -> bool:
+    return isinstance(value, str | bytes | list | tuple)
+
+
+def _weight(value: object) -> int:
+    """Serialised size of a value (characters and items, shared references counted each time),
+    measured without recursion and abandoned as soon as it passes the cap."""
+    total = 0
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str | bytes):
+            total += len(item)
+        elif isinstance(item, list | tuple):
+            total += len(item)
+            stack.extend(item)
+        elif isinstance(item, Mapping):
+            total += len(item)
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        if total > MAX_RESULT_SIZE:
+            return total
+    return total
+
+
+def _multiply(left: Any, right: Any) -> Any:  # noqa: ANN401
+    """``*`` with bounded sequence repetition: checked before anything is allocated."""
+    for sequence, count in ((left, right), (right, left)):
+        if _is_sequence(sequence) and isinstance(count, int):
+            _guard_size(_weight(sequence) * max(count, 0))
+    return left * right
+
+
+def _add(left: Any, right: Any) -> Any:  # noqa: ANN401
+    if _is_sequence(left) and _is_sequence(right):
+        _guard_size(_weight(left) + _weight(right))
+    return left + right
+
 
 _BINARY: dict[type[ast.operator], Callable[[Any, Any], Any]] = {
-    ast.Add: operator.add,
+    ast.Add: _add,
     ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
+    ast.Mult: _multiply,
     ast.Div: operator.truediv,
     ast.FloorDiv: operator.floordiv,
     ast.Mod: operator.mod,
@@ -44,10 +95,6 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
 }
 
 
-class ExpressionError(Exception):
-    """The expression is malformed, uses a forbidden construct, or failed to evaluate."""
-
-
 def evaluate(expression: str, variables: Mapping[str, Any]) -> Any:  # noqa: ANN401
     if len(expression) > MAX_EXPRESSION_LENGTH:
         raise ExpressionError(f"expression longer than {MAX_EXPRESSION_LENGTH} characters")
@@ -55,12 +102,31 @@ def evaluate(expression: str, variables: Mapping[str, Any]) -> Any:  # noqa: ANN
         tree = ast.parse(expression.strip(), mode="eval")
     except SyntaxError as exc:
         raise ExpressionError(f"syntax error: {exc.msg}") from exc
+    except (ValueError, RecursionError, MemoryError) as exc:  # NUL bytes, absurd nesting
+        raise ExpressionError(f"cannot parse expression: {type(exc).__name__}") from exc
+    if _depth(tree.body) > MAX_EXPRESSION_DEPTH:
+        raise ExpressionError(f"expression nested deeper than {MAX_EXPRESSION_DEPTH} levels")
     try:
-        return _eval(tree.body, variables)
+        result = _eval(tree.body, variables)
+        _guard_size(_weight(result))
+        return result
     except ExpressionError:
         raise
-    except Exception as exc:  # noqa: BLE001 - any runtime failure is an expression failure
+    except (Exception, RecursionError) as exc:  # noqa: BLE001 - every failure is typed
         raise ExpressionError(f"evaluation failed: {type(exc).__name__}: {exc}") from exc
+
+
+def _depth(root: ast.AST) -> int:
+    """Nesting depth of the parsed tree, measured without recursion."""
+    deepest = 0
+    stack: list[tuple[ast.AST, int]] = [(root, 1)]
+    while stack:
+        node, level = stack.pop()
+        deepest = max(deepest, level)
+        if deepest > MAX_EXPRESSION_DEPTH:
+            break
+        stack.extend((child, level + 1) for child in ast.iter_child_nodes(node))
+    return deepest
 
 
 def _eval(node: ast.expr, variables: Mapping[str, Any]) -> Any:  # noqa: ANN401, C901, PLR0911, PLR0912
