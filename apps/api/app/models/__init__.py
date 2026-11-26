@@ -13,6 +13,7 @@ from app.models.platform import (
     ApprovalRequest,
     AuditLog,
     IntegrationConnection,
+    LLMProviderConfig,
     OrganizationToolGrant,
     ToolIdempotencyRecord,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "ExecutionStep",
     "ExecutionStreamConnection",
     "IntegrationConnection",
+    "LLMProviderConfig",
     "OAuthState",
     "Organization",
     "OrganizationInvitation",

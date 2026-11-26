@@ -3,6 +3,7 @@ import uuid
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -19,7 +20,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, IdMixin, TimestampMixin
-from app.models.enums import ActorType, ApprovalStatus, ConnectionStatus, sql_in
+from app.models.enums import ActorType, ApprovalStatus, ConnectionStatus, LLMProviderType, sql_in
 
 
 class AgentDefinition(IdMixin, TimestampMixin, Base):
@@ -183,5 +184,39 @@ class AuditLog(IdMixin, CreatedAtMixin, Base):
             "organization_id",
             "resource_type",
             "resource_id",
+        ),
+    )
+
+
+class LLMProviderConfig(IdMixin, TimestampMixin, Base):
+    """An organization's LLM provider (ADR-023). The API key is stored only as ciphertext (ADR-013
+    cipher, with its key id) and is write-only: no API response, audit entry or log carries it."""
+
+    __tablename__ = "llm_provider_configs"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    name: Mapped[str] = mapped_column(String(100))
+    type: Mapped[str] = mapped_column(String(30))
+    base_url: Mapped[str | None] = mapped_column(String(500))
+    default_model: Mapped[str | None] = mapped_column(String(200))
+    encrypted_api_key: Mapped[bytes | None] = mapped_column(LargeBinary)
+    encryption_key_id: Mapped[str | None] = mapped_column(String(100))
+    is_default: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    updated_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "name"),
+        UniqueConstraint("id", "organization_id"),
+        CheckConstraint(f"type IN {sql_in(LLMProviderType)}", name="type_valid"),
+        CheckConstraint(
+            "(encrypted_api_key IS NULL) = (encryption_key_id IS NULL)", name="key_has_key_id"
+        ),
+        Index(
+            "uq_llm_provider_configs_one_default",
+            "organization_id",
+            unique=True,
+            postgresql_where=text("is_default"),
         ),
     )
