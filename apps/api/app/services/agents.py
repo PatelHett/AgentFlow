@@ -1,0 +1,342 @@
+"""Agent configuration and versioning (ADR-020): one Draft, immutable numbered Agent Versions.
+
+Permissions come from the trusted tool registry and the organization's Grants, never from prompt
+text: the system prompt is stored and diffed as plain data and nothing here reads it for meaning.
+"""
+
+import difflib
+import uuid
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from agentflow_tools import ToolRegistry
+from agentflow_tools.agent_config import (
+    MAX_AGENTS_PER_ORGANIZATION,
+    AgentLimits,
+    AgentSettings,
+    ProviderResolver,
+    ProviderUnavailableError,
+    SeparationCheck,
+    effective_tools,
+    sensitive_tools,
+)
+from app.models import AgentDefinition, AgentVersion
+from app.repositories.agents import AgentRepository, AgentVersionRepository
+from app.repositories.scoped import AuditLogRepository, OrgScope, ToolGrantRepository
+from app.schemas.agents import AgentResponse, AgentVersionResponse
+from app.services.agent_errors import (
+    AgentInUseError,
+    AgentPublishError,
+    DraftConflictError,
+    PreconditionRequiredError,
+)
+from app.services.authorization import Permission, require
+from app.services.errors import ConflictError, NotFoundError, UnprocessableError
+
+VERSION_PAGE = 50
+
+
+def _row_config(row: AgentDefinition) -> dict[str, Any]:
+    """The Draft as stored; the columns are authoritative for name and description."""
+    return {**row.config, "name": row.name, "description": row.description or ""}
+
+
+def _strict(row: AgentDefinition) -> AgentSettings:
+    try:
+        return AgentSettings.model_validate(_row_config(row))
+    except ValidationError:
+        # a pre-ADR-020 row whose config was never a valid Draft
+        raise UnprocessableError(
+            "the Agent's configuration is not valid; edit and save it"
+        ) from None
+
+
+def _for_display(row: AgentDefinition) -> AgentSettings:
+    """Like ``_strict`` but never fails: an old free-form row is shown with defaults so that it can
+    be opened, fixed and saved. Publishing and running still use the strict reading."""
+    try:
+        return AgentSettings.model_validate(_row_config(row))
+    except ValidationError:
+        cfg = row.config
+        return AgentSettings.model_construct(
+            name=row.name,
+            description=row.description or "",
+            system_prompt=str(cfg.get("system_prompt", "")),
+            provider=str(cfg.get("provider", "openai")),
+            model=str(cfg.get("model", "")),
+            temperature=0.2,
+            allowed_tools=[],
+            limits=AgentLimits(),
+            execution_mode="approval",
+        )
+
+
+def _version_settings(config: dict[str, Any]) -> AgentSettings:
+    try:
+        return AgentSettings.model_validate(config)
+    except ValidationError:
+        raise UnprocessableError("the Agent Version's configuration is not valid") from None
+
+
+class AgentService:
+    def __init__(
+        self,
+        session: Session,
+        scope: OrgScope,
+        registry: ToolRegistry,
+        resolver: ProviderResolver,
+        separation_check: SeparationCheck,
+    ) -> None:
+        self._db = session
+        self._scope = scope
+        self._registry = registry
+        self._resolver = resolver
+        self._separation = separation_check
+        self._agents = AgentRepository(session, scope)
+        self._versions = AgentVersionRepository(session, scope)
+        self._grants = ToolGrantRepository(session, scope)
+        self._audit = AuditLogRepository(session, scope)
+
+    # -- reads ------------------------------------------------------------------------------
+
+    def list_agents(
+        self, *, include_archived: bool = False, limit: int = 100, offset: int = 0
+    ) -> list[AgentResponse]:
+        require(self._scope, Permission.AGENT_READ)
+        rows = self._agents.page(include_archived=include_archived, limit=limit, offset=offset)
+        return [self._response(row) for row in rows]
+
+    def get(self, agent_id: uuid.UUID) -> AgentResponse:
+        require(self._scope, Permission.AGENT_READ)
+        return self._response(self._load(agent_id))
+
+    def list_versions(
+        self, agent_id: uuid.UUID, *, limit: int = VERSION_PAGE, offset: int = 0
+    ) -> list[AgentVersionResponse]:
+        require(self._scope, Permission.AGENT_READ)
+        self._load(agent_id)
+        rows = self._versions.page(agent_id, limit=limit, offset=offset)
+        # each row is diffed against the version before it (one extra row at the page's end)
+        previous = {
+            r.version: r for r in self._versions.page(agent_id, limit=limit + 1, offset=offset)
+        }
+        return [self._version_response(r, previous.get(r.version - 1)) for r in rows]
+
+    def get_version(self, agent_id: uuid.UUID, number: int) -> AgentVersionResponse:
+        require(self._scope, Permission.AGENT_READ)
+        self._load(agent_id)
+        row = self._versions.by_number(agent_id, number)
+        if row is None:
+            raise NotFoundError("agent version")
+        return self._version_response(row, self._versions.by_number(agent_id, number - 1))
+
+    # -- Draft ------------------------------------------------------------------------------
+
+    def create(self, body: AgentSettings) -> AgentResponse:
+        require(self._scope, Permission.AGENT_WRITE)
+        self._check_tools_exist(body)
+        if self._agents.count() >= MAX_AGENTS_PER_ORGANIZATION:
+            raise ConflictError("agent limit reached")
+        if self._agents.find_by_name(body.name) is not None:
+            raise ConflictError("an Agent with this name already exists")
+        row = self._agents.add(
+            name=body.name,
+            description=body.description,
+            config=body.model_dump(mode="json"),
+            created_by_id=self._scope.user_id,
+        )
+        self._audit.record(
+            "agent.created", "agent", resource_id=row.id, details={"name": body.name}
+        )
+        self._commit_unique_name()
+        return self._response(row)
+
+    def save_draft(
+        self, agent_id: uuid.UUID, body: AgentSettings, expected_revision: int | None
+    ) -> AgentResponse:
+        require(self._scope, Permission.AGENT_WRITE)
+        if expected_revision is None:
+            raise PreconditionRequiredError
+        self._check_tools_exist(body)
+        row = self._lock(agent_id)
+        if row.revision != expected_revision:
+            self._db.rollback()
+            raise DraftConflictError
+        self._write_draft(row, body)
+        self._commit_unique_name()
+        return self._response(row)
+
+    def restore(self, agent_id: uuid.UUID, number: int) -> AgentResponse:
+        """Copy an old Agent Version into the Draft. History is not touched."""
+        require(self._scope, Permission.AGENT_WRITE)
+        row = self._lock(agent_id)
+        version = self._versions.by_number(agent_id, number)
+        if version is None:
+            raise NotFoundError("agent version")
+        self._write_draft(row, _version_settings(version.config))
+        self._audit.record(
+            "agent.restored", "agent", resource_id=row.id, details={"version": number}
+        )
+        self._commit_unique_name()
+        return self._response(row)
+
+    # -- publish ----------------------------------------------------------------------------
+
+    def publish(self, agent_id: uuid.UUID, change_note: str | None) -> AgentVersionResponse:
+        require(self._scope, Permission.AGENT_WRITE)
+        row = self._lock(agent_id)
+        if row.status != "active":
+            raise ConflictError("an archived Agent cannot be published")
+        settings = _strict(row)
+        self._check_publishable(settings)
+        number = self._versions.latest_number(agent_id) + 1
+        version = self._versions.add(
+            agent_id=agent_id,
+            version=number,
+            config=settings.model_dump(mode="json"),
+            published_by_id=self._scope.user_id,
+            change_note=change_note,
+        )
+        self._audit.record(
+            "agent.published",
+            "agent",
+            resource_id=agent_id,
+            details={"version": number, "version_id": str(version.id)},
+        )
+        self._db.commit()
+        return self._version_response(version, self._versions.by_number(agent_id, number - 1))
+
+    def _check_publishable(self, settings: AgentSettings) -> None:
+        """The stricter, publish-time rules (the save-time ones already hold for the Draft)."""
+        tools = settings.allowed_tools
+        if len(set(tools)) != len(tools):
+            dupes = sorted({t for t in tools if tools.count(t) > 1})
+            raise AgentPublishError("DUPLICATE_TOOL", "a tool is listed twice", dupes)
+        granted = self._grants.names()
+        missing = [t for t in tools if t not in granted]
+        if missing:
+            raise AgentPublishError(
+                "TOOL_NOT_GRANTED",
+                "a tool is not granted to this organization; ask an Admin to enable it",
+                missing,
+            )
+        effective = effective_tools(tools, granted)
+        if settings.execution_mode == "autonomous":
+            risky = sensitive_tools(self._registry, effective)
+            if risky:
+                raise AgentPublishError(
+                    "SENSITIVE_TOOL_IN_AUTONOMOUS_MODE",
+                    "Autonomous mode cannot use a Sensitive Tool: switch mode or remove it",
+                    risky,
+                )
+        try:
+            resolved = self._resolver.resolve(
+                self._scope.organization_id, settings.provider, settings.model
+            )
+        except ProviderUnavailableError:
+            raise AgentPublishError(
+                "MODEL_UNAVAILABLE", "the model provider or model does not exist"
+            ) from None
+        if not resolved.structured_output or (tools and not resolved.tool_calling):
+            raise AgentPublishError(
+                "MODEL_CAPABILITY_MISSING", "the model lacks tool calling or structured output"
+            )
+        problems = self._separation(self._registry, effective)  # ADR-031 hook
+        if problems:
+            raise AgentPublishError("SEPARATION_CHECK_FAILED", "; ".join(problems), effective)
+
+    # -- archive and delete -------------------------------------------------------------------
+
+    def archive(self, agent_id: uuid.UUID) -> AgentResponse:
+        require(self._scope, Permission.AGENT_WRITE)
+        row = self._lock(agent_id)
+        if row.status != "archived":
+            row.status = "archived"
+            self._audit.record("agent.archived", "agent", resource_id=row.id)
+        self._db.commit()
+        return self._response(row)
+
+    def delete(self, agent_id: uuid.UUID) -> None:
+        """Only an Agent that was never published (so never referenced). Published versions are
+        immutable history (database triggers), so an Agent that has any is archived instead."""
+        require(self._scope, Permission.AGENT_DELETE)
+        row = self._lock(agent_id)
+        if self._agents.is_referenced(agent_id) or self._versions.count(agent_id) > 0:
+            self._db.rollback()
+            raise AgentInUseError
+        self._audit.record("agent.deleted", "agent", resource_id=row.id, details={"name": row.name})
+        self._agents.delete(agent_id)
+        self._db.commit()
+
+    # -- helpers ------------------------------------------------------------------------------
+
+    def _load(self, agent_id: uuid.UUID) -> AgentDefinition:
+        row = self._agents.get(agent_id)
+        if row is None:
+            raise NotFoundError("agent")
+        return row
+
+    def _lock(self, agent_id: uuid.UUID) -> AgentDefinition:
+        row = self._agents.get_for_update(agent_id)
+        if row is None:
+            raise NotFoundError("agent")
+        return row
+
+    def _check_tools_exist(self, body: AgentSettings) -> None:
+        known = set(self._registry.names())
+        unknown = sorted({t for t in body.allowed_tools if t not in known})
+        if unknown:
+            raise UnprocessableError(f"unknown tool: {', '.join(unknown)}")
+
+    def _write_draft(self, row: AgentDefinition, body: AgentSettings) -> None:
+        row.name = body.name
+        row.description = body.description
+        row.config = body.model_dump(mode="json")
+        row.revision += 1
+        self._db.flush()
+
+    def _commit_unique_name(self) -> None:
+        try:
+            self._db.commit()
+        except IntegrityError:
+            self._db.rollback()
+            raise ConflictError("an Agent with this name already exists") from None
+
+    def _response(self, row: AgentDefinition) -> AgentResponse:
+        self._db.refresh(row)
+        return AgentResponse(
+            id=row.id,
+            name=row.name,
+            description=row.description or "",
+            status=row.status,
+            revision=row.revision,
+            draft=_for_display(row),
+            latest_version=self._versions.latest_number(row.id) or None,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+
+    @staticmethod
+    def _version_response(row: AgentVersion, previous: AgentVersion | None) -> AgentVersionResponse:
+        diff: str | None = None
+        if previous is not None:
+            old = str(previous.config.get("system_prompt", "")).splitlines()
+            new = str(row.config.get("system_prompt", "")).splitlines()
+            diff = "\n".join(
+                difflib.unified_diff(
+                    old, new, f"v{previous.version}", f"v{row.version}", lineterm="", n=2
+                )
+            )
+        return AgentVersionResponse(
+            id=row.id,
+            agent_id=row.agent_id,
+            version=row.version,
+            config=_version_settings(row.config),
+            published_by_id=row.published_by_id,
+            change_note=row.change_note,
+            created_at=row.created_at,
+            prompt_diff=diff,
+        )

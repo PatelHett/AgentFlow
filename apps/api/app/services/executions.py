@@ -374,6 +374,7 @@ class ExecutionService:
             id=row.id,
             workflow_id=row.workflow_id,
             workflow_version_id=row.workflow_version_id,
+            agent_id=row.agent_id,
             trigger_type=row.trigger_type,
             temporal_workflow_id=row.temporal_workflow_id,
             status=row.status,

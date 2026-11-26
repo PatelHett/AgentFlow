@@ -21,6 +21,10 @@ class AgentConfig(BaseModel):
     timeout_seconds: float = Field(default=60.0, gt=0)  # overall wall-clock bound for a run
     tool_timeout_seconds: float = Field(default=10.0, gt=0)  # bound per tool invocation
     model: str | None = None  # None -> the provider's default model
+    temperature: float | None = None  # None -> the provider's default
+    # ADR-020 Agent limits. None / 0 keep the historical behaviour (no tool-call cap, no retry).
+    max_tool_calls: int | None = Field(default=None, ge=0)  # tool calls attempted per run
+    max_retries: int = Field(default=0, ge=0)  # malformed output / transient provider errors only
 
 
 class AgentUsage(BaseModel):

@@ -1,0 +1,486 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { getMe } from "@/lib/apiClient";
+
+import {
+  AgentApiError,
+  archiveAgent,
+  getAgent,
+  listTools,
+  listVersions,
+  publishAgent,
+  restoreVersion,
+  runPlayground,
+  saveDraft,
+  type AgentDto,
+  type AgentLimits,
+  type AgentSettings,
+  type AgentVersionDto,
+  type ExecutionMode,
+  type ToolDto,
+} from "./agentApi";
+import { Playground } from "./components/Playground";
+import { ToolPermissions } from "./components/ToolPermissions";
+import { VersionHistory } from "./components/VersionHistory";
+import {
+  LIMIT_MAXIMA,
+  draftProblems,
+  looksLikeSecret,
+  publishMessage,
+  sameSettings,
+  sensitiveSelected,
+} from "./model";
+
+const WRITE_ROLES = new Set(["owner", "admin", "editor"]);
+
+const LIMIT_LABELS: Record<keyof AgentLimits, string> = {
+  max_tool_calls: "Max tool calls",
+  max_retries: "Max retries",
+  timeout_seconds: "Timeout (seconds)",
+  delegation_depth: "Delegation depth",
+};
+
+export interface AgentScreenProps {
+  organizationId: string;
+  agentId: string;
+}
+
+export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
+  const [agent, setAgent] = useState<AgentDto | null>(null);
+  const [draft, setDraft] = useState<AgentSettings | null>(null);
+  const [versions, setVersions] = useState<AgentVersionDto[]>([]);
+  const [tools, setTools] = useState<ToolDto[]>([]);
+  const [role, setRole] = useState("viewer");
+  const [changeNote, setChangeNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [conflict, setConflict] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  const fetchAll = useCallback(
+    async () =>
+      Promise.all([
+        getAgent(organizationId, agentId),
+        listVersions(organizationId, agentId),
+        listTools(organizationId),
+        getMe(),
+      ]),
+    [organizationId, agentId],
+  );
+
+  const apply = useCallback(
+    ([loaded, history, catalogue, me]: Awaited<ReturnType<typeof fetchAll>>) => {
+      setAgent(loaded);
+      setDraft(loaded.draft);
+      setVersions(history);
+      setTools(catalogue);
+      setRole(me.memberships.find((m) => m.organization_id === organizationId)?.role ?? "viewer");
+      setConflict(false);
+    },
+    [organizationId],
+  );
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        apply(await fetchAll());
+      } catch {
+        setError("The Agent could not be loaded.");
+      }
+    })();
+  }, [fetchAll, apply]);
+
+  const dirty = useMemo(
+    () => agent !== null && draft !== null && !sameSettings(agent.draft, draft),
+    [agent, draft],
+  );
+  const problems = useMemo(() => (draft ? draftProblems(draft) : []), [draft]);
+
+  if (error && agent === null)
+    return (
+      <main className="mx-auto max-w-3xl p-6">
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      </main>
+    );
+  if (agent === null || draft === null)
+    return (
+      <main className="mx-auto max-w-3xl p-6">
+        <p>Loading...</p>
+      </main>
+    );
+
+  const canWrite = WRITE_ROLES.has(role);
+  const archived = agent.status === "archived";
+  const readOnly = !canWrite;
+  const sensitive = sensitiveSelected(draft, tools);
+  const autonomousConflict = draft.execution_mode === "autonomous" && sensitive.length > 0;
+  const edit = (changes: Partial<AgentSettings>) => {
+    setDraft({ ...draft, ...changes });
+    setNotice("");
+  };
+  const setLimit = (key: keyof AgentLimits, raw: string) => {
+    edit({ limits: { ...draft.limits, [key]: raw === "" ? 0 : Number(raw) } });
+  };
+
+  /** Run a server action: one request in flight, errors shown in plain language. */
+  const act = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (caught) {
+      if (caught instanceof AgentApiError && caught.code === "draft_conflict") {
+        setConflict(true);
+      } else if (caught instanceof AgentApiError) {
+        setError(publishMessage(caught.code, caught.tools, caught.message));
+      } else {
+        setError("The request failed.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async (): Promise<AgentDto> => {
+    const saved = await saveDraft(organizationId, agent.id, draft, agent.revision);
+    setAgent(saved);
+    setDraft(saved.draft);
+    return saved;
+  };
+
+  const onSave = () =>
+    act(async () => {
+      await save();
+      setNotice("Draft saved. Nothing that runs has changed until you publish.");
+    });
+
+  const onPublish = () =>
+    act(async () => {
+      if (dirty) await save();
+      const version = await publishAgent(organizationId, agent.id, changeNote.trim() || null);
+      setChangeNote("");
+      setVersions(await listVersions(organizationId, agent.id));
+      setAgent(await getAgent(organizationId, agent.id));
+      setNotice(`Published version ${String(version.version)}.`);
+    });
+
+  const onRestore = (version: number) =>
+    act(async () => {
+      const restored = await restoreVersion(organizationId, agent.id, version);
+      setAgent(restored);
+      setDraft(restored.draft);
+      setNotice(
+        `Version ${String(version)} was copied into the Draft. Publish to make it current.`,
+      );
+    });
+
+  const onArchive = () =>
+    act(async () => {
+      const archivedAgent = await archiveAgent(organizationId, agent.id);
+      setAgent(archivedAgent);
+      setNotice("Agent archived: it cannot be newly referenced or published; versions still run.");
+    });
+
+  return (
+    <main className="mx-auto max-w-3xl space-y-8 p-6">
+      <header className="space-y-1">
+        <Link href="/agents" className="text-sm text-muted-foreground hover:underline">
+          All Agents
+        </Link>
+        <h1 className="text-2xl font-semibold">{agent.name}</h1>
+        <p role="status" className="text-sm text-muted-foreground">
+          {agent.latest_version === null
+            ? "Draft (never published)"
+            : `Latest published: version ${String(agent.latest_version)}`}
+          {" · "}
+          {dirty ? "Unsaved changes" : "All changes saved"}
+          {archived ? " · Archived" : ""}
+        </p>
+      </header>
+
+      {readOnly && (
+        <p className="rounded-md border p-3 text-sm">
+          You have read-only access. Editors and above can change this Agent.
+        </p>
+      )}
+      {conflict && (
+        <div role="alert" className="space-y-2 rounded-md border border-destructive p-3 text-sm">
+          <p>Someone else changed this Agent; reload.</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void (async () => {
+                try {
+                  apply(await fetchAll());
+                } catch {
+                  setError("The Agent could not be reloaded.");
+                }
+              })();
+            }}
+          >
+            Reload
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      {notice && <p className="text-sm text-emerald-800">{notice}</p>}
+
+      <section aria-labelledby="basic-heading" className="space-y-3">
+        <h2 id="basic-heading" className="text-lg font-medium">
+          Basic info
+        </h2>
+        <div className="space-y-1.5">
+          <Label htmlFor="agent-name">Name</Label>
+          <Input
+            id="agent-name"
+            value={draft.name}
+            disabled={readOnly}
+            onChange={(event) => {
+              edit({ name: event.target.value });
+            }}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="agent-description">Description</Label>
+          <Textarea
+            id="agent-description"
+            value={draft.description}
+            disabled={readOnly}
+            onChange={(event) => {
+              edit({ description: event.target.value });
+            }}
+          />
+        </div>
+      </section>
+
+      <section aria-labelledby="prompt-heading" className="space-y-3">
+        <h2 id="prompt-heading" className="text-lg font-medium">
+          System prompt
+        </h2>
+        <Textarea
+          aria-label="System prompt"
+          className="min-h-40 font-mono"
+          value={draft.system_prompt}
+          disabled={readOnly}
+          onChange={(event) => {
+            edit({ system_prompt: event.target.value });
+          }}
+        />
+        <p className="text-xs text-muted-foreground">
+          Stored and shown as plain text. A prompt cannot grant permissions: Tool access comes only
+          from the Tool permissions below.
+        </p>
+        {looksLikeSecret(draft.system_prompt) && (
+          <p role="alert" className="text-sm text-amber-800">
+            This prompt looks like it contains a secret (a key, token or password). Prompts must
+            contain no secrets: remove it.
+          </p>
+        )}
+        <h3 className="text-sm font-medium">Version history</h3>
+        <VersionHistory
+          versions={versions}
+          canWrite={canWrite}
+          busy={busy}
+          onRestore={(version) => {
+            void onRestore(version);
+          }}
+        />
+      </section>
+
+      <section aria-labelledby="model-heading" className="space-y-3">
+        <h2 id="model-heading" className="text-lg font-medium">
+          Model
+        </h2>
+        <div className="grid grid-cols-3 gap-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="agent-provider">Provider</Label>
+            <Input
+              id="agent-provider"
+              value={draft.provider}
+              disabled={readOnly}
+              onChange={(event) => {
+                edit({ provider: event.target.value });
+              }}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="agent-model">Model</Label>
+            <Input
+              id="agent-model"
+              value={draft.model}
+              disabled={readOnly}
+              onChange={(event) => {
+                edit({ model: event.target.value });
+              }}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="agent-temperature">Temperature</Label>
+            <Input
+              id="agent-temperature"
+              type="number"
+              step="0.1"
+              min={0}
+              max={2}
+              value={draft.temperature}
+              disabled={readOnly}
+              onChange={(event) => {
+                edit({ temperature: Number(event.target.value) });
+              }}
+            />
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Capability flags (tool calling, structured output) are checked when you publish.
+        </p>
+      </section>
+
+      <section aria-labelledby="tools-heading" className="space-y-3">
+        <h2 id="tools-heading" className="sr-only">
+          Tools
+        </h2>
+        <ToolPermissions
+          catalogue={tools}
+          selected={draft.allowed_tools}
+          mode={draft.execution_mode}
+          readOnly={readOnly}
+          onToggle={(tool) => {
+            edit({
+              allowed_tools: draft.allowed_tools.includes(tool)
+                ? draft.allowed_tools.filter((t) => t !== tool)
+                : [...draft.allowed_tools, tool],
+            });
+          }}
+        />
+      </section>
+
+      <section aria-labelledby="limits-heading" className="space-y-3">
+        <h2 id="limits-heading" className="text-lg font-medium">
+          Execution limits
+        </h2>
+        <div className="grid grid-cols-2 gap-3">
+          {(Object.keys(LIMIT_LABELS) as (keyof AgentLimits)[]).map((key) => (
+            <div key={key} className="space-y-1.5">
+              <Label htmlFor={`limit-${key}`}>{LIMIT_LABELS[key]}</Label>
+              <Input
+                id={`limit-${key}`}
+                type="number"
+                min={0}
+                max={LIMIT_MAXIMA[key]}
+                value={draft.limits[key]}
+                disabled={readOnly}
+                onChange={(event) => {
+                  setLimit(key, event.target.value);
+                }}
+              />
+              <p className="text-xs text-muted-foreground">Maximum {LIMIT_MAXIMA[key]}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <fieldset className="space-y-2" disabled={readOnly}>
+        <legend className="text-lg font-medium">Execution mode</legend>
+        {(
+          [
+            ["approval", "Approval (default)", "Sensitive Tools pause for a person's approval."],
+            ["autonomous", "Autonomous", "Non-sensitive Tools only. Sensitive Tools are rejected."],
+          ] as [ExecutionMode, string, string][]
+        ).map(([value, label, help]) => (
+          <label key={value} className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="execution-mode"
+              checked={draft.execution_mode === value}
+              onChange={() => {
+                edit({ execution_mode: value });
+              }}
+            />
+            <span>
+              {label}
+              <span className="block text-xs text-muted-foreground">{help}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+
+      <Playground
+        dirty={dirty}
+        disabled={readOnly || problems.length > 0}
+        onRun={(input) => runPlayground(organizationId, agent.id, input)}
+      />
+
+      {problems.length > 0 && (
+        <ul aria-label="Problems" className="list-disc pl-5 text-sm text-destructive">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+
+      {canWrite && (
+        <section aria-label="Actions" className="space-y-3 border-t pt-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="change-note">Change note (optional)</Label>
+            <Input
+              id="change-note"
+              value={changeNote}
+              maxLength={500}
+              onChange={(event) => {
+                setChangeNote(event.target.value);
+              }}
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || !dirty || problems.length > 0}
+              onClick={() => {
+                void onSave();
+              }}
+            >
+              Save Draft
+            </Button>
+            <Button
+              type="button"
+              disabled={busy || archived || problems.length > 0 || autonomousConflict}
+              onClick={() => {
+                void onPublish();
+              }}
+            >
+              Publish
+            </Button>
+            {!archived && (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  void onArchive();
+                }}
+              >
+                Archive
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
+    </main>
+  );
+}

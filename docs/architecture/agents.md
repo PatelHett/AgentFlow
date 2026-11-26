@@ -1,0 +1,84 @@
+# Agent configuration and versioning (ADR-020)
+
+An Agent is an organization-owned object with ONE editable Draft and immutable, numbered Agent Versions published from it. `agent.run` Nodes (ADR-019) reference an Agent **Version** by id, never the live Agent, so editing a prompt can never change a saved Workflow or a past Execution.
+
+## Data model (migration `0011`)
+
+| Table / column                                  | Purpose                                                                                                                                                                                                                                                          |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_definitions.config`                      | the Draft (`AgentSettings` JSON). `name` and `description` columns stay authoritative and unique per organization                                                                                                                                                |
+| `agent_definitions.revision`                    | Draft counter for optimistic concurrency (starts at 1, +1 on every Draft write)                                                                                                                                                                                  |
+| `agent_definitions.status`                      | `active` / `archived`                                                                                                                                                                                                                                            |
+| `agent_versions`                                | immutable: `id`, `agent_id`, `organization_id`, `version` (unique per agent), `config`, `published_by_id`, `change_note`, `created_at`. Composite FK `(agent_id, organization_id)`; triggers forbid UPDATE, DELETE, TRUNCATE (`forbid_modification`, as ADR-003) |
+| `workflow_executions.workflow_id / _version_id` | now nullable; `agent_id` added. CHECK `playground_shape`: a `playground` row has an agent and no workflow, every other row the reverse                                                                                                                           |
+| `workflow_executions.trigger_type`              | gains `playground`                                                                                                                                                                                                                                               |
+| `execution_steps.details`                       | holds `agent_version_id`, `agent_id`, `agent_version`, `settings_snapshot` (no schema change)                                                                                                                                                                    |
+
+The migration is reversible and drops no data. Downgrade refuses (with a clear error) when playground executions exist, because execution history is append-only. No backfill: existing `agent_definitions` rows have no versions; their old free-form `config` is shown with defaults and must be fixed and saved before it can be published.
+
+## `AgentSettings` (shared contract)
+
+`packages/tools/src/agentflow_tools/agent_config.py`: name 1-200, description max 2,000, system prompt required max 32 KiB, `provider`, `model`, `temperature` 0.0-2.0, `allowed_tools` (max 20, each must be registered), `limits` and `execution_mode`. Unknown fields are rejected.
+
+| Limit              | Default | Max |
+| ------------------ | ------- | --- |
+| `max_tool_calls`   | 5       | 25  |
+| `max_retries`      | 2       | 5   |
+| `timeout_seconds`  | 120     | 600 |
+| `delegation_depth` | 1       | 2   |
+
+Limits are validated at save time (API), at publish time (the Draft is re-read) and again at run time (the executor validates the stored version, so a hand-edited row cannot exceed a maximum).
+
+## API (`/organizations/{org}/agents`)
+
+| Route                                        | Role                       | Notes                                                                                                                                |
+| -------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST` (collection), `GET` list, `GET /{id}` | Viewer read, Editor create | `GET` returns the Draft, `revision`, `latest_version`                                                                                |
+| `PATCH /{id}/draft`                          | Editor                     | body = full settings; header `If-Match: <revision>` (428 when missing); stale revision is 409 `draft_conflict`, nothing written      |
+| `POST /{id}/publish`                         | Editor                     | creates version N+1 or refuses with 422 and a `code` (below); locks the Draft row so concurrent publishes cannot collide on a number |
+| `GET /{id}/versions[/{n}]`                   | Viewer                     | newest first, 50 at a time; each version carries a unified diff of the system prompt against the previous one                        |
+| `POST /{id}/versions/{n}/restore`            | Editor                     | copies the version into the Draft (revision +1); history is untouched                                                                |
+| `POST /{id}/archive`                         | Editor                     | archived Agents cannot be published; existing versions still run                                                                     |
+| `DELETE /{id}`                               | Admin/Owner                | 409 `agent_in_use` when a Workflow Version references it (or it has published versions): archive instead                             |
+| `POST /{id}/playground`                      | Editor                     | see below                                                                                                                            |
+
+Another organization's Agent is a 404 on every route. Create, publish, restore, archive, delete and playground runs are audit-logged with actor and version.
+
+Publish refusal codes: `TOOL_NOT_GRANTED`, `SENSITIVE_TOOL_IN_AUTONOMOUS_MODE`, `DUPLICATE_TOOL`, `MODEL_UNAVAILABLE`, `MODEL_CAPABILITY_MISSING`, `SEPARATION_CHECK_FAILED` (each with the offending tool names; never prompt content).
+
+`GET /organizations/{org}/tools` gained `sensitive` (the backend's definition: `requires_approval` or a per-input `approval_predicate`, e.g. `http.request`), which the UI shows as the per-Tool indicator.
+
+## Permissions are never read from a prompt
+
+- **Effective tools** = the Agent's tool list ∩ the organization's Grants (∩ the execution's authorization). It is computed at publish (an ungranted Tool refuses publish) and recorded on the Step; at run time `ToolRunner` re-checks the Grant on **every call**, so a revoked Grant fails the call with `ToolDenied`.
+- **Sensitive Tools** always need an approved Approval, in either mode, enforced by `ToolRunner` (the Agent runtime cannot skip it). Approval mode: the `agent.run` step raises `ApprovalNeeded(kind="tool_call")`, the workflow pauses (ADR-014) and the step runs again with the approved request id; the grant is bound to execution, tool and arguments digest and is single use, so a changed call asks again. Autonomous mode: a Sensitive Tool is rejected at publish and, if one is ever present, denied at run time (nobody is asked).
+- The system prompt is stored and shown as plain text (React text nodes, `<pre>`), diffed as text, never rendered as HTML (ADR-031). The editor warns on secret-like strings.
+
+## Worker executor (`agent.run`)
+
+`apps/worker/worker/agent_run.py`. `default_registry(provider_factory, tools, agent_versions)` registers `agent.run` when both a tool runner and an `AgentVersionLoader` are given (`PostgresAgentVersionLoader` in production, `InMemoryAgentVersionLoader` in tests). Node config key: `agent_version_id` (and optional `task`, `connection_id`). The handler:
+
+1. loads the version by id and organization (a missing or foreign id fails the step; archived Agents still load),
+2. validates the stored settings against `AgentSettings`,
+3. resolves the provider/model through `ProviderResolver`,
+4. runs the ADR-010 runtime with `max_tool_calls`, `max_retries`, `timeout_seconds`, temperature and model from the version,
+5. writes `agent_version_id`, `agent_id`, `agent_version` and `settings_snapshot` (provider, model as resolved, temperature, limits, execution mode, effective tools) plus the usage into the Step `details`, on success **and** on failure.
+
+Typed failures (`details.error_code`): `ToolDenied` (`ErrorType.TOOL_DENIED`), `AgentMaxToolCalls`, `AgentTimeout`, `AgentProviderError`, `AgentInvalidOutput` (message never carries raw model output). Retries apply to malformed output and transient provider errors only, inside the LLM call, never to Tool side effects.
+
+Runtime additions (`packages/agent-runtime`): `AgentConfig.max_tool_calls`, `max_retries`, `temperature`; `AgentMaxToolCallsError`. Defaults keep the previous behaviour for `agent.llm`.
+
+## Playground
+
+`POST /agents/{id}/playground {input}` runs the **Draft** inside the API process (interactive, bounded by the Agent's limits). It admits the run against the quotas (ADR-017) and creates a normal `workflow_executions` row with `trigger_type = playground`, `agent_id` and no workflow, plus one step carrying the token usage, so it counts toward the same quotas and appears in Execution history. Read-only Tools run for real through `ToolRunner`. A Sensitive Tool is **never** executed: `PlaygroundGateway` records `would_have_called` (tool and arguments), returns a synthetic `not_executed` result to the model and audits the attempt as denied. No Approval is created and there is no route from a schedule or webhook (the schema forbids a `playground` row with a workflow).
+
+## Integration points for sibling ADRs
+
+- **ADR-019** owns the `agent.run` node type in the schema and the validator. This ADR fixes the config key `agent_version_id`; the validator must check the version exists in the same organization. Until the type is in the schema the workflow validator rejects it (`UNKNOWN_NODE_TYPE`), so the executor is tested by driving the handler directly.
+- **ADR-023** (organization LLM settings): replace `get_provider_resolver` (API, `apps/api/app/api/agents.py`) and the `FactoryProviderResolver` in `worker.registry.default_registry` with a resolver that implements `ProviderResolver.resolve(organization_id, provider, model) -> ResolvedModel` (provider and model as resolved, capability flags, provider instance).
+- **ADR-031** (untrusted content): replace `get_separation_check` (API) with the real private-data / egress separation check implementing `SeparationCheck(registry, effective_tools) -> list[str]`; any returned problem refuses publish with `SEPARATION_CHECK_FAILED`.
+- **ADR-032**: playground executions have `trigger_type = playground`, `workflow_id = NULL`, `agent_id` set; `ExecutionResponse.workflow_id` is now nullable and carries `agent_id`.
+
+## UI
+
+`apps/web/features/agents` (page `/agents/{organizationId}/{agentId}`, list `/agents`): basic info; system prompt editor with version history (author, time, change note, prompt diff, Restore); model configuration; tool permissions with a sensitivity indicator and a "not granted" marker per Tool; execution limits (with maxima); execution mode; Playground; Save Draft, Publish (with change note), Archive. A 409 shows "Someone else changed this Agent; reload". The BFF proxy forwards `If-Match`. Viewers see everything read-only.

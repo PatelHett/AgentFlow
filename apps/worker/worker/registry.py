@@ -33,6 +33,7 @@ from agentflow_tools import (
     ToolRunner,
     approval_arguments,
 )
+from worker.agent_versions import AgentVersionLoader
 from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
 from worker.expressions import ExpressionError, evaluate
@@ -418,7 +419,9 @@ def make_agent_run_handler(runner: AgentVersionRunner) -> NodeHandler:
 
 
 def default_registry(
-    provider_factory: Callable[[], LLMProvider], tools: ToolRunner | None = None
+    provider_factory: Callable[[], LLMProvider],
+    tools: ToolRunner | None = None,
+    agent_versions: AgentVersionLoader | None = None,
 ) -> NodeRegistry:
     registry = NodeRegistry()
     registry.register("trigger.manual", trigger_handler)
@@ -430,4 +433,12 @@ def default_registry(
     registry.register("output", output_handler)
     if tools is not None:
         registry.register("action.tool", make_tool_handler(tools))
+    if tools is not None and agent_versions is not None:
+        # ADR-020; imported here because the executor builds on this module's NodeContext
+        from agentflow_tools.agent_config import FactoryProviderResolver
+        from worker.agent_run import make_agent_run_handler
+
+        # ADR-023 integration point: replace this resolver with the organization-settings one
+        resolver = FactoryProviderResolver(provider_factory)
+        registry.register("agent.run", make_agent_run_handler(agent_versions, resolver, tools))
     return registry

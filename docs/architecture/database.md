@@ -14,6 +14,7 @@ erDiagram
     organizations ||--o{ workflow_executions : "owns"
     organizations ||--o{ execution_steps : "owns"
     organizations ||--o{ agent_definitions : "owns"
+    agent_definitions ||--o{ agent_versions : "publishes (immutable)"
     organizations ||--o{ integration_connections : "owns"
     organizations ||--o{ approval_requests : "owns"
     organizations ||--o{ audit_logs : "owns"
@@ -93,8 +94,19 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         text name "unique per org"
-        jsonb config
+        jsonb config "the editable Draft (ADR-020)"
+        int revision "Draft optimistic concurrency"
+        text status "active|archived"
         uuid created_by_id FK
+    }
+    agent_versions {
+        uuid id PK
+        uuid organization_id FK
+        uuid agent_id FK "composite with organization_id"
+        int version "unique per agent"
+        jsonb config "immutable snapshot"
+        uuid published_by_id FK
+        text change_note
     }
     integration_connections {
         uuid id PK
@@ -127,7 +139,7 @@ erDiagram
     }
 ```
 
-Every organization-owned table carries `organization_id uuid NOT NULL` with a foreign key to `organizations` (a test enforces this). `created_at` and `updated_at` are on every mutable table; the two immutable tables have `created_at` only. Columns shown are the important ones, not every column.
+Every organization-owned table carries `organization_id uuid NOT NULL` with a foreign key to `organizations` (a test enforces this). `created_at` and `updated_at` are on every mutable table; the immutable tables have `created_at` only. `agent_versions` (ADR-020) is immutable; `workflow_executions` rows with `trigger_type = 'playground'` have an `agent_id` and no workflow (see `agents.md`). Columns shown are the important ones, not every column.
 
 ## Design decisions
 

@@ -16,6 +16,7 @@ from agentflow_agents.errors import (
     AgentInternalError,
     AgentInvalidOutputError,
     AgentMaxIterationsError,
+    AgentMaxToolCallsError,
     AgentProviderError,
     AgentTimeoutError,
     AgentToolError,
@@ -35,7 +36,14 @@ from agentflow_agents.models import (
     ToolCall,
     ToolOutcome,
 )
-from agentflow_llm import LLMError, LLMProvider, LLMRequest, LLMStructuredOutputError, Message
+from agentflow_llm import (
+    LLMError,
+    LLMProvider,
+    LLMRequest,
+    LLMStructuredOutputError,
+    LLMTransientError,
+    Message,
+)
 from agentflow_llm.untrusted import (
     INSTRUCTION_HIERARCHY,
     RenderedBlock,
@@ -148,24 +156,40 @@ class Agent[I: BaseModel, O: BaseModel]:
         run = _Run(self._config.name)
 
         async def reason(state: _GraphState) -> _GraphState:
-            try:
-                response = await self._provider.complete_structured(
-                    LLMRequest(
-                        messages=state["messages"],
-                        model=self._config.model,
-                        correlation_id=f"{trace_id}:{run.iterations + 1}" if trace_id else None,
-                    ),
-                    AgentStep,
-                )
-            except LLMStructuredOutputError as exc:
-                run.iterations += 1
-                raise _failed(
-                    run, AgentInvalidOutputError("Model reply is not a valid agent step")
-                ) from exc
-            except LLMError as exc:
-                raise _failed(
-                    run, AgentProviderError(f"LLM provider failed: {type(exc).__name__}")
-                ) from exc
+            attempt = 0
+            while True:
+                try:
+                    response = await self._provider.complete_structured(
+                        LLMRequest(
+                            messages=state["messages"],
+                            model=self._config.model,
+                            temperature=self._config.temperature,
+                            correlation_id=(
+                                f"{trace_id}:{run.iterations + 1}" if trace_id else None
+                            ),
+                        ),
+                        AgentStep,
+                    )
+                except LLMStructuredOutputError as exc:
+                    if attempt < self._config.max_retries:  # ADR-020: re-ask, never re-run tools
+                        attempt += 1
+                        continue
+                    run.iterations += 1
+                    raise _failed(
+                        run, AgentInvalidOutputError("Model reply is not a valid agent step")
+                    ) from exc
+                except LLMTransientError as exc:
+                    if attempt < self._config.max_retries:
+                        attempt += 1
+                        continue
+                    raise _failed(
+                        run, AgentProviderError(f"LLM provider failed: {type(exc).__name__}")
+                    ) from exc
+                except LLMError as exc:
+                    raise _failed(
+                        run, AgentProviderError(f"LLM provider failed: {type(exc).__name__}")
+                    ) from exc
+                break
             run.iterations += 1
             run.usage = run.usage.plus(response.response.usage, response.response.correlation_id)
             step = response.data
@@ -186,6 +210,15 @@ class Agent[I: BaseModel, O: BaseModel]:
             step = state["step"]
             if step is None or step.tool is None:  # unreachable: route only sends tool steps here
                 raise _failed(run, AgentInvalidOutputError("Tool step without a tool"))
+            cap = self._config.max_tool_calls
+            if cap is not None and len(run.tool_calls) >= cap:
+                raise _failed(
+                    run,
+                    AgentMaxToolCallsError(
+                        f"The Agent tried more than its {cap} allowed tool calls "
+                        f"({len(run.tool_calls)} made)"
+                    ),
+                )
             note = await self._call_tool(run, ToolCall(tool=step.tool, arguments=step.arguments))
             messages = [*state["messages"], Message(role="user", content=note)]
             return {"messages": messages, "step": None, "output": None}

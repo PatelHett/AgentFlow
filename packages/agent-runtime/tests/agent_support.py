@@ -46,6 +46,8 @@ def make_agent(
     max_iterations: int = 5,
     timeout_seconds: float = 5.0,
     tool_timeout_seconds: float = 1.0,
+    max_tool_calls: int | None = None,
+    max_retries: int = 0,
 ) -> Agent[SummaryInput, SummaryOutput]:
     config = AgentConfig(
         name="summarizer",
@@ -55,6 +57,8 @@ def make_agent(
         max_iterations=max_iterations,
         timeout_seconds=timeout_seconds,
         tool_timeout_seconds=tool_timeout_seconds,
+        max_tool_calls=max_tool_calls,
+        max_retries=max_retries,
     )
     return Agent(
         config=config,

@@ -6,6 +6,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from agentflow_execution.json_logging import configure_logging
 from app.api import (
+    agents,
     approvals,
     auth,
     billing,
@@ -80,6 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(billing.webhook_router)
     app.include_router(tools.router)
     app.include_router(approvals.router)
+    app.include_router(agents.router)
     return app
 
 

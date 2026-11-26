@@ -3,6 +3,13 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
+from app.services.agent_errors import (
+    AgentInUseError,
+    AgentPublishError,
+    DraftConflictError,
+    PlaygroundUnavailableError,
+    PreconditionRequiredError,
+)
 from app.services.errors import (
     ApprovalConflictError,
     AuthenticationError,
@@ -114,7 +121,44 @@ async def _credentials_unreadable(request: Request, exc: Exception) -> JSONRespo
     )
 
 
+async def _draft_conflict(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        {"detail": "Someone else changed this Agent; reload", "code": "draft_conflict"},
+        status_code=status.HTTP_409_CONFLICT,
+    )
+
+
+async def _agent_in_use(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        {"detail": "the Agent is in use: archive it instead", "code": "agent_in_use"},
+        status_code=status.HTTP_409_CONFLICT,
+    )
+
+
+async def _agent_publish_refused(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, AgentPublishError):
+        raise exc
+    # Codes and tool names are authored here and by the registry, never prompt content.
+    return JSONResponse(
+        {"detail": str(exc), "code": exc.code, "tools": exc.tools},
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(DraftConflictError, _draft_conflict)
+    app.add_exception_handler(AgentInUseError, _agent_in_use)
+    app.add_exception_handler(
+        PlaygroundUnavailableError,
+        _fixed_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "the Playground is unavailable: no LLM provider"
+        ),
+    )
+    app.add_exception_handler(AgentPublishError, _agent_publish_refused)
+    app.add_exception_handler(
+        PreconditionRequiredError,
+        _fixed_response(status.HTTP_428_PRECONDITION_REQUIRED, "If-Match header is required"),
+    )
     app.add_exception_handler(StreamLimitError, _too_many_streams)
     app.add_exception_handler(
         PayloadTooLargeError,

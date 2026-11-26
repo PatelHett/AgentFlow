@@ -95,6 +95,12 @@ class ToolSpec:
     private_data: bool = False
     egress: bool = False
 
+    @property
+    def sensitive(self) -> bool:
+        """The product term Sensitive Tool (ADR-020): it sends, writes or deletes. Declared in
+        trusted code by ``requires_approval`` or a per-input ``approval_predicate``."""
+        return self.requires_approval or self.approval_predicate is not None
+
     def needs_approval(self, data: BaseModel) -> bool:
         if self.approval_predicate is not None:
             return self.approval_predicate(data)
@@ -125,3 +131,4 @@ class ToolDescriptor:
     private_data: bool = False
     egress: bool = False
     content_trust: str = "untrusted"  # every Tool output is Untrusted Content (ADR-031)
+    sensitive: bool = False  # ADR-020: always needs an approved Approval for a sensitive call

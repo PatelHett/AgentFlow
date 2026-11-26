@@ -53,6 +53,7 @@ class ToolRegistry:
             side_effects=spec.side_effects,
             private_data=spec.private_data,
             egress=spec.egress,
+            sensitive=spec.sensitive,
         )
 
     def describe_all(self) -> list[ToolDescriptor]:
