@@ -39,7 +39,9 @@ def list_entries(
 
 @router.delete("", response_model=MemoryDeleted)
 def delete_namespace(
-    scope: ScopeDep, session: SessionDep, namespace: Annotated[str, Query(min_length=1, max_length=64)]
+    scope: ScopeDep,
+    session: SessionDep,
+    namespace: Annotated[str, Query(min_length=1, max_length=64)],
 ) -> MemoryDeleted:
     """Delete a namespace: everything in it the caller may delete."""
     return MemoryService(session, scope).delete_namespace(namespace)

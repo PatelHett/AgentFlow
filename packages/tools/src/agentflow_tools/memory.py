@@ -407,9 +407,7 @@ class _Memory:
             "source_labels": labels,
             "written_by": "agent",
         }
-        replaced = await self.store.write(
-            context.organization_id, ref, data.value, provenance, ttl
-        )
+        replaced = await self.store.write(context.organization_id, ref, data.value, provenance, ttl)
         # the audit row keeps size only; the value never goes into it (ADR-026)
         context.audit_details.update({"size": len(data.value.encode()), "replaced": replaced})
         return MemoryWriteOutput(written=True, replaced=replaced)
@@ -430,7 +428,9 @@ class _Memory:
         )
         return MemoryListOutput(
             entries=[
-                MemoryListEntry(namespace=e.namespace, key=e.key, size=e.size, updated_at=e.updated_at)
+                MemoryListEntry(
+                    namespace=e.namespace, key=e.key, size=e.size, updated_at=e.updated_at
+                )
                 for e in page.entries
             ],
             next_cursor=page.next_cursor,

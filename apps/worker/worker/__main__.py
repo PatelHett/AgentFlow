@@ -13,8 +13,8 @@ from agentflow_tools import ToolRunner
 from worker.agent_versions import PostgresAgentVersionLoader
 from worker.config import WorkerSettings, load_worker_settings
 from worker.connectivity import wait_for_tcp
-from worker.memory_store import PostgresMemoryStore, sweep_forever
 from worker.llm_wiring import build_llm_resolver, environment_provider
+from worker.memory_store import PostgresMemoryStore, sweep_forever
 from worker.postgres_store import PostgresExecutionStore
 from worker.reconcile import reconcile_forever
 from worker.registry import NodeRegistry, default_registry

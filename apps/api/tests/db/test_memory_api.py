@@ -4,14 +4,18 @@ switch, isolation (a 404), audit. Rows are created with SQL: only the Tools writ
 import json
 import uuid
 
+from db_support import Builder
 from fastapi.testclient import TestClient
 from integration_helpers import Org, make_org
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from db_support import Builder
-
-PROVENANCE = {"execution_id": None, "step_id": "n1", "source_labels": ["web"], "written_by": "agent"}
+PROVENANCE = {
+    "execution_id": None,
+    "step_id": "n1",
+    "source_labels": ["web"],
+    "written_by": "agent",
+}
 
 
 def _u(org: Org, suffix: str = "") -> str:

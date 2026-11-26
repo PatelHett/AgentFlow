@@ -2,6 +2,7 @@
 
 import asyncio
 import uuid
+from typing import Any
 
 import pytest
 from memory_support import MemoryWorld
@@ -28,7 +29,9 @@ def world(engine: Engine) -> MemoryWorld:  # noqa: F811
     return MemoryWorld(engine)
 
 
-def _w(key: str = "k", namespace: str = "ns", value: str = "v", scope: str = "session", **x: object):  # type: ignore[no-untyped-def]
+def _w(
+    key: str = "k", namespace: str = "ns", value: str = "v", scope: str = "session", **x: object
+) -> dict[str, object]:
     return {"scope": scope, "namespace": namespace, "key": key, "value": value, **x}
 
 
@@ -79,7 +82,9 @@ async def test_the_session_cap_the_organization_cap_and_concurrent_writers(
 ) -> None:
     execution = world.execution()
     for n in range(200):
-        await world.call("memory.write", _w(namespace=f"n{n % 40}", key=f"k{n}"), execution=execution)
+        await world.call(
+            "memory.write", _w(namespace=f"n{n % 40}", key=f"k{n}"), execution=execution
+        )
     with pytest.raises(MemoryQuotaExceeded, match="session"):
         await world.call("memory.write", _w(namespace="n1", key="extra"), execution=execution)
 
@@ -96,7 +101,9 @@ async def test_the_session_cap_the_organization_cap_and_concurrent_writers(
     results = await asyncio.gather(
         *[
             world.call(
-                "memory.write", _w(scope="persistent", namespace="race", key=f"r{n}"), execution=execution
+                "memory.write",
+                _w(scope="persistent", namespace="race", key=f"r{n}"),
+                execution=execution,
             )
             for n in range(6)
         ],
@@ -127,9 +134,14 @@ async def test_persistent_entries_expire_after_the_ttl_and_the_sweep_deletes_the
     assert short["expires_at"] < default["expires_at"]
 
     world.age(8)  # the short one is now expired, the default one is not
-    read = lambda key: world.call(  # noqa: E731
-        "memory.read", {"scope": "persistent", "namespace": "ns", "key": key}, execution=execution
-    )
+
+    async def read(key: str) -> dict[str, Any]:
+        return await world.call(
+            "memory.read",
+            {"scope": "persistent", "namespace": "ns", "key": key},
+            execution=execution,
+        )
+
     assert (await read("short"))["found"] is False
     assert (await read("default"))["found"] is True
     listed = await world.call("memory.list", {"scope": "persistent"}, execution=execution)
@@ -139,11 +151,13 @@ async def test_persistent_entries_expire_after_the_ttl_and_the_sweep_deletes_the
     assert world.store.purge_expired() >= 1
     assert world.rows("key = 'short'") == []
     # an expired key can be written again before the sweep ran
-    await world.call("memory.write", _w(scope="persistent", key="again", ttl_days=1), execution=execution)
+    await world.call(
+        "memory.write", _w(scope="persistent", key="again", ttl_days=1), execution=execution
+    )
     world.age(2)
-    assert (await world.call("memory.write", _w(scope="persistent", key="again"), execution=execution))[
-        "replaced"
-    ] is False
+    assert (
+        await world.call("memory.write", _w(scope="persistent", key="again"), execution=execution)
+    )["replaced"] is False
 
 
 async def test_isolation_between_organizations(world: MemoryWorld) -> None:
@@ -161,7 +175,12 @@ async def test_isolation_between_organizations(world: MemoryWorld) -> None:
     with pytest.raises(ToolInputError):  # ids are not part of any Tool input
         await world.call(
             "memory.read",
-            {"scope": "persistent", "namespace": "ns", "key": "k", "organization_id": str(world.org_a)},
+            {
+                "scope": "persistent",
+                "namespace": "ns",
+                "key": "k",
+                "organization_id": str(world.org_a),
+            },
             org=world.org_b,
             execution=theirs,
         )
@@ -212,7 +231,9 @@ async def test_switching_memory_off_fails_every_tool_and_keeps_the_entries(
 async def test_memory_is_off_by_default(world: MemoryWorld) -> None:
     org = world.org_b
     with world.engine.begin() as conn:
-        conn.execute(text("delete from organization_memory_settings where organization_id = :o"), {"o": org})
+        conn.execute(
+            text("delete from organization_memory_settings where organization_id = :o"), {"o": org}
+        )
     with pytest.raises(MemoryDisabled):
         await world.call(
             "memory.list", {"scope": "session"}, org=org, execution=world.execution(org)
@@ -226,7 +247,9 @@ async def test_persistent_writes_and_deletes_need_an_approval_session_writes_do_
     persistent = {"scope": "persistent", "namespace": "ns", "key": "k"}
     with pytest.raises(ApprovalRequiredError):
         await world.runner.run(
-            world.request("memory.write", {**persistent, "value": "v"}, execution=execution, approved=False)
+            world.request(
+                "memory.write", {**persistent, "value": "v"}, execution=execution, approved=False
+            )
         )
     with pytest.raises(ApprovalRequiredError):
         await world.runner.run(
@@ -235,9 +258,10 @@ async def test_persistent_writes_and_deletes_need_an_approval_session_writes_do_
     assert world.rows() == []
 
     session = {"scope": "session", "namespace": "ns", "key": "k"}
-    ask = lambda tool, args: world.runner.needs_approval(  # noqa: E731
-        world.request(tool, args, execution=execution)
-    )
+
+    async def ask(tool: str, args: dict[str, Any]) -> bool:
+        return await world.runner.needs_approval(world.request(tool, args, execution=execution))
+
     assert await ask("memory.write", {**session, "value": "v"}) is False
     assert await ask("memory.delete", session) is False
     assert await ask("memory.write", {**persistent, "value": "v"}) is True
@@ -245,7 +269,9 @@ async def test_persistent_writes_and_deletes_need_an_approval_session_writes_do_
     assert await ask("memory.read", persistent) is False  # reading never needs one
     assert await ask("memory.list", {"scope": "persistent"}) is False
     await world.runner.run(
-        world.request("memory.write", {**session, "value": "v"}, execution=execution, approved=False)
+        world.request(
+            "memory.write", {**session, "value": "v"}, execution=execution, approved=False
+        )
     )
 
 

@@ -96,7 +96,9 @@ class MemoryService:
             raise PermissionDeniedError(f"{self._scope.role.value} may not delete this entry")
         details = {"scope": entry.scope, "namespace": entry.namespace, "key": entry.key}
         self._repo.delete(entry)
-        self._audit.record("memory.entry_deleted", "memory_entry", resource_id=entry_id, details=details)
+        self._audit.record(
+            "memory.entry_deleted", "memory_entry", resource_id=entry_id, details=details
+        )
 
     def delete_namespace(self, namespace: str) -> MemoryDeleted:
         require(self._scope, Permission.MEMORY_READ)
@@ -114,7 +116,9 @@ class MemoryService:
         require(self._scope, Permission.MEMORY_READ)
         row = self._repo.settings()
         if row is None:
-            return MemorySettingsResponse(memory_enabled=False, retention_days=DEFAULT_RETENTION_DAYS)
+            return MemorySettingsResponse(
+                memory_enabled=False, retention_days=DEFAULT_RETENTION_DAYS
+            )
         return MemorySettingsResponse(
             memory_enabled=row.memory_enabled, retention_days=row.retention_days
         )

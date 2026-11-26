@@ -4,8 +4,9 @@ member sees organization-wide entries and their own user-scoped ones; Admin and 
 import datetime as dt
 import uuid
 from collections.abc import Sequence
+from typing import Any, cast
 
-from sqlalchemy import ColumnElement, and_, delete, func, or_, select
+from sqlalchemy import ColumnElement, CursorResult, and_, delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import MemoryEntry, OrganizationMemorySetting
@@ -26,7 +27,10 @@ class MemoryRepository:
         conditions = [e.organization_id == self.scope.organization_id, live]
         if not self.sees_all:
             conditions.append(
-                and_(e.scope == "persistent", or_(e.user_id.is_(None), e.user_id == self.scope.user_id))
+                and_(
+                    e.scope == "persistent",
+                    or_(e.user_id.is_(None), e.user_id == self.scope.user_id),
+                )
             )
         return conditions
 
@@ -78,7 +82,8 @@ class MemoryRepository:
         conditions = [e.organization_id == self.scope.organization_id, e.namespace == namespace]
         if not self.sees_all:
             conditions.append(e.user_id == self.scope.user_id)
-        removed = self.session.execute(delete(e).where(*conditions)).rowcount
+        result = cast(CursorResult[Any], self.session.execute(delete(e).where(*conditions)))
+        removed = result.rowcount
         self.session.expire_all()
         return int(removed)
 

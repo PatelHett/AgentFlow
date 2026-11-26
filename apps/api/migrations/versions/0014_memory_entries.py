@@ -4,6 +4,8 @@ Revision ID: 0014
 Revises: 0013
 """
 
+from typing import Any
+
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
@@ -16,7 +18,7 @@ depends_on = None
 NAME_CHARS = "^[A-Za-z0-9._:/-]+$"
 
 
-def _timestamps() -> list[sa.Column[sa.DateTime]]:
+def _timestamps() -> list[sa.Column[Any]]:
     return [
         sa.Column(
             "created_at",
@@ -134,7 +136,11 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("scope = 'persistent' AND user_id IS NULL"),
     )
-    op.create_index("ix_memory_entries_organization_id_expires_at", "memory_entries", ["organization_id", "expires_at"])
+    op.create_index(
+        "ix_memory_entries_organization_id_expires_at",
+        "memory_entries",
+        ["organization_id", "expires_at"],
+    )
     op.create_index("ix_memory_entries_execution_id", "memory_entries", ["execution_id"])
     op.execute(
         "CREATE TRIGGER trg_memory_entries_set_updated_at BEFORE UPDATE ON "

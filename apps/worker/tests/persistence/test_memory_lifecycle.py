@@ -44,7 +44,9 @@ async def test_persistent_memory_survives_executions_and_user_entries_stay_priva
     await world.call("memory.write", {**mine, "value": "alice only"}, execution=by_alice)
 
     assert (await world.call("memory.read", shared, execution=by_bob))["value"] == "for all"
-    assert (await world.call("memory.read", mine, execution=by_alice_again))["value"] == "alice only"
+    assert (await world.call("memory.read", mine, execution=by_alice_again))[
+        "value"
+    ] == "alice only"
     assert (await world.call("memory.read", mine, execution=by_bob))["found"] is False
     with pytest.raises(MemoryScopeUnavailable):
         await world.call("memory.read", mine, execution=scheduled)

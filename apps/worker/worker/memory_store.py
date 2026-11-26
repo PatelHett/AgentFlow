@@ -81,7 +81,12 @@ class PostgresMemoryStore:
 
     @staticmethod
     def _count(conn: Connection, sql: str, params: dict[str, Any]) -> int:
-        return int(conn.execute(text(f"SELECT count(*) FROM memory_entries WHERE {sql}"), params).scalar_one())
+        return int(
+            conn.execute(
+                text(f"SELECT count(*) FROM memory_entries WHERE {sql}"),  # noqa: S608
+                params,
+            ).scalar_one()
+        )
 
     def _write(
         self,
@@ -103,21 +108,21 @@ class PostgresMemoryStore:
             # an expired entry still holds its unique slot until the sweep: clear it first
             conn.execute(
                 text(
-                    f"DELETE FROM memory_entries WHERE {where} AND namespace = :ns AND key = :k "
+                    f"DELETE FROM memory_entries WHERE {where} AND namespace = :ns AND key = :k "  # noqa: S608 (fragments are constants built here, values are bound)
                     "AND expires_at <= clock_timestamp()"
                 ),
                 identity,
             )
             existing = conn.execute(
-                text(f"SELECT id FROM memory_entries WHERE {where} AND namespace = :ns AND key = :k"),
+                text(
+                    f"SELECT id FROM memory_entries WHERE {where} AND namespace = :ns AND key = :k"  # noqa: S608 (fragments are constants built here, values are bound)
+                ),
                 identity,
             ).scalar_one_or_none()
             if existing is None:
                 self._check_caps(conn, org, ref, where, base)
             expires = (
-                None
-                if ttl_days is None
-                else dt.datetime.now(dt.UTC) + dt.timedelta(days=ttl_days)
+                None if ttl_days is None else dt.datetime.now(dt.UTC) + dt.timedelta(days=ttl_days)
             )
             if existing is not None:
                 conn.execute(
@@ -125,7 +130,13 @@ class PostgresMemoryStore:
                         "UPDATE memory_entries SET value = :v, provenance = cast(:p AS jsonb), "
                         "expires_at = :x WHERE id = :id AND organization_id = :o"
                     ),
-                    {"v": value, "p": _json(_stamp(provenance)), "x": expires, "id": existing, "o": org},
+                    {
+                        "v": value,
+                        "p": _json(_stamp(provenance)),
+                        "x": expires,
+                        "id": existing,
+                        "o": org,
+                    },
                 )
                 return True
             conn.execute(
@@ -152,7 +163,9 @@ class PostgresMemoryStore:
         self, conn: Connection, org: uuid.UUID, ref: MemoryRef, where: str, base: dict[str, Any]
     ) -> None:
         live = f"{where} AND {_LIVE}"
-        in_namespace = self._count(conn, f"{live} AND namespace = :ns", {**base, "ns": ref.namespace})
+        in_namespace = self._count(
+            conn, f"{live} AND namespace = :ns", {**base, "ns": ref.namespace}
+        )
         if in_namespace >= ENTRIES_PER_NAMESPACE:
             raise MemoryQuotaExceeded(
                 f"namespace is full: {in_namespace} of {ENTRIES_PER_NAMESPACE} entries"
@@ -160,9 +173,7 @@ class PostgresMemoryStore:
         if in_namespace == 0:
             namespaces = int(
                 conn.execute(
-                    text(
-                        f"SELECT count(DISTINCT namespace) FROM memory_entries WHERE {live}"
-                    ),
+                    text(f"SELECT count(DISTINCT namespace) FROM memory_entries WHERE {live}"),  # noqa: S608 (fragments are constants built here, values are bound)
                     base,
                 ).scalar_one()
             )
@@ -182,7 +193,9 @@ class PostgresMemoryStore:
             {"o": org},
         ).scalar_one_or_none()
         limit = plan_for(str(plan_key or PlanKey.FREE.value)).max_memory_entries
-        total = self._count(conn, f"organization_id = :o AND scope = 'persistent' AND {_LIVE}", {"o": org})
+        total = self._count(
+            conn, f"organization_id = :o AND scope = 'persistent' AND {_LIVE}", {"o": org}
+        )
         if total >= limit:
             raise MemoryQuotaExceeded(
                 f"the organization's memory is full: {total} of {limit} entries"
@@ -193,7 +206,7 @@ class PostgresMemoryStore:
         with self._engine.connect() as conn:
             row = conn.execute(
                 text(
-                    "SELECT value, provenance FROM memory_entries WHERE organization_id = :o "
+                    "SELECT value, provenance FROM memory_entries WHERE organization_id = :o "  # noqa: S608 (fragments are constants built here, values are bound)
                     f"AND {owner_sql} AND namespace = :ns AND key = :k AND {_LIVE}"
                 ),
                 {"o": org, "ns": ref.namespace, "k": ref.key, **params},
@@ -220,7 +233,7 @@ class PostgresMemoryStore:
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
-                    "SELECT namespace, key, octet_length(value) AS size, updated_at "
+                    "SELECT namespace, key, octet_length(value) AS size, updated_at "  # noqa: S608 (fragments are constants built here, values are bound)
                     f"FROM memory_entries WHERE {sql} ORDER BY namespace, key LIMIT :lim"
                 ),
                 params,
@@ -236,7 +249,7 @@ class PostgresMemoryStore:
             return (
                 conn.execute(
                     text(
-                        "DELETE FROM memory_entries WHERE organization_id = :o "
+                        "DELETE FROM memory_entries WHERE organization_id = :o "  # noqa: S608 (fragments are constants built here, values are bound)
                         f"AND {owner_sql} AND namespace = :ns AND key = :k AND {_LIVE}"
                     ),
                     {"o": org, "ns": ref.namespace, "k": ref.key, **params},

@@ -85,7 +85,11 @@ class MemoryWorld:
             )
 
     def execution(
-        self, org: uuid.UUID | None = None, *, user: uuid.UUID | None = None, status: str = "RUNNING"
+        self,
+        org: uuid.UUID | None = None,
+        *,
+        user: uuid.UUID | None = None,
+        status: str = "RUNNING",
     ) -> uuid.UUID:
         org = org or self.org_a
         with Session(self.engine) as session:
@@ -156,7 +160,7 @@ class MemoryWorld:
             return list(
                 conn.execute(
                     text(
-                        "select * from memory_entries where organization_id in (:wa, :wb) "
+                        "select * from memory_entries where organization_id in (:wa, :wb) "  # noqa: S608 (fragments are constants built here, values are bound)
                         f"and ({where})"
                     ),
                     {"wa": self.org_a, "wb": self.org_b, **params},

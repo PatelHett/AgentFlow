@@ -68,12 +68,23 @@ def _mailbox() -> ToolSpec:
         return _Mailbox(messages=["hello"])
 
     return ToolSpec(
-        "mailbox.read", "read mail", _NoArgs, _Mailbox, handler, side_effects="read", private_data=True
+        "mailbox.read",
+        "read mail",
+        _NoArgs,
+        _Mailbox,
+        handler,
+        side_effects="read",
+        private_data=True,
     )
 
 
 def _agent(
-    llm: MockProvider, runner: ToolRunner, world: MemoryWorld, execution: Any, tools: list[str], **limits: Any  # noqa: ANN401
+    llm: MockProvider,
+    runner: ToolRunner,
+    world: MemoryWorld,
+    execution: Any,
+    tools: list[str],
+    **limits: Any,  # noqa: ANN401
 ) -> tuple[Agent[_In, _Out], AgentRunGateway]:
     gateway = AgentRunGateway(
         runner,
@@ -90,7 +101,11 @@ def _agent(
         approval_request_id=None,
     )
     config = AgentConfig(
-        name="agent-1", system_prompt="You help.", task_prompt="Do it.", allowed_tools=tools, **limits
+        name="agent-1",
+        system_prompt="You help.",
+        task_prompt="Do it.",
+        allowed_tools=tools,
+        **limits,
     )
     return (
         Agent(config=config, provider=llm, gateway=gateway, input_schema=_In, output_schema=_Out),
@@ -182,7 +197,7 @@ def _tool_call(tool: str) -> Any:  # noqa: ANN401
 async def test_every_memory_call_counts_against_the_tool_call_cap(world: MemoryWorld) -> None:
     execution = world.execution()
     llm = MockProvider()
-    for n in range(3):
+    for _ in range(3):
         llm.enqueue(_call("memory.list", {"scope": "session"}))
     agent, _ = _agent(llm, _runner(world), world, execution, ["memory.list"], max_tool_calls=2)
 
@@ -201,7 +216,8 @@ async def test_memory_read_past_the_step_budget_fails(world: MemoryWorld) -> Non
     llm = MockProvider()
     for n in range(5):
         llm.enqueue(_call("memory.read", {"scope": "session", "namespace": "n", "key": f"k{n}"}))
-    agent, _ = _agent(llm, _runner(world), world, execution, ["memory.read"], max_tool_calls=5, max_iterations=10
+    agent, _ = _agent(
+        llm, _runner(world), world, execution, ["memory.read"], max_tool_calls=5, max_iterations=10
     )
 
     with pytest.raises(AgentToolError) as info:
@@ -226,4 +242,6 @@ def _egress() -> ToolSpec:
     async def handler(context: ToolContext, data: Any) -> BaseModel:  # noqa: ANN401
         return _NoArgs()
 
-    return ToolSpec("test.send", "send", _NoArgs, _NoArgs, handler, side_effects="write", egress=True)
+    return ToolSpec(
+        "test.send", "send", _NoArgs, _NoArgs, handler, side_effects="write", egress=True
+    )
