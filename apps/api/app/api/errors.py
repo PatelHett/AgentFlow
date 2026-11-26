@@ -18,6 +18,7 @@ from app.services.errors import (
     InvalidOAuthStateError,
     NotFoundError,
     PermissionDeniedError,
+    PayloadTooLargeError,
     QuotaExceededError,
     StreamLimitError,
     UnprocessableError,
@@ -87,6 +88,10 @@ async def _too_many_streams(request: Request, exc: Exception) -> JSONResponse:
 
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StreamLimitError, _too_many_streams)
+    app.add_exception_handler(
+        PayloadTooLargeError,
+        _fixed_response(status.HTTP_413_CONTENT_TOO_LARGE, "payload too large"),
+    )
     app.add_exception_handler(ApprovalConflictError, _approval_conflict)
     app.add_exception_handler(UnprocessableError, _unprocessable)
     app.add_exception_handler(QuotaExceededError, _quota_exceeded)

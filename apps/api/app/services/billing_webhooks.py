@@ -19,7 +19,7 @@ from app.models.enums import PlanKey
 from app.repositories.billing import BillingRepository
 from app.services.auth import Clock
 from app.services.billing_provider import BillingEvent, BillingProvider
-from app.services.errors import WebhookRejectedError
+from app.services.errors import PayloadTooLargeError, WebhookRejectedError
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ class WebhookService:
 
     def handle(self, raw_body: bytes, signature_header: str | None) -> str:
         if len(raw_body) > MAX_BODY_BYTES:
-            raise WebhookRejectedError("body too large")
+            raise PayloadTooLargeError("body too large")
         event = self._provider.parse_webhook(
             raw_body=raw_body, signature_header=signature_header, now=self._clock()
         )
