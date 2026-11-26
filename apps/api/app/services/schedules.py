@@ -48,7 +48,8 @@ from app.services.auth import Clock
 from app.services.authorization import Permission, require
 from app.services.errors import ConflictError, DispatchError, NotFoundError, UnprocessableError
 from app.services.executions import ExecutionService
-from workflow_validation import IntegrationConnection, ValidationContext, validate
+from app.services.tools import ToolService
+from workflow_validation import validate
 
 log = logging.getLogger(__name__)
 
@@ -461,14 +462,10 @@ class ScheduleService:
             version = self._versions.latest_for_workflow(workflow_id)
             if version is None:
                 raise ConflictError("workflow has no versions to schedule")
-        connections = tuple(
-            IntegrationConnection(
-                id=str(c.id), provider=c.provider, permissions=frozenset(c.scopes or [])
-            )
-            for c in self._connections.list(limit=1000)
-            if c.status == "active"
-        )
-        report = validate(version.definition, ValidationContext(connections=connections))
+        # The same context as the validate endpoint: registered tools, grants, connections and
+        # Agent Versions (otherwise every tool node is reported as UNKNOWN_TOOL).
+        context = ToolService(self._db, self._scope).validation_context(version.definition)
+        report = validate(version.definition, context)
         if not report.valid:
             codes = sorted({i.code.value for i in report.issues if i.severity.value == "error"})
             raise UnprocessableError(f"the workflow version failed validation: {', '.join(codes)}")

@@ -360,6 +360,42 @@ def test_a_workflow_version_that_fails_validation_cannot_be_scheduled(
     assert len(backend.schedules) == 1
 
 
+def test_a_workflow_with_a_granted_tool_node_can_be_scheduled(
+    client: TestClient, alpha: Tenant, session: Session, backend: FakeScheduleBackend
+) -> None:
+    """Regression: scheduling validated without the tool catalogue, so any `action.tool` node
+    was refused with UNKNOWN_TOOL even though the normal validate endpoint accepted it."""
+    tool_node = {
+        "id": "tool",
+        "type": "action.tool",
+        "category": "action",
+        "config": {"tool": "text.transform", "arguments": {"operation": "trim", "text": " hi "}},
+        "inputs": [],
+        "outputs": [],
+        "metadata": {"label": "tool", "description": None, "position": {"x": 0, "y": 0}},
+        "execution": {"timeout_seconds": None, "max_attempts": 1, "retry_backoff_seconds": 0},
+    }
+    definition = {
+        **VALID_DEFINITION,
+        "nodes": [*VALID_DEFINITION["nodes"], tool_node],
+        "edges": [{"id": "e1", "source": "start", "target": "tool", "source_handle": None}],
+    }
+    version = add_version(session, alpha.org, alpha.workflow, 2, definition)
+    session.execute(
+        text(
+            "insert into organization_tool_grants (organization_id, tool_name, granted_by_id) "
+            "values (:o, 'text.transform', (select id from users limit 1))"
+        ),
+        {"o": alpha.org},
+    )
+    session.commit()
+
+    response = create(client, alpha, version_id=str(version), name="with-tool")
+
+    assert response.status_code == 201, response.text
+    assert len(backend.schedules) == 1
+
+
 def test_a_workflow_without_versions_or_an_unknown_workflow_cannot_be_scheduled(
     client: TestClient, alpha: Tenant, build: Builder
 ) -> None:
