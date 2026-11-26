@@ -7,6 +7,8 @@ import { useEffect, useState, type SyntheticEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { bundlesApi } from "@/features/bundles/api";
+import { ExportButton } from "@/features/bundles/ExportButton";
 import {
   ApiError,
   createWorkflow,
@@ -65,6 +67,12 @@ export default function WorkflowsPage() {
           <Link href="/agents" className="text-muted-foreground hover:underline">
             Agents
           </Link>
+          <Link href="/templates" className="text-muted-foreground hover:underline">
+            Templates
+          </Link>
+          <Link href="/import" className="text-muted-foreground hover:underline">
+            Import
+          </Link>
           <Link href="/settings/llm-providers" className="underline">
             Settings: LLM providers
           </Link>
@@ -113,13 +121,21 @@ export default function WorkflowsPage() {
             <li className="p-3 text-sm text-muted-foreground">No workflows yet.</li>
           )}
           {workflows.map((workflow) => (
-            <li key={workflow.id}>
+            <li key={workflow.id} className="flex items-center justify-between pr-3">
               <Link
                 href={`/editor/${organizationId ?? ""}/${workflow.id}`}
-                className="block p-3 hover:bg-accent"
+                className="block flex-1 p-3 hover:bg-accent"
               >
                 {workflow.name}
               </Link>
+              {organizationId && (
+                <ExportButton
+                  organizationId={organizationId}
+                  workflowId={workflow.id}
+                  name={workflow.name}
+                  api={bundlesApi}
+                />
+              )}
             </li>
           ))}
         </ul>

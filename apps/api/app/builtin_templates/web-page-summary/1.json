@@ -5,16 +5,10 @@
     "title": "Web Page Summary",
     "description": "Fetches the page at a URL you give when you start it and summarises it.",
     "requires": {
-      "tools": [
-        "web.fetch"
-      ],
+      "tools": ["web.fetch"],
       "connections": []
     },
-    "needs_adrs": [
-      19,
-      20,
-      22
-    ]
+    "needs_adrs": [19, 20, 22]
   },
   "bundle": {
     "bundle_schema_version": "1.0",
@@ -187,9 +181,7 @@
         }
       }
     ],
-    "tools": [
-      "web.fetch"
-    ],
+    "tools": ["web.fetch"],
     "integrity": {
       "algorithm": "sha256",
       "hash": "c644077b27f1eaa556bf38bffdaac57b9205ee3373e37560ee2d3ae45da149dd"

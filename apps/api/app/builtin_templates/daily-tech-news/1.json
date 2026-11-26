@@ -5,16 +5,10 @@
     "title": "Daily Tech News",
     "description": "Every day, searches the web for technology news and summarises the relevant results.",
     "requires": {
-      "tools": [
-        "web.search"
-      ],
+      "tools": ["web.search"],
       "connections": []
     },
-    "needs_adrs": [
-      19,
-      20,
-      21
-    ]
+    "needs_adrs": [19, 20, 21]
   },
   "bundle": {
     "bundle_schema_version": "1.0",
@@ -255,9 +249,7 @@
         }
       }
     ],
-    "tools": [
-      "web.search"
-    ],
+    "tools": ["web.search"],
     "integrity": {
       "algorithm": "sha256",
       "hash": "22c6e2912f5d29ed26e6448079ac5e9f3aad9c8e7e4c047e208254bcc32fefc1"

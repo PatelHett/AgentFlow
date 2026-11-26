@@ -89,6 +89,8 @@ export function publishMessage(code: string | null, tools: string[], fallback: s
       return "The model provider is not configured. Add it under Settings: LLM providers.";
     case "MODEL_MISSING_CAPABILITY":
       return "The model lacks tool calling or structured output.";
+    case "REVIEW_CONFIRMATION_REQUIRED":
+      return "This Agent was imported. Read its system prompt, then confirm that you did before publishing.";
     case "SEPARATION_CHECK_FAILED":
       return "An Agent cannot hold a private-data Tool and an egress Tool together without an Owner or Admin override.";
     default:

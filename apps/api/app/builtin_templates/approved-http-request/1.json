@@ -8,10 +8,7 @@
       "tools": [],
       "connections": []
     },
-    "needs_adrs": [
-      5,
-      14
-    ]
+    "needs_adrs": [5, 14]
   },
   "bundle": {
     "bundle_schema_version": "1.0",

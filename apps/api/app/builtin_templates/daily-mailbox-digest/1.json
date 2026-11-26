@@ -5,17 +5,10 @@
     "title": "Daily Mailbox Digest",
     "description": "Every day, summarises the newest unread Messages.",
     "requires": {
-      "tools": [
-        "mailbox.read"
-      ],
-      "connections": [
-        "mailbox"
-      ]
+      "tools": ["mailbox.read"],
+      "connections": ["mailbox"]
     },
-    "needs_adrs": [
-      19,
-      20
-    ]
+    "needs_adrs": [19, 20]
   },
   "bundle": {
     "bundle_schema_version": "1.0",
@@ -192,9 +185,7 @@
         }
       }
     ],
-    "tools": [
-      "mailbox.read"
-    ],
+    "tools": ["mailbox.read"],
     "integrity": {
       "algorithm": "sha256",
       "hash": "054da40b489c3944a03e042c1a64038947e3d9ec9ef7a327e3525365bcf59b53"

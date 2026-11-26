@@ -5,17 +5,10 @@
     "title": "Unread Message Summary",
     "description": "Reads the newest unread Messages and summarises them.",
     "requires": {
-      "tools": [
-        "mailbox.read"
-      ],
-      "connections": [
-        "mailbox"
-      ]
+      "tools": ["mailbox.read"],
+      "connections": ["mailbox"]
     },
-    "needs_adrs": [
-      19,
-      20
-    ]
+    "needs_adrs": [19, 20]
   },
   "bundle": {
     "bundle_schema_version": "1.0",
@@ -189,9 +182,7 @@
         }
       }
     ],
-    "tools": [
-      "mailbox.read"
-    ],
+    "tools": ["mailbox.read"],
     "integrity": {
       "algorithm": "sha256",
       "hash": "37567d9c9274a864b45233b5b925b7724311256c2c19b72d8c86029ebf831b36"
