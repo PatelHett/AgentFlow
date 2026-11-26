@@ -610,6 +610,7 @@ def _step_response(s: ExecutionStep) -> StepResponse:
     lite = {**details, "tool_call_count": len(details.get("tool_calls") or [])}
     base = _step_summary(s, in_bytes, out_bytes, lite)
     snapshot = details.get("settings_snapshot")
+    evaluation = details.get("evaluation")
     return StepResponse(
         **base.model_dump(),
         input=inp if in_bytes is not None and in_bytes <= PAYLOAD_CAP_BYTES else None,
@@ -623,6 +624,7 @@ def _step_response(s: ExecutionStep) -> StepResponse:
         tool_calls=_tool_calls(details),
         agent_version_id=_opt_str(details.get("agent_version_id")),
         settings_snapshot=redact(snapshot) if isinstance(snapshot, dict) else None,
+        evaluation=redact(evaluation) if isinstance(evaluation, dict) else None,
     )
 
 

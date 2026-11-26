@@ -451,6 +451,30 @@ export function Inspector({
           </dl>
         )}
 
+        {tab === "attempts" && detail?.evaluation != null && (
+          <section className="mb-3 space-y-1 text-sm">
+            <ol aria-label="Evaluation attempts" className="space-y-1">
+              {detail.evaluation.attempts.map((a, index) => (
+                <li key={index} className="rounded-md border p-2">
+                  {`Attempt ${String(a.attempt)} · ${a.phase === "generation" ? "Agent run" : "Evaluator"}${
+                    a.verdict !== null ? ` · ${a.verdict}` : ""
+                  } · ${String(a.tokens)} tokens`}
+                  {a.reasons.length > 0 && (
+                    <span className="block text-xs text-muted-foreground">
+                      {escapeText(a.reasons.join("; "))}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+            {detail.evaluation.outcome === "exhausted_returned_unverified" && (
+              <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                Unverified: the last output failed the rubric
+              </p>
+            )}
+          </section>
+        )}
+
         {tab === "attempts" && (
           <ol aria-label="Attempts" className="space-y-2">
             {attempts.map((a) => {

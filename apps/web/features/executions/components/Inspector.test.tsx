@@ -105,6 +105,40 @@ describe("Inspector", () => {
     expect(within(panel).getByText("Final failure")).toBeInTheDocument();
   });
 
+  it("shows each Agent attempt and Evaluator call of one Step with the unverified flag (ADR-027)", async () => {
+    const step = info({ node_id: "write", attempt: 1, status: "COMPLETED" });
+    api.getStepDetail.mockResolvedValue(
+      detailOf(step, {
+        evaluation: {
+          outcome: "exhausted_returned_unverified",
+          verified: false,
+          attempts: [
+            { attempt: 1, phase: "generation", prompt_tokens: 10, completion_tokens: 5 },
+            {
+              attempt: 1,
+              phase: "evaluation",
+              verdict: "fail",
+              reasons: ["<b>rude</b>"],
+              prompt_tokens: 7,
+              completion_tokens: 3,
+            },
+          ],
+        },
+      }),
+    );
+    open([step]);
+
+    await userEvent.click(screen.getByRole("tab", { name: "Attempts and errors" }));
+
+    const list = await screen.findByRole("list", { name: "Evaluation attempts" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Attempt 1 · Agent run · 15 tokens");
+    expect(rows[1]).toHaveTextContent("Attempt 1 · Evaluator · fail · 10 tokens");
+    expect(rows[1]).toHaveTextContent("<b>rude</b>"); // plain text, never markup
+    expect(screen.getByText("Unverified: the last output failed the rubric")).toBeInTheDocument();
+  });
+
   it("a waiting Step shows the waiting state and offers no action", async () => {
     const waiting = info({ node_id: "ask", status: "WAITING_APPROVAL", finished_at: null });
     api.getStepDetail.mockResolvedValue(

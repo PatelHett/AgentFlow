@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from execution_support import ORG, Harness, InMemoryExecutionStore, linear, node, running_worker
+from temporalio.client import WorkflowFailureError
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
 
@@ -109,6 +110,28 @@ async def test_the_attempts_of_one_step_are_visible_in_its_row(rig: Rig) -> None
         (2, "evaluation"),
     ]
     assert row.output is not None and row.output["evaluation"]["verified"] is True
+
+
+async def test_a_failed_step_keeps_the_usage_of_every_attempt_and_the_typed_error(
+    rig: Rig,
+) -> None:
+    for _ in range(2):
+        rig.llm.enqueue(final(answer="rude"), prompt_tokens=10, completion_tokens=5)
+        rig.llm.enqueue(verdict("fail", ["rude"]), prompt_tokens=7, completion_tokens=3)
+
+    request = rig.harness.request(rig.workflow())
+    handle = await rig.harness.start(request)
+    with pytest.raises(WorkflowFailureError):
+        await handle.result()
+
+    assert rig.harness.store.statuses[request.execution_id] == ExecutionStatus.FAILED
+    row = rig.harness.store.steps[(request.execution_id, "write", 1)]
+    assert row.status is StepStatus.FAILED
+    assert row.error is not None and "rubric" in row.error["message"]
+    assert row.details is not None
+    assert (row.details["prompt_tokens"], row.details["completion_tokens"]) == (34, 16)
+    assert row.details["error_code"] == "EvaluationFailed"
+    assert rig.harness.store.attempts(request.execution_id, "write") == 1  # not retried
 
 
 async def test_a_worker_retry_does_not_run_the_recorded_attempts_again(rig: Rig) -> None:

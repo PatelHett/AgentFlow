@@ -152,6 +152,38 @@ def test_step_detail_returns_redacted_payloads_and_tool_calls(
     assert call["arguments"] == {"q": "cats"} and call["result"] is None
 
 
+def test_step_detail_exposes_the_evaluator_attempts_redacted_and_in_order(
+    client: TestClient, session: Session, alpha: Fixture
+) -> None:
+    """ADR-027: one Step, every Agent attempt and Evaluator call, for the ADR-032 inspector."""
+    execution = new_execution(session, alpha)
+    attempts = [
+        {"attempt": 1, "phase": "generation", "output": {"api_key": "sk-live-abcdefghijklmnop"}},
+        {"attempt": 1, "phase": "evaluation", "verdict": "fail", "reasons": ["rude"]},
+    ]
+    step = add_step(
+        session,
+        alpha,
+        execution,
+        "agent",
+        details={
+            "evaluation": {"outcome": "exhausted_failed", "verified": False, "attempts": attempts}
+        },
+    )
+    plain = add_step(session, alpha, execution, "plain", offset=1)
+
+    body = get(client, alpha, f"/{execution}/steps/{step}").json()
+
+    assert "sk-live" not in json.dumps(body)
+    evaluation = body["evaluation"]
+    assert evaluation["outcome"] == "exhausted_failed" and evaluation["verified"] is False
+    assert [(a["attempt"], a["phase"]) for a in evaluation["attempts"]] == [
+        (1, "generation"),
+        (1, "evaluation"),
+    ]
+    assert get(client, alpha, f"/{execution}/steps/{plain}").json()["evaluation"] is None
+
+
 def test_a_payload_over_64_kib_is_previewed_and_fetched_in_full_on_demand(
     client: TestClient, session: Session, alpha: Fixture
 ) -> None:

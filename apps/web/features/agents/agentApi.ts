@@ -7,6 +7,8 @@ export interface AgentLimits {
   max_retries: number;
   timeout_seconds: number;
   delegation_depth: number;
+  /** ADR-027: the Step's token pool (every attempt and Evaluator call); absent = not limited. */
+  max_tokens?: number;
 }
 
 /** The Draft and every Agent Version hold exactly this. */
