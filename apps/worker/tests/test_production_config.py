@@ -38,6 +38,7 @@ def test_the_database_url_can_come_from_a_secret_file(
 ) -> None:
     url = f"postgresql+psycopg://agentflow:{STRONG}@postgres:5432/agentflow"
     (tmp_path / "agentflow_database_url").write_text(url + "\n")
+    monkeypatch.chdir(tmp_path)  # a developer's .env must not shadow the secret files
     monkeypatch.setenv("AGENTFLOW_SECRETS_DIR", str(tmp_path))
     monkeypatch.delenv("AGENTFLOW_DATABASE_URL", raising=False)  # env outranks secret files
     monkeypatch.setenv("AGENTFLOW_ENVIRONMENT", "production")

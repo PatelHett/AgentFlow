@@ -71,6 +71,7 @@ def test_secrets_are_read_from_files_in_the_secrets_directory(
 ) -> None:
     (tmp_path / "agentflow_auth_signing_key").write_text(STRONG_KEY + "\n")
     (tmp_path / "agentflow_database_url").write_text(STRONG_DB + "\n")
+    monkeypatch.chdir(tmp_path)  # a developer's .env must not shadow the secret files
     monkeypatch.setenv("AGENTFLOW_SECRETS_DIR", str(tmp_path))
     monkeypatch.delenv("AGENTFLOW_DATABASE_URL", raising=False)  # env outranks secret files
     monkeypatch.setenv("AGENTFLOW_ENVIRONMENT", "production")
