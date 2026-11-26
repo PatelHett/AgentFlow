@@ -33,6 +33,7 @@ def _response(descriptor: ToolDescriptor, enabled: bool) -> ToolResponse:
         description=descriptor.description,
         enabled=enabled,
         requires_approval=descriptor.requires_approval,
+        sensitive=descriptor.sensitive,
         idempotent=descriptor.idempotent,
         side_effects=descriptor.side_effects,
         connection_kind=descriptor.connection_kind,

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from agentflow_tools import ToolRegistry
 from agentflow_tools.agent_config import (
     MAX_AGENTS_PER_ORGANIZATION,
+    AgentLimits,
     AgentSettings,
     ProviderResolver,
     ProviderUnavailableError,
@@ -38,14 +39,46 @@ from app.services.errors import ConflictError, NotFoundError, UnprocessableError
 VERSION_PAGE = 50
 
 
-def _settings(config: dict[str, Any]) -> AgentSettings:
+def _row_config(row: AgentDefinition) -> dict[str, Any]:
+    """The Draft as stored; the columns are authoritative for name and description."""
+    return {**row.config, "name": row.name, "description": row.description or ""}
+
+
+def _strict(row: AgentDefinition) -> AgentSettings:
     try:
-        return AgentSettings.model_validate(config)
+        return AgentSettings.model_validate(_row_config(row))
     except ValidationError:
         # a pre-ADR-020 row whose config was never a valid Draft
         raise UnprocessableError(
             "the Agent's configuration is not valid; edit and save it"
         ) from None
+
+
+def _for_display(row: AgentDefinition) -> AgentSettings:
+    """Like ``_strict`` but never fails: an old free-form row is shown with defaults so that it can
+    be opened, fixed and saved. Publishing and running still use the strict reading."""
+    try:
+        return AgentSettings.model_validate(_row_config(row))
+    except ValidationError:
+        cfg = row.config
+        return AgentSettings.model_construct(
+            name=row.name,
+            description=row.description or "",
+            system_prompt=str(cfg.get("system_prompt", "")),
+            provider=str(cfg.get("provider", "openai")),
+            model=str(cfg.get("model", "")),
+            temperature=0.2,
+            allowed_tools=[],
+            limits=AgentLimits(),
+            execution_mode="approval",
+        )
+
+
+def _version_settings(config: dict[str, Any]) -> AgentSettings:
+    try:
+        return AgentSettings.model_validate(config)
+    except ValidationError:
+        raise UnprocessableError("the Agent Version's configuration is not valid") from None
 
 
 class AgentService:
@@ -143,7 +176,7 @@ class AgentService:
         version = self._versions.by_number(agent_id, number)
         if version is None:
             raise NotFoundError("agent version")
-        self._write_draft(row, _settings(version.config))
+        self._write_draft(row, _version_settings(version.config))
         self._audit.record(
             "agent.restored", "agent", resource_id=row.id, details={"version": number}
         )
@@ -157,7 +190,7 @@ class AgentService:
         row = self._lock(agent_id)
         if row.status != "active":
             raise ConflictError("an archived Agent cannot be published")
-        settings = _settings(row.config)
+        settings = _strict(row)
         self._check_publishable(settings)
         number = self._versions.latest_number(agent_id) + 1
         version = self._versions.add(
@@ -280,7 +313,7 @@ class AgentService:
             description=row.description or "",
             status=row.status,
             revision=row.revision,
-            draft=_settings(row.config),
+            draft=_for_display(row),
             latest_version=self._versions.latest_number(row.id) or None,
             created_at=row.created_at,
             updated_at=row.updated_at,
@@ -301,7 +334,7 @@ class AgentService:
             id=row.id,
             agent_id=row.agent_id,
             version=row.version,
-            config=_settings(row.config),
+            config=_version_settings(row.config),
             published_by_id=row.published_by_id,
             change_note=row.change_note,
             created_at=row.created_at,

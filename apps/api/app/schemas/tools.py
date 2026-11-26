@@ -6,6 +6,7 @@ class ToolResponse(BaseModel):
     description: str
     enabled: bool  # the organization-level grant
     requires_approval: bool
+    sensitive: bool  # sends, writes or deletes: always needs an approved Approval (ADR-020)
     idempotent: bool
     side_effects: str
     connection_kind: str | None

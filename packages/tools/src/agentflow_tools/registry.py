@@ -51,6 +51,7 @@ class ToolRegistry:
             connection_kind=spec.connection_kind,
             connection_providers=PROVIDERS_BY_KIND.get(spec.connection_kind or "", ()),
             side_effects=spec.side_effects,
+            sensitive=spec.sensitive,
         )
 
     def describe_all(self) -> list[ToolDescriptor]:

@@ -329,6 +329,8 @@ class PlaygroundService:
     @staticmethod
     def _settings(row: AgentDefinition) -> AgentSettings:
         try:
-            return AgentSettings.model_validate(row.config)
+            return AgentSettings.model_validate(
+                {**row.config, "name": row.name, "description": row.description or ""}
+            )
         except ValueError:
             raise UnprocessableError("the Agent's configuration is not valid") from None

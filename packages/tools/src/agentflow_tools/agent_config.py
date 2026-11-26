@@ -67,7 +67,7 @@ class AgentSettings(BaseModel):
 def is_sensitive(spec: ToolSpec) -> bool:
     """A Sensitive Tool sends, writes or deletes: the trusted registration says so (the
     ``requires_approval`` flag, or a per-input predicate such as ``http.request``'s)."""
-    return spec.requires_approval or spec.approval_predicate is not None
+    return spec.sensitive
 
 
 def sensitive_tools(registry: ToolRegistry, names: Iterable[str]) -> list[str]:

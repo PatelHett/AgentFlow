@@ -115,7 +115,7 @@ def test_concurrent_draft_saves_the_second_gets_409_and_nothing_is_written(
 def test_saving_without_if_match_is_refused(client: TestClient, build_org: Org) -> None:
     agent = create(client, build_org)
 
-    response = client.put(
+    response = client.patch(
         _u(build_org, f"/{agent['id']}/draft"),
         headers=build_org.headers["editor"],
         json=agent["draft"],

@@ -97,7 +97,7 @@ def get_agent(agent_id: uuid.UUID, service: ServiceDep) -> AgentResponse:
     return service.get(agent_id)
 
 
-@router.put("/{agent_id}/draft", response_model=AgentResponse)
+@router.patch("/{agent_id}/draft", response_model=AgentResponse)
 def save_draft(
     agent_id: uuid.UUID,
     body: AgentSettings,

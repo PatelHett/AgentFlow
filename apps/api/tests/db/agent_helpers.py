@@ -39,7 +39,7 @@ def save(
     client: TestClient, org: Org, agent: dict[str, Any], role: str = "editor", **changes: Any
 ) -> Any:  # noqa: ANN401
     body = {**agent["draft"], **changes}
-    return client.put(
+    return client.patch(
         agent_url(org, f"/{agent['id']}/draft"),
         headers={**org.headers[role], "If-Match": str(agent["revision"])},
         json=body,

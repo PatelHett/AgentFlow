@@ -1,0 +1,160 @@
+/** Browser-side client for the Agent API (ADR-020). Calls go through the Next.js proxy. */
+
+export type ExecutionMode = "approval" | "autonomous";
+
+export interface AgentLimits {
+  max_tool_calls: number;
+  max_retries: number;
+  timeout_seconds: number;
+  delegation_depth: number;
+}
+
+/** The Draft and every Agent Version hold exactly this. */
+export interface AgentSettings {
+  name: string;
+  description: string;
+  system_prompt: string;
+  provider: string;
+  model: string;
+  temperature: number;
+  allowed_tools: string[];
+  limits: AgentLimits;
+  execution_mode: ExecutionMode;
+}
+
+export interface AgentDto {
+  id: string;
+  name: string;
+  description: string;
+  status: "active" | "archived";
+  /** Sent back as If-Match when saving the Draft. */
+  revision: number;
+  draft: AgentSettings;
+  latest_version: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentVersionDto {
+  id: string;
+  agent_id: string;
+  version: number;
+  config: AgentSettings;
+  published_by_id: string | null;
+  change_note: string | null;
+  created_at: string;
+  /** Unified diff of the system prompt against the previous version (null for version 1). */
+  prompt_diff: string | null;
+}
+
+export interface ToolDto {
+  name: string;
+  description: string;
+  /** The organization-level Grant. */
+  enabled: boolean;
+  requires_approval: boolean;
+  /** Sends, writes or deletes: the backend always requires an approved Approval for it. */
+  sensitive: boolean;
+  side_effects: string;
+}
+
+export interface WouldHaveCalled {
+  tool: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface PlaygroundResult {
+  execution_id: string;
+  status: "COMPLETED" | "FAILED";
+  output: Record<string, unknown> | null;
+  error: string | null;
+  error_type: string | null;
+  tool_calls: { tool: string; outcome: string; executed: boolean }[];
+  would_have_called: WouldHaveCalled[];
+}
+
+/** A failed call, with the machine-readable parts the API sends (never prompt content). */
+export class AgentApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+    readonly tools: string[],
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`/api/backend${path}`, {
+    ...init,
+    credentials: "same-origin",
+    headers: {
+      ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+      ...(init.headers as Record<string, string> | undefined),
+    },
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as {
+      detail?: unknown;
+      code?: unknown;
+      tools?: unknown;
+    };
+    throw new AgentApiError(
+      response.status,
+      typeof body.code === "string" ? body.code : null,
+      Array.isArray(body.tools) ? body.tools.filter((t): t is string => typeof t === "string") : [],
+      typeof body.detail === "string" ? body.detail : `Request failed (${String(response.status)})`,
+    );
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+const base = (organizationId: string) => `/organizations/${organizationId}/agents`;
+
+export const listAgents = (organizationId: string, includeArchived = false) =>
+  call<AgentDto[]>(`${base(organizationId)}?include_archived=${String(includeArchived)}`);
+
+export const getAgent = (organizationId: string, agentId: string) =>
+  call<AgentDto>(`${base(organizationId)}/${agentId}`);
+
+export const createAgent = (organizationId: string, settings: AgentSettings) =>
+  call<AgentDto>(base(organizationId), { method: "POST", body: JSON.stringify(settings) });
+
+export const saveDraft = (
+  organizationId: string,
+  agentId: string,
+  settings: AgentSettings,
+  revision: number,
+) =>
+  call<AgentDto>(`${base(organizationId)}/${agentId}/draft`, {
+    method: "PATCH",
+    headers: { "if-match": String(revision) },
+    body: JSON.stringify(settings),
+  });
+
+export const publishAgent = (organizationId: string, agentId: string, changeNote: string | null) =>
+  call<AgentVersionDto>(`${base(organizationId)}/${agentId}/publish`, {
+    method: "POST",
+    body: JSON.stringify({ change_note: changeNote }),
+  });
+
+export const listVersions = (organizationId: string, agentId: string) =>
+  call<AgentVersionDto[]>(`${base(organizationId)}/${agentId}/versions`);
+
+export const restoreVersion = (organizationId: string, agentId: string, version: number) =>
+  call<AgentDto>(`${base(organizationId)}/${agentId}/versions/${String(version)}/restore`, {
+    method: "POST",
+  });
+
+export const archiveAgent = (organizationId: string, agentId: string) =>
+  call<AgentDto>(`${base(organizationId)}/${agentId}/archive`, { method: "POST" });
+
+export const runPlayground = (organizationId: string, agentId: string, input: string) =>
+  call<PlaygroundResult>(`${base(organizationId)}/${agentId}/playground`, {
+    method: "POST",
+    body: JSON.stringify({ input }),
+  });
+
+export const listTools = (organizationId: string) =>
+  call<ToolDto[]>(`/organizations/${organizationId}/tools`);

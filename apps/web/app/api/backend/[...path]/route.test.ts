@@ -103,6 +103,15 @@ describe("backend proxy: which requests reach the API", () => {
     expect(sent.hash).toBe("");
   });
 
+  it("forwards If-Match so an Agent Draft save keeps its optimistic-concurrency precondition", async () => {
+    await call("PATCH", ["organizations", "o1", "agents", "a1", "draft"], {
+      headers: { "if-match": "3" },
+      body: "{}",
+    });
+
+    expect(upstreamCalls[0]?.init.headers).toMatchObject({ "if-match": "3" });
+  });
+
   it("forwards the query string and the bearer token", async () => {
     await call("GET", ["organizations", "o1", "workflows"], { search: "?limit=5&after=7" });
 

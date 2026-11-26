@@ -90,6 +90,12 @@ class ToolSpec:
     connection_kind: ConnectionKind | None = None  # needs a connection of this kind
     side_effects: Literal["none", "read", "write"] = "none"
 
+    @property
+    def sensitive(self) -> bool:
+        """The product term Sensitive Tool (ADR-020): it sends, writes or deletes. Declared in
+        trusted code by ``requires_approval`` or a per-input ``approval_predicate``."""
+        return self.requires_approval or self.approval_predicate is not None
+
     def needs_approval(self, data: BaseModel) -> bool:
         if self.approval_predicate is not None:
             return self.approval_predicate(data)
@@ -117,3 +123,4 @@ class ToolDescriptor:
     connection_kind: str | None
     connection_providers: tuple[str, ...]  # providers that satisfy connection_kind
     side_effects: str
+    sensitive: bool = False  # ADR-020: always needs an approved Approval for a sensitive call

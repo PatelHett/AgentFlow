@@ -31,6 +31,9 @@ async function forward(
   };
   if (token) headers["authorization"] = `Bearer ${token}`;
   if (body !== undefined) headers["content-type"] = "application/json";
+  // ADR-020: optimistic concurrency on an Agent Draft is a precondition the API must see.
+  const ifMatch = request.headers.get("if-match");
+  if (ifMatch !== null) headers["if-match"] = ifMatch;
   // Each decoded segment is re-encoded: a `?`, `#` or `%` inside one must stay path data.
   const path = segments.map(encodeURIComponent).join("/");
   return fetch(`${apiUrl()}/${path}${request.nextUrl.search}`, {
