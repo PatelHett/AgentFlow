@@ -190,6 +190,24 @@ async def test_fail_fast_stops_the_remaining_items_and_fails_the_execution(
     assert statuses["loop[2]/b1"] is StepStatus.FAILED
 
 
+async def test_fail_fast_cancels_the_iterations_that_are_still_running(harness: Harness) -> None:
+    handler = Items(delays={0: 5.0, 1: 5.0, 2: 0.2}, fail_on=2)
+    harness.registry.register("action.transform", handler)
+    request = harness.request(
+        run_graph(loop(concurrency=3)), trigger_input={"items": [0, 1, 2, 3]}
+    )
+    handle = await harness.start(request)
+
+    with pytest.raises(WorkflowFailureError):
+        await asyncio.wait_for(handle.result(), timeout=60)
+
+    statuses = harness.store.step_statuses(request.execution_id)
+    assert statuses["loop[2]/b1"] is StepStatus.FAILED
+    assert statuses["loop[0]/b1"] is StepStatus.CANCELLED
+    assert statuses["loop[1]/b1"] is StepStatus.CANCELLED
+    assert "loop[3]/b1" not in statuses
+
+
 async def test_continue_completes_with_the_failures_listed_in_results(harness: Harness) -> None:
     handler = Items(fail_on=1)
     harness.registry.register("action.transform", handler)
