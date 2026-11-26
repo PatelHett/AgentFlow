@@ -28,6 +28,7 @@ from agentflow_execution import (
     workflow_id_for,
 )
 from agentflow_llm import MockProvider
+from worker.errors import TransientError
 from worker.registry import NodeContext, NodeResult, default_registry
 from worker.store import StepStatus
 
@@ -312,3 +313,42 @@ async def test_retries_are_bounded_and_exhaustion_fails_the_execution(harness: H
     assert store.statuses[request.execution_id] is ExecutionStatus.FAILED
     assert (store.errors[request.execution_id] or {})["type"] == "ActivityFailed"
     assert store.step_statuses(request.execution_id)["flaky"] is StepStatus.FAILED
+
+
+async def test_an_unclassified_exception_is_a_bug_and_is_not_retried(harness: Harness) -> None:
+    calls = 0
+
+    async def buggy(ctx: NodeContext) -> NodeResult:
+        nonlocal calls
+        calls += 1
+        raise KeyError("programming error")
+
+    harness.registry.register("action.transform", buggy)
+    request = harness.request(linear(flaky_node(max_attempts=3)))
+
+    with pytest.raises(WorkflowFailureError):
+        await (await harness.start(request)).result()
+
+    assert calls == 1
+    store = harness.store
+    assert store.statuses[request.execution_id] is ExecutionStatus.FAILED
+    assert (store.errors[request.execution_id] or {})["type"] == "ActivityFailed"
+    assert store.step_statuses(request.execution_id)["flaky"] is StepStatus.FAILED
+
+
+async def test_an_explicitly_transient_error_is_retried(harness: Harness) -> None:
+    calls = 0
+
+    async def transient(ctx: NodeContext) -> NodeResult:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise TransientError("rate limited")
+        return NodeResult(output={"ok": True})
+
+    harness.registry.register("action.transform", transient)
+
+    _, result = await harness.run(linear(flaky_node(max_attempts=3)))
+
+    assert result.status == ExecutionStatus.COMPLETED
+    assert calls == 2

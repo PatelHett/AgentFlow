@@ -21,7 +21,7 @@ from worker.approvals import (
     RequestApprovalInput,
     SettleApprovalInput,
 )
-from worker.errors import ExecutionNotFoundError, NodeExecutionError
+from worker.errors import ExecutionNotFoundError, NodeExecutionError, TransientError
 from worker.messages import (
     BeginInput,
     CloseStepsInput,
@@ -198,7 +198,13 @@ class ExecutionActivities:
             await asyncio.to_thread(
                 self._store.fail_step, org, execution_id, node.id, attempt, error
             )
-            raise ApplicationError(error["message"], type=ErrorType.ACTIVITY_FAILED.value) from exc
+            raise ApplicationError(
+                error["message"],
+                type=ErrorType.ACTIVITY_FAILED.value,
+                # Only failures known to be transient are retried; anything else is a bug that
+                # another attempt would repeat.
+                non_retryable=not isinstance(exc, TransientError | OSError),
+            ) from exc
         details = {**(result.details or {})}
         if data.ref.trace_id is not None:
             details["trace_id"] = data.ref.trace_id
