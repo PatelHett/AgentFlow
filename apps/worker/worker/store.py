@@ -164,7 +164,7 @@ class ExecutionStore(Protocol):
         execution_id: uuid.UUID,
         node_ids: list[str],
         reasons: dict[str, str] | None = None,
-        structure: dict[str, Any] | None = None,
+        structures: dict[str, dict[str, Any]] | None = None,
     ) -> None: ...
 
     def step_id(

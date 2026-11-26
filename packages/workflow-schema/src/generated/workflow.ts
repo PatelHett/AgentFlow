@@ -311,29 +311,7 @@ export interface BranchConditionNode {
  * via the `definition` "BranchConditionConfig".
  */
 export interface BranchConditionConfig {
-  cases?:
-    | [BranchCase]
-    | [BranchCase, BranchCase]
-    | [BranchCase, BranchCase, BranchCase]
-    | [BranchCase, BranchCase, BranchCase, BranchCase]
-    | [BranchCase, BranchCase, BranchCase, BranchCase, BranchCase]
-    | [BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase]
-    | [BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase]
-    | [BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase]
-    | [BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase, BranchCase]
-    | [
-        BranchCase,
-        BranchCase,
-        BranchCase,
-        BranchCase,
-        BranchCase,
-        BranchCase,
-        BranchCase,
-        BranchCase,
-        BranchCase,
-        BranchCase
-      ]
-    | null;
+  cases?: BranchCase[] | null;
   expression?: string | null;
 }
 /**

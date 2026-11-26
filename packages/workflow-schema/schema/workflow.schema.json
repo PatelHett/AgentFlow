@@ -115,8 +115,6 @@
               "items": {
                 "$ref": "#/$defs/BranchCase"
               },
-              "maxItems": 10,
-              "minItems": 1,
               "type": "array"
             },
             {

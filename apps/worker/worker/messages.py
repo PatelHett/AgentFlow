@@ -131,6 +131,7 @@ class SkippedInput(_Message):
     node_ids: list[str] = Field(default_factory=list)
     reasons: dict[str, str] = Field(default_factory=dict)  # ADR-024: node id -> skip reason
     iteration: IterationInfo | None = None  # the body Steps of one iteration
+    parents: dict[str, str] = Field(default_factory=dict)  # skipped node -> its Branch
 
 
 class ReconcileInput(_Message):

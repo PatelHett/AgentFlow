@@ -262,13 +262,16 @@ class InMemoryExecutionStore:
         execution_id: uuid.UUID,
         node_ids: list[str],
         reasons: dict[str, str] | None = None,
-        structure: dict[str, Any] | None = None,
+        structures: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         for node_id in node_ids:
             reason = (reasons or {}).get(node_id, "branch not taken")
             self.steps.setdefault(
                 (execution_id, node_id, 1),
-                StepRow(StepStatus.SKIPPED, details={"skip_reason": reason, **(structure or {})}),
+                StepRow(
+                    StepStatus.SKIPPED,
+                    details={"skip_reason": reason, **((structures or {}).get(node_id) or {})},
+                ),
             )
 
     def step_id(

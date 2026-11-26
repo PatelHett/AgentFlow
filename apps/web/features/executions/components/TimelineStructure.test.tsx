@@ -82,7 +82,7 @@ describe("Timeline structure (ADR-024)", () => {
   it("nests the iterations under the For-Each in index order and counts failures", () => {
     render(<Harness steps={structured} initiallyExpanded={["node:loop"]} />);
 
-    const rows = screen.getAllByRole("row").map((r) => r.textContent ?? "");
+    const rows = screen.getAllByRole("row").map((r) => r.textContent);
     const loop = rows.findIndex((t) => t.includes("loop") && !t.includes("loop["));
     const body = rows.flatMap((t, i) => (t.includes("loop[") ? [i] : []));
     expect(body).toHaveLength(3);

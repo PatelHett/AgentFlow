@@ -119,6 +119,10 @@ async def test_the_first_true_case_is_chosen_and_the_other_paths_are_skipped(
         StepStatus.SKIPPED,
     )
     assert skip_reason(harness, request, "a") == "branch_not_taken"
+    # ADR-032: the unchosen path is listed under the Branch that did not take it
+    branch_id = harness.store.step_ids[(request.execution_id, "br")]
+    skipped = harness.store.steps[(request.execution_id, "a", 1)]
+    assert (skipped.details or {})["parent_step_id"] == str(branch_id)
 
 
 async def test_else_runs_when_no_case_matches(harness: Harness) -> None:

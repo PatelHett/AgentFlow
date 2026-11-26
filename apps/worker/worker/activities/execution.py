@@ -377,13 +377,21 @@ class ExecutionActivities:
 
     @activity.defn(name=RECORD_SKIPPED)
     async def record_skipped_steps(self, data: SkippedInput) -> None:
+        org, execution_id = data.ref.organization_id, data.ref.execution_id
+        structure = _structure(data.iteration)
+        structures: dict[str, dict[str, Any]] = {n: dict(structure) for n in data.node_ids}
+        for node_id, branch_key in data.parents.items():
+            # ADR-032: an unchosen path is listed under the Branch that did not take it
+            parent = await asyncio.to_thread(self._store.step_id, org, execution_id, branch_key)
+            if parent is not None and node_id in structures:
+                structures[node_id] = {**structures[node_id], "parent_step_id": str(parent)}
         await asyncio.to_thread(
             self._store.record_skipped,
-            data.ref.organization_id,
-            data.ref.execution_id,
+            org,
+            execution_id,
             data.node_ids,
             data.reasons or None,
-            _structure(data.iteration) or None,
+            structures,
         )
 
     @activity.defn(name=START_FOR_EACH)

@@ -124,14 +124,16 @@ class BranchConditionConfig(_Model):
     expression: Annotated[str, Field(min_length=1)] | None = Field(
         default=None, exclude_if=lambda v: v is None
     )
-    cases: tuple[BranchCase, ...] | None = Field(
-        default=None, min_length=1, max_length=MAX_BRANCH_CASES, exclude_if=lambda v: v is None
-    )
+    # 1 to MAX_BRANCH_CASES cases, checked below (a JSON Schema item bound would become a huge
+    # tuple union in the generated TypeScript)
+    cases: tuple[BranchCase, ...] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def _one_form(self) -> "BranchConditionConfig":
         if (self.expression is None) == (self.cases is None):
             raise ValueError("a Branch needs either expression or cases, not both and not none")
+        if self.cases is not None and not 1 <= len(self.cases) <= MAX_BRANCH_CASES:
+            raise ValueError(f"a Branch has 1 to {MAX_BRANCH_CASES} cases")
         return self
 
 

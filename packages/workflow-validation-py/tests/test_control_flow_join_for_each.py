@@ -168,6 +168,15 @@ def test_item_references_work_in_the_body_and_are_rejected_outside() -> None:
     assert "ITEM_OUTSIDE_FOR_EACH" in {i.code.value for i in validate(outside, tool_ctx).issues}
 
 
+def test_a_branch_with_more_than_ten_cases_is_rejected() -> None:
+    many = node(
+        "br",
+        "condition.branch",
+        {"cases": [{"name": f"c{i}", "expression": "true"} for i in range(11)]},
+    )
+    assert "INVALID_NODE_CONFIG" in codes(graph([trigger(), many], [edge("start", "br")]))
+
+
 def test_body_nodes_are_validated_like_top_level_nodes() -> None:
     bad = for_each([node("b1", "action.transform", {})], [])
     assert "MISSING_REQUIRED_FIELD" in codes(graph([trigger(), bad], [edge("start", "loop")]))

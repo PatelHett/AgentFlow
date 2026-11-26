@@ -565,7 +565,7 @@ class PostgresExecutionStore:
         execution_id: uuid.UUID,
         node_ids: list[str],
         reasons: dict[str, str] | None = None,
-        structure: dict[str, Any] | None = None,
+        structures: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         if not node_ids:
             return
@@ -579,7 +579,7 @@ class PostgresExecutionStore:
                 "status": StepStatus.SKIPPED.value,
                 "details": {
                     "skip_reason": reasons.get(node_id, SKIP_REASON_BRANCH),
-                    **(structure or {}),
+                    **((structures or {}).get(node_id) or {}),
                 },
             }
             for node_id in node_ids

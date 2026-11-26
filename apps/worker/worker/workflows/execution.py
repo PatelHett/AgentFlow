@@ -398,10 +398,35 @@ class ExecutionWorkflow:
                 node_ids=[run.prefix + i for i in order],
                 reasons={run.prefix + i: run.skipped[i] for i in order},
                 iteration=run.iteration,
+                parents=self._branch_parents(run, order),
             ),
             start_to_close_timeout=STATE_TIMEOUT,
             retry_policy=STATE_RETRY,
         )
+
+    @staticmethod
+    def _branch_parents(run: _Run, skipped: list[str]) -> dict[str, str]:
+        """For each top-level node skipped because a Branch did not choose its edge, that Branch
+        (ADR-032 lists the unchosen path under it). Iteration Steps stay under their For-Each."""
+        if run.iteration is not None:
+            return {}
+        parents: dict[str, str] = {}
+        for node_id in skipped:
+            if run.skipped[node_id] != "branch_not_taken":
+                continue
+            for edge in run.plan.edges:
+                state = run.states.get(edge.source)
+                if (
+                    edge.target == node_id
+                    and state is not None
+                    and state.status == "completed"
+                    and state.branch is not None
+                    and edge.handle is not None
+                    and edge.handle != state.branch
+                ):
+                    parents[node_id] = edge.source
+                    break
+        return parents
 
     def _absorbable(self, run: _Run, node_id: str) -> bool:
         """Whether a Join with policy `any` or `optional` lies downstream, so the failure of this
@@ -438,11 +463,11 @@ class ExecutionWorkflow:
         except NodeFailedError as failure:
             state = self._failed_here(run, node, failure)
         except Exception as unexpected:  # a bug must fail the node, never hang the run
-            failure = NodeFailedError(
+            crash = NodeFailedError(
                 run.prefix + node.id,
                 {"type": ErrorType.ACTIVITY_FAILED.value, "message": str(unexpected)},
             )
-            state = self._failed_here(run, node, failure)
+            state = self._failed_here(run, node, crash)
         run.states[node.id] = state
         if (
             state.status == "failed"
