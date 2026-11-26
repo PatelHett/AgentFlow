@@ -145,8 +145,9 @@ def test_the_response_never_reveals_which_limiter_fired() -> None:
 
     assert a.status_code == b.status_code == 429
     assert a.content == b.content
-    assert {k: v for k, v in a.headers.items() if k != "retry-after"} == {
-        k: v for k, v in b.headers.items() if k != "retry-after"
+    varying = {"retry-after", "x-trace-id"}
+    assert {k: v for k, v in a.headers.items() if k not in varying} == {
+        k: v for k, v in b.headers.items() if k not in varying
     }
 
 

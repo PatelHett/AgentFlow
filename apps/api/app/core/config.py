@@ -1,5 +1,6 @@
 import os
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -76,6 +77,25 @@ class Settings(BaseSettings):
     rate_limit_oauth_callback: int = Field(default=30, gt=0)
     rate_limit_generation: int = Field(default=10, gt=0)
     rate_limit_execution_start: int = Field(default=30, gt=0)
+
+    # Structured JSON logs (ADR-018). None = on in production only.
+    log_json: bool | None = None
+
+    @property
+    def json_logs_active(self) -> bool:
+        return self.environment == "production" if self.log_json is None else self.log_json
+
+    def known_secrets(self) -> list[str]:
+        """Exact secret values the log formatter masks wherever they might appear."""
+        values: list[str | None] = [
+            self.auth_signing_key.get_secret_value() if self.auth_signing_key else None,
+            self.billing_webhook_secret.get_secret_value() if self.billing_webhook_secret else None,
+            self.google_client_secret.get_secret_value() if self.google_client_secret else None,
+            self.encryption_keys.get_secret_value() if self.encryption_keys else None,
+            self.local_users.get_secret_value() if self.local_users else None,
+            urlsplit(self.database_url).password if self.database_url else None,
+        ]
+        return [v for v in values if v]
 
     @property
     def rate_limits_active(self) -> bool:

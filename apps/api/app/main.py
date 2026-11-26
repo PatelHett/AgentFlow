@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 
+from agentflow_execution.json_logging import configure_logging
 from app.api import (
     approvals,
     auth,
@@ -19,11 +20,18 @@ from app.api.errors import register_exception_handlers
 from app.core.config import Settings
 from app.core.http_security import BodyLimitMiddleware, SecurityHeadersMiddleware
 from app.core.rate_limit import RateLimiter
+from app.core.request_logging import RequestLogMiddleware
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     # Resolving settings here makes a production process with unsafe configuration fail at start.
     settings = settings or get_settings()
+    if settings.json_logs_active:
+        configure_logging(
+            service=settings.service_name,
+            level=settings.log_level,
+            secrets=settings.known_secrets(),
+        )
     app = FastAPI(title="AgentFlow API")
     app.state.settings = settings
     app.state.rate_limiter = RateLimiter()
@@ -39,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_credentials=False,  # bearer tokens only; the API never relies on cookies
             max_age=600,
         )
+    app.add_middleware(RequestLogMiddleware)
     app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(SecurityHeadersMiddleware, hsts=settings.hsts_enabled)
     register_exception_handlers(app)

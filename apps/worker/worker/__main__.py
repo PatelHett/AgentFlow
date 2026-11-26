@@ -3,10 +3,12 @@
 import asyncio
 import logging
 import signal
+from urllib.parse import urlsplit
 
 from sqlalchemy import Engine, create_engine
 
 from agentflow_execution import connect
+from agentflow_execution.json_logging import configure_logging
 from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
 from agentflow_tools import ToolRunner
 from worker.config import WorkerSettings, load_worker_settings
@@ -52,8 +54,17 @@ async def serve(
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO)
     settings = load_worker_settings()
+    if settings.json_logs_active:
+        configure_logging(
+            service="agentflow-worker",
+            level=settings.log_level,
+            secrets=[urlsplit(settings.database_url).password or ""]
+            if settings.database_url
+            else [],
+        )
+    else:
+        logging.basicConfig(level=logging.INFO)
     if not settings.database_url:
         raise SystemExit("AGENTFLOW_DATABASE_URL is not set")
     wait_for_tcp(settings.temporal_address, timeout_seconds=60.0)

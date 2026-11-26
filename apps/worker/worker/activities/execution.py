@@ -5,6 +5,8 @@ a thread so the activity event loop stays responsive.
 """
 
 import asyncio
+import logging
+import time
 import uuid
 from typing import Any
 
@@ -12,6 +14,7 @@ from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from agentflow_execution import ErrorType
+from agentflow_execution.json_logging import bind_trace_id, reset_trace_id
 from agentflow_tools import ToolRunner
 from agentflow_tools.validation import tool_infos
 from worker.approvals import (
@@ -36,6 +39,8 @@ from worker.plan import ExecutionPlan, build_plan
 from worker.registry import NodeContext, NodeRegistry
 from worker.store import StepStatus, WorkerStore
 from workflow_validation import IntegrationConnection, ValidationContext, validate
+
+node_log = logging.getLogger("agentflow.worker.node")
 
 BEGIN = "begin_execution"
 LOAD_PLAN = "load_plan"
@@ -146,6 +151,13 @@ class ExecutionActivities:
 
     @activity.defn(name=EXECUTE_NODE)
     async def execute_node(self, data: NodeRunInput) -> NodeOutcome:
+        token = bind_trace_id(data.ref.trace_id)  # every log line of this activity carries it
+        try:
+            return await self._execute_node(data)
+        finally:
+            reset_trace_id(token)
+
+    async def _execute_node(self, data: NodeRunInput) -> NodeOutcome:
         org, execution_id, node = data.ref.organization_id, data.ref.execution_id, data.node
         attempt = activity.info().attempt
         stored = await asyncio.to_thread(self._store.completed_step, org, execution_id, node.id)
@@ -167,6 +179,14 @@ class ExecutionActivities:
         await asyncio.to_thread(
             self._store.begin_step, org, execution_id, node.id, attempt, step_input
         )
+        fields = {
+            "execution_id": str(execution_id),
+            "node_id": node.id,
+            "node_type": node.type,
+            "attempt": attempt,
+        }
+        started = time.perf_counter()
+        node_log.info("node started", extra={"fields": fields})
         context = NodeContext(
             organization_id=org,
             execution_id=execution_id,
@@ -180,10 +200,15 @@ class ExecutionActivities:
         try:
             result = await self._registry.handler(node.type)(context)
         except ApprovalNeededError as paused:
+            node_log.info("node waiting for approval", extra={"fields": fields})
             # Not a failure: the step waits for a person; the workflow takes it from here.
             await asyncio.to_thread(self._store.wait_step, org, execution_id, node.id, attempt)
             return NodeOutcome(output={}, approval=paused.needed)
         except NodeExecutionError as failure:
+            node_log.warning(
+                "node failed",
+                extra={"fields": {**fields, "error_type": failure.error_type.value}},
+            )
             error = _error(failure.error_type, str(failure))
             await asyncio.to_thread(
                 self._store.fail_step, org, execution_id, node.id, attempt, error
@@ -194,6 +219,10 @@ class ExecutionActivities:
                 non_retryable=not failure.retryable,
             ) from failure
         except Exception as exc:
+            node_log.warning(
+                "node failed",
+                extra={"fields": {**fields, "error_type": ErrorType.ACTIVITY_FAILED.value}},
+            )
             error = _error(ErrorType.ACTIVITY_FAILED, f"{type(exc).__name__}: {exc}")
             await asyncio.to_thread(
                 self._store.fail_step, org, execution_id, node.id, attempt, error
@@ -213,6 +242,8 @@ class ExecutionActivities:
             result.output,
             details or None,
         )
+        duration_ms = round((time.perf_counter() - started) * 1000, 1)
+        node_log.info("node completed", extra={"fields": {**fields, "duration_ms": duration_ms}})
         return NodeOutcome(output=result.output, branch=result.branch)
 
     @activity.defn(name=FINISH)

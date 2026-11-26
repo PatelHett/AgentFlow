@@ -30,6 +30,14 @@ class WorkerSettings(BaseSettings):
     # Human approvals (ADR-014): how long a person has to decide before the request expires.
     approval_ttl_seconds: int = 24 * 3600
 
+    # Structured JSON logs (ADR-018). None = on in production only.
+    log_json: bool | None = None
+    log_level: str = "INFO"
+
+    @property
+    def json_logs_active(self) -> bool:
+        return self.environment == "production" if self.log_json is None else self.log_json
+
     @model_validator(mode="after")
     def _refuse_unsafe_production(self) -> "WorkerSettings":
         if self.environment == "production":

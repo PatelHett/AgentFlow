@@ -196,8 +196,10 @@ def get_trace_id(request: Request, response: Response) -> str:
     It is echoed in the response header, stored on executions started by this request and handed
     to the workflow, the activities and the LLM calls (ADR-016).
     """
-    supplied = request.headers.get(TRACE_HEADER, "").strip().lower()
-    trace_id = supplied if valid_trace_id(supplied) else new_trace_id()
+    trace_id = getattr(request.state, "trace_id", None)  # set by RequestLogMiddleware
+    if trace_id is None:
+        supplied = request.headers.get(TRACE_HEADER, "").strip().lower()
+        trace_id = supplied if valid_trace_id(supplied) else new_trace_id()
     response.headers[TRACE_HEADER] = trace_id
     return trace_id
 
