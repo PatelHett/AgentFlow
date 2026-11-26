@@ -15,7 +15,12 @@ from temporalio.client import WorkflowFailureError
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
 
-from agentflow_execution import ApprovalStatus, ExecutionStatus, approval_decided_signal, signal_execution
+from agentflow_execution import (
+    ApprovalStatus,
+    ExecutionStatus,
+    approval_decided_signal,
+    signal_execution,
+)
 from agentflow_llm import MockProvider
 from agentflow_tools import (
     ApprovalGrant,
@@ -79,7 +84,9 @@ class Rig:
 
 @pytest.fixture
 async def rig() -> AsyncIterator[Rig]:
-    send = mock_tool("mail.send", SendIn, SendOut, result=SendOut(sent=True), requires_approval=True)
+    send = mock_tool(
+        "mail.send", SendIn, SendOut, result=SendOut(sent=True), requires_approval=True
+    )
     registry = ToolRegistry()
     registry.register(send.spec)
     registry.seal()
@@ -105,7 +112,9 @@ async def rig() -> AsyncIterator[Rig]:
 
 def send_workflow(body: str = "hello") -> dict[str, object]:
     return linear(
-        node("send", "action.tool", {"tool": "mail.send", "arguments": {"to": "a@b.c", "body": body}})
+        node(
+            "send", "action.tool", {"tool": "mail.send", "arguments": {"to": "a@b.c", "body": body}}
+        )
     )
 
 

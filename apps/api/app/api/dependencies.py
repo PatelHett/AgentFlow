@@ -20,6 +20,7 @@ from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
 from app.core.config import Settings
 from app.core.database import make_engine, make_session_factory
 from app.repositories.scoped import OrgScope
+from app.services.approvals import ApprovalSignaler
 from app.services.auth import AuthService, Clock, Principal
 from app.services.dispatch import TemporalExecutionDispatcher, TemporalScheduleBackend
 from app.services.errors import AuthenticationError
@@ -166,6 +167,18 @@ def _dispatcher(
 def get_execution_dispatcher(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ExecutionDispatcher:
+    return _dispatcher(
+        settings.temporal_address,
+        settings.temporal_namespace,
+        settings.task_queue,
+        settings.execution_timeout_seconds,
+    )
+
+
+def get_approval_signaler(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ApprovalSignaler:
+    """The same Temporal client as the dispatcher: it only wakes a waiting workflow."""
     return _dispatcher(
         settings.temporal_address,
         settings.temporal_namespace,

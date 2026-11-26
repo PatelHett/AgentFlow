@@ -6,6 +6,7 @@ results, which Temporal records in history and replays.
 """
 
 import asyncio
+import contextlib
 import uuid
 from datetime import timedelta
 from typing import Any
@@ -210,7 +211,7 @@ class ExecutionWorkflow:
     ) -> uuid.UUID:
         """Create the request, then wait for the signal or the expiry timer. The database decides:
         after every wake-up the request is read back, so a signal is never trusted on its own."""
-        ticket = await workflow.execute_activity(
+        ticket: ApprovalTicket = await workflow.execute_activity(
             acts.REQUEST_APPROVAL,
             RequestApprovalInput(
                 organization_id=ref.organization_id,
@@ -228,13 +229,11 @@ class ExecutionWorkflow:
         while True:
             remaining = deadline - workflow.time()
             if remaining > 0:
-                try:
+                with contextlib.suppress(TimeoutError):
                     await workflow.wait_condition(
                         lambda: key in self._decided,
                         timeout=min(remaining, APPROVAL_RECHECK_SECONDS),
                     )
-                except TimeoutError:
-                    pass
             self._decided.discard(key)
             settled: ApprovalSettlement = await workflow.execute_activity(
                 acts.SETTLE_APPROVAL,

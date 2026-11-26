@@ -22,6 +22,15 @@ class ConflictError(Exception):
     """The request conflicts with current state, e.g. removing the last owner: HTTP 409."""
 
 
+class ApprovalConflictError(ConflictError):
+    """A decision on an approval request that can no longer be taken: HTTP 409 with a ``code``
+    (``approval_already_decided`` or ``approval_expired``). Never carries request content."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 class GenerationUnavailableError(Exception):
     """No LLM provider is configured or reachable: HTTP 503."""
 

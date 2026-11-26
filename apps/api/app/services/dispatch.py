@@ -16,11 +16,13 @@ from temporalio.service import RPCError, RPCStatusCode
 from agentflow_execution import (
     ExecutionRequest,
     ScheduleDefinition,
+    SignalMessage,
     cancel_execution,
     connect,
     create_schedule,
     delete_schedule,
     set_schedule_paused,
+    signal_execution,
     start_execution,
     update_schedule,
 )
@@ -73,6 +75,12 @@ class TemporalExecutionDispatcher:
             return True
 
         return self.run_call(go())
+
+    def signal(self, workflow_id: str, message: SignalMessage) -> None:
+        async def go() -> None:
+            await signal_execution(await self.connected(), workflow_id, message)
+
+        self.run_call(go())
 
 
 class TemporalScheduleBackend:

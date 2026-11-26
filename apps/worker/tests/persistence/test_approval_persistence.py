@@ -76,7 +76,9 @@ async def wait_for_request(engine: Engine, execution_id: uuid.UUID) -> uuid.UUID
 
 
 async def test_the_request_audit_and_status_are_written_and_a_decision_resumes_the_run(
-    seeded: Any, store: PostgresExecutionStore, engine: Engine  # noqa: ANN401
+    seeded: Any,
+    store: PostgresExecutionStore,
+    engine: Engine,  # noqa: ANN401
 ) -> None:
     approver = new_user(engine)
     request = seeded.execution(
@@ -145,7 +147,9 @@ async def test_the_request_audit_and_status_are_written_and_a_decision_resumes_t
 
 
 async def test_expiry_is_recorded_audited_and_the_run_fails_without_the_guarded_step(
-    seeded: Any, store: PostgresExecutionStore, engine: Engine  # noqa: ANN401
+    seeded: Any,
+    store: PostgresExecutionStore,
+    engine: Engine,  # noqa: ANN401
 ) -> None:
     request = seeded.execution(
         linear(
@@ -169,9 +173,7 @@ async def test_expiry_is_recorded_audited_and_the_run_fails_without_the_guarded_
             request_id = await wait_for_request(engine, request.execution_id)
             await env.sleep(2000)
             with pytest.raises(WorkflowFailureError):
-                await env.client.get_workflow_handle(
-                    workflow_id_for(request.execution_id)
-                ).result()
+                await env.client.get_workflow_handle(workflow_id_for(request.execution_id)).result()
 
     row = approval_row(engine, request_id)
     assert row["status"] == "expired"
@@ -208,15 +210,23 @@ class Grants:
         self.execution = self.request.execution_id
         self.approver = new_user(engine)
 
-    def make(self, *, status: str = "approved", expires: str = "1 day", tool: str = "mail.send",
-             digest: str = "d" * 64, node_id: str | None = None) -> uuid.UUID:
+    def make(
+        self,
+        *,
+        status: str = "approved",
+        expires_seconds: int = 86400,
+        tool: str = "mail.send",
+        digest: str = "d" * 64,
+        node_id: str | None = None,
+    ) -> uuid.UUID:
         with self.engine.begin() as conn:
             request_id = conn.execute(
                 text(
                     "insert into approval_requests (organization_id, execution_id, node_id, "
                     "requested_action, expires_at, tool_name, arguments_digest, created_at) "
-                    "values (:o, :e, :n, cast('{\"kind\":\"tool_call\"}' as jsonb), "
-                    f"now() + interval '{expires}', :t, :d, now() - interval '2 days') returning id"
+                    'values (:o, :e, :n, cast(\'{"kind":"tool_call"}\' as jsonb), '
+                    "now() + make_interval(secs => :x), :t, :d, "
+                    "now() - interval '2 days') returning id"
                 ),
                 {
                     "o": self.org,
@@ -224,6 +234,7 @@ class Grants:
                     "n": node_id or f"n{uuid.uuid4().hex[:6]}",
                     "t": tool,
                     "d": digest,
+                    "x": expires_seconds,
                 },
             ).scalar_one()
             if status != "pending":
@@ -278,7 +289,7 @@ async def test_an_approved_unexpired_grant_for_this_exact_call_verifies_once(
 
 
 async def test_an_expired_grant_never_verifies(engine: Engine, grants: Grants) -> None:
-    request_id = grants.make(expires="-1 minute")
+    request_id = grants.make(expires_seconds=-60)
 
     assert await verify(engine, grants, request_id) is False
     assert approval_row(engine, request_id)["consumed_at"] is None

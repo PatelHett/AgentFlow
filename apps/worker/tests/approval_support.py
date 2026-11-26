@@ -2,8 +2,8 @@
 
 import asyncio
 import uuid
-from datetime import timedelta
 from collections.abc import AsyncIterator
+from datetime import timedelta
 
 import pytest
 from execution_support import Harness, InMemoryExecutionStore, running_worker

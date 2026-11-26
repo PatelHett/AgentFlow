@@ -4,6 +4,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from app.services.errors import (
+    ApprovalConflictError,
     AuthenticationError,
     BillingUnavailableError,
     ConflictError,
@@ -67,7 +68,16 @@ async def _quota_exceeded(request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+async def _approval_conflict(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, ApprovalConflictError):
+        raise exc
+    return JSONResponse(
+        {"detail": "conflict", "code": exc.code}, status_code=status.HTTP_409_CONFLICT
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(ApprovalConflictError, _approval_conflict)
     app.add_exception_handler(UnprocessableError, _unprocessable)
     app.add_exception_handler(QuotaExceededError, _quota_exceeded)
     app.add_exception_handler(

@@ -1,6 +1,5 @@
 """Tenant isolation through the repository interface: org B can never touch org A's rows."""
 
-import datetime as dt
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -77,13 +76,6 @@ CASES = [
         "execution_steps",
         lambda b, o: b.step(o, execution_in(b, o)),
         {"status": "FAILED"},
-    ),
-    Case(
-        "approvals",
-        ApprovalRequestRepository,
-        "approval_requests",
-        lambda b, o: b.approval(o, execution_in(b, o)),
-        {"status": "expired", "decided_at": dt.datetime.now(dt.UTC)},
     ),
 ]
 IDS = [c.name for c in CASES]
@@ -214,3 +206,16 @@ def test_membership_in_one_organization_does_not_grant_another(
 
     with pytest.raises(NotAMemberError):
         IdentityRepository(session).open_scope(user, org_b)
+
+
+def test_other_organizations_cannot_read_or_lock_an_approval_request(
+    session: Session, build: Builder
+) -> None:
+    """Approval history is append-only, so isolation is checked on read and on the decision lock."""
+    org, workflow, version = build.runnable()
+    approval = build.approval(org, build.execution(org, workflow, version))
+    stranger = ApprovalRequestRepository(session, scope_for_new_org(session, build))
+
+    assert stranger.get(approval) is None
+    assert stranger.get_for_update(approval) is None
+    assert list(stranger.list()) == []

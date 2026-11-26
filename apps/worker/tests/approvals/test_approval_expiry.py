@@ -4,12 +4,12 @@ Temporal time-skipping: the expiry timer fires without waiting a day.
 """
 
 import pytest
-from approval_support import (
+from approval_support import (  # noqa: F401
     Counting,
     approval_harness,
     pending_request,
     skip_past_expiry,
-)  # noqa: F401
+)
 from execution_support import Harness, linear, node
 from temporalio.client import WorkflowFailureError
 

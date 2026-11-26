@@ -43,9 +43,8 @@ def test_a_decided_request_cannot_be_changed_or_deleted(
 ) -> None:
     approval = decided(session, build)
 
-    with pytest.raises((DBAPIError, IntegrityError), match="immutable"):
-        with session.begin_nested():
-            session.execute(text(statement), {"i": approval})
+    with pytest.raises((DBAPIError, IntegrityError), match="immutable"), session.begin_nested():
+        session.execute(text(statement), {"i": approval})
 
 
 def test_an_approved_grant_can_be_marked_used_once_and_only_once(
@@ -56,43 +55,37 @@ def test_an_approved_grant_can_be_marked_used_once_and_only_once(
     session.execute(
         text("update approval_requests set consumed_at = now() where id = :i"), {"i": approval}
     )
-    with pytest.raises((DBAPIError, IntegrityError), match="immutable"):
-        with session.begin_nested():
-            session.execute(
-                text("update approval_requests set consumed_at = now() where id = :i"),
-                {"i": approval},
-            )
+    with pytest.raises((DBAPIError, IntegrityError), match="immutable"), session.begin_nested():
+        session.execute(
+            text("update approval_requests set consumed_at = now() where id = :i"),
+            {"i": approval},
+        )
 
 
 def test_a_rejected_request_can_never_be_marked_used(session: Session, build: Builder) -> None:
     approval = decided(session, build, "rejected")
 
-    with pytest.raises((DBAPIError, IntegrityError)):
-        with session.begin_nested():
-            session.execute(
-                text("update approval_requests set consumed_at = now() where id = :i"),
-                {"i": approval},
-            )
+    with pytest.raises((DBAPIError, IntegrityError)), session.begin_nested():
+        session.execute(
+            text("update approval_requests set consumed_at = now() where id = :i"),
+            {"i": approval},
+        )
 
 
-def test_what_was_asked_cannot_be_rewritten_while_pending(
-    session: Session, build: Builder
-) -> None:
+def test_what_was_asked_cannot_be_rewritten_while_pending(session: Session, build: Builder) -> None:
     org, workflow, version = build.runnable()
     approval = build.approval(org, build.execution(org, workflow, version))
 
-    with pytest.raises((DBAPIError, IntegrityError), match="immutable"):
-        with session.begin_nested():
-            session.execute(
-                text(
-                    "update approval_requests set requested_action = '{}'::jsonb where id = :i"
-                ),
-                {"i": approval},
-            )
-    with pytest.raises((DBAPIError, IntegrityError), match="immutable"):
-        with session.begin_nested():
-            session.execute(
-                text("update approval_requests set expires_at = expires_at + interval '1 day' "
-                     "where id = :i"),
-                {"i": approval},
-            )
+    with pytest.raises((DBAPIError, IntegrityError), match="immutable"), session.begin_nested():
+        session.execute(
+            text("update approval_requests set requested_action = '{}'::jsonb where id = :i"),
+            {"i": approval},
+        )
+    with pytest.raises((DBAPIError, IntegrityError), match="immutable"), session.begin_nested():
+        session.execute(
+            text(
+                "update approval_requests set expires_at = expires_at + interval '1 day' "
+                "where id = :i"
+            ),
+            {"i": approval},
+        )

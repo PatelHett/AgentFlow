@@ -160,7 +160,10 @@ class InMemoryExecutionStore:
             self.outputs[execution_id] = output
             self.errors[execution_id] = error
             for request in self.approvals.values():  # nobody can decide it any more
-                if request.execution_id == execution_id and request.status is ApprovalStatus.PENDING:
+                if (
+                    request.execution_id == execution_id
+                    and request.status is ApprovalStatus.PENDING
+                ):
                     request.status = ApprovalStatus.EXPIRED
         return self.statuses[execution_id]
 
@@ -254,7 +257,9 @@ class InMemoryExecutionStore:
                 and existing.node_id == node_id
                 and existing.status is ApprovalStatus.PENDING
             ):
-                return ApprovalTicket(request_id=existing.id, expires_in_seconds=existing.ttl_seconds)
+                return ApprovalTicket(
+                    request_id=existing.id, expires_in_seconds=existing.ttl_seconds
+                )
         row = ApprovalRow(
             id=uuid.uuid4(),
             execution_id=execution_id,
@@ -289,7 +294,11 @@ class InMemoryExecutionStore:
         )
 
     def decide(
-        self, request_id: uuid.UUID, status: ApprovalStatus, by: uuid.UUID, comment: str | None = None
+        self,
+        request_id: uuid.UUID,
+        status: ApprovalStatus,
+        by: uuid.UUID,
+        comment: str | None = None,
     ) -> None:
         """What the API does in the database when a person decides (first decision wins)."""
         row = self.approvals[request_id]
@@ -384,8 +393,6 @@ async def running_worker(
     approval_ttl_seconds: int = 86400,
 ) -> AsyncIterator[Harness]:
     task_queue = f"test-{uuid.uuid4().hex}"
-    worker: Worker = build_worker(
-        client, task_queue, store, registry, tools, approval_ttl_seconds
-    )
+    worker: Worker = build_worker(client, task_queue, store, registry, tools, approval_ttl_seconds)
     async with worker:
         yield Harness(client, store, registry, task_queue)

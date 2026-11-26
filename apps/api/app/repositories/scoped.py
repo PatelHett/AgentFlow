@@ -251,8 +251,44 @@ class ExecutionEventRepository(AppendOnlyRepository[ExecutionEvent]):
         return self.session.scalars(query.order_by(ExecutionEvent.seq).limit(limit + 1)).all()
 
 
-class ApprovalRequestRepository(ScopedRepository[ApprovalRequest]):
+class ApprovalRequestRepository(AppendOnlyRepository[ApprovalRequest]):
+    """Approval history is immutable (ADR-014): no delete, and decisions are set on the locked row
+    returned by ``get_for_update`` (the database trigger refuses anything else)."""
+
     model = ApprovalRequest
+
+    def get_for_update(self, row_id: uuid.UUID) -> ApprovalRequest | None:
+        """The row under a lock held until the transaction ends: concurrent decisions queue up
+        here, so exactly one of them sees the request as pending."""
+        return self.session.scalars(
+            self._scoped().where(ApprovalRequest.id == row_id).with_for_update()
+        ).one_or_none()
+
+    def page(
+        self,
+        *,
+        limit: int,
+        status: str | None,
+        not_expired_at: dt.datetime | None,
+        after: tuple[dt.datetime, uuid.UUID] | None = None,
+    ) -> Sequence[ApprovalRequest]:
+        """Newest first, keyset-paginated. With ``not_expired_at`` a pending request whose expiry
+        has passed is left out (it can no longer be decided)."""
+        query = self._scoped()
+        if status is not None:
+            query = query.where(ApprovalRequest.status == status)
+        if not_expired_at is not None:
+            query = query.where(ApprovalRequest.expires_at > not_expired_at)
+        if after is not None:
+            created, row_id = after
+            query = query.where(
+                or_(
+                    ApprovalRequest.created_at < created,
+                    and_(ApprovalRequest.created_at == created, ApprovalRequest.id < row_id),
+                )
+            )
+        query = query.order_by(ApprovalRequest.created_at.desc(), ApprovalRequest.id.desc())
+        return self.session.scalars(query.limit(limit + 1)).all()
 
 
 class WorkflowVersionRepository(AppendOnlyRepository[WorkflowVersion]):
