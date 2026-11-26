@@ -164,7 +164,7 @@ make db-seed      # idempotent demo data (refuses any environment except develop
 make test-db      # database tests on a throwaway database
 ```
 
-To change the schema: edit the models, write a new revision under `migrations/versions/` (`alembic revision -m "..."`), keep `downgrade()` working, and let the drift and round-trip tests confirm it. Production deployment strategy for migrations is ADR-018.
+To change the schema: edit the models, write a new revision under `migrations/versions/` (`alembic revision -m "..."`), keep `downgrade()` working, and let the drift and round-trip tests confirm it. Production deployment: a one-shot `migrate` job runs `alembic upgrade head` before the API and worker start, schema changes follow expand/contract, and rollback is downgrade or restore-from-backup; see [deploy-and-rollback](../runbooks/deploy-and-rollback.md) and [backup-restore](../runbooks/backup-restore.md).
 
 ## Tool registry tables (ADR-012, revision 0004)
 

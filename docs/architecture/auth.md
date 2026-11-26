@@ -29,7 +29,7 @@ sequenceDiagram
 
 - **Access token:** HS256 JWT (`sub` user, `sid` session, `iat`, `exp`, `iss`), 15 minutes, never longer than the session. Valid only while its `auth_sessions` row is live, so logout and revocation are immediate.
 - **Refresh token:** 256-bit random, stored only as SHA-256. Rotated on every refresh; a used token is rejected. Session lifetime is an absolute 30 days.
-- **Provider:** `OidcProvider.verify(credential) -> OidcIdentity`. Only `DevOidcProvider` exists (accepts `dev:<email>[:<name>]`, no verification, refused in production). Add a real provider as another implementation behind `AGENTFLOW_AUTH_PROVIDER`.
+- **Provider:** `OidcProvider.verify(credential) -> OidcIdentity`. `DevOidcProvider` accepts `dev:<email>[:<name>]` without verification and is refused in production (startup fails). `LocalOidcProvider` (ADR-018, `AGENTFLOW_AUTH_PROVIDER=local`) accepts `local:<email>:<password>` for operator-provisioned users whose scrypt hashes are in the `AGENTFLOW_LOCAL_USERS` secret (`email:hash` lines); unknown users and wrong passwords give the same error and cost the same time, there is no self-registration, reset or MFA. Add a real OIDC provider as another implementation behind `AGENTFLOW_AUTH_PROVIDER`. Login and refresh are rate limited ([security](security.md)).
 - **Settings (env, `AGENTFLOW_` prefix):** `AUTH_SIGNING_KEY` (required for auth, >= 32 chars, never defaulted or committed), `AUTH_PROVIDER`, `ACCESS_TOKEN_TTL_SECONDS`, `SESSION_TTL_SECONDS`, `INVITATION_TTL_SECONDS`.
 
 ## Authorization

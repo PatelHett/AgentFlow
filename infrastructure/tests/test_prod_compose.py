@@ -3,6 +3,7 @@
 No daemon needed: these catch a regression in the hardening before anything is started.
 """
 
+import datetime as dt
 import re
 from pathlib import Path
 from typing import Any
@@ -240,3 +241,31 @@ def test_the_ci_workflow_runs_the_same_single_command() -> None:
     assert re.search(r"^ci:", makefile, re.MULTILINE)
     for gate in ["lint", "typecheck", "cycles", "ci-test", "build", "security", "prod-images"]:
         assert re.search(rf"^ci:.*\b{gate}\b", makefile, re.MULTILINE), gate
+
+
+IGNORE_FILES = ["security/pip-audit-ignore.txt", ".trivyignore"]
+IGNORE_LINE = re.compile(r"^\S+\s+reason: .{8,}\s+owner: \S+.*\s+expires: (\d{4}-\d{2}-\d{2})\s*$")
+
+
+@pytest.mark.parametrize("name", IGNORE_FILES)
+def test_every_vulnerability_ignore_has_a_reason_an_owner_and_a_near_unexpired_date(
+    name: str,
+) -> None:
+    today = dt.date.today()
+    for line in (REPO_ROOT / name).read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = IGNORE_LINE.match(line)
+        assert match, f"{name}: ignore without reason/owner/expiry: {line!r}"
+        expires = dt.date.fromisoformat(match.group(1))
+        assert expires >= today, f"{name}: expired ignore, fix or renew it: {line!r}"
+        assert (expires - today).days <= 90, f"{name}: expiry more than 90 days away: {line!r}"
+
+
+def test_the_scan_scripts_are_pinned_and_report_blocked_instead_of_passing() -> None:
+    for script in ("security.sh", "scan_images.sh"):
+        text = (REPO_ROOT / "infrastructure" / "ci" / script).read_text()
+        assert re.search(r"@sha256:[0-9a-f]{64}", text), f"{script}: container tools need digests"
+        assert "exit 2" in text or "BLOCKED" in text
+        assert ":latest" not in text
+    assert "pip-audit==" in (REPO_ROOT / "infrastructure" / "ci" / "security.sh").read_text()

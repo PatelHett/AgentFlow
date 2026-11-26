@@ -51,3 +51,13 @@ Auth: a browser `EventSource` cannot send an `Authorization` header, so a client
 ## Operations
 
 Events grow with executions (storage growth is the stated trade-off); there is no retention job yet.
+
+## Structured logs in production (ADR-018)
+
+With `AGENTFLOW_ENVIRONMENT=production` (or `AGENTFLOW_LOG_JSON=true`) the API and the worker write one JSON object per line to stdout (`agentflow_execution.json_logging`): `ts`, `level`, `logger`, `service`, `message`, `trace_id` when one is bound, and structured fields.
+
+- **API:** `RequestLogMiddleware` takes the caller's well-formed `X-Trace-Id` or generates one, binds it for the request, echoes it on every response (also errors) and writes one `agentflow.api.access` line (`method`, `path` without the query string, `status`, `duration_ms`). uvicorn's access log is disabled because it prints query strings (stream tokens, OAuth state), and `httpx`/`httpcore` INFO logs are silenced for the same reason. An unhandled exception is logged with its trace id and answered with a generic 500.
+- **Worker:** each node activity binds the execution's trace id and logs `node started/completed/failed/waiting for approval` with `execution_id`, `node_id`, `node_type`, `attempt` (and `duration_ms` or `error_type`). Payloads, inputs and outputs are never logged.
+- **Join:** the same trace id appears on the API access line, the execution row, the worker's node lines and the LLM correlation ids, so `docker compose logs api worker | grep <trace id>` reconstructs a request.
+- **No secrets:** structured fields go through `redact()`, message text and exception traces are masked (bearer tokens, JWTs, URL credentials, `key=value`), and the process registers its own secret values (signing key, DB password, webhook secret, encryption keys) for exact masking. Tests: `test_json_logging.py`, `hardening/test_request_logging.py`, `test_security_attacks.py::test_a_busy_session_never_writes_a_secret_to_the_logs`, `test_worker_logging.py`, and the live stack's log checks.
+- Docker rotates the container logs (`json-file`, 10 MB x 3 per container). There is no log shipping or alerting: an operator reads `docker compose logs`.

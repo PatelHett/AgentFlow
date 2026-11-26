@@ -70,6 +70,7 @@ class Stack:
     admin_email: str
     admin_password: str
     ca: Path
+    cookies: httpx.Cookies | None = None
 
     def client(self) -> httpx.Client:
         """A browser-like client: verifies the proxy's certificate against Caddy's local CA."""
@@ -81,11 +82,18 @@ class Stack:
 
     @contextmanager
     def login(self) -> Iterator[httpx.Client]:
+        """A signed-in browser. The login happens once per run and its cookies are reused, so the
+        tests do not spend the (deliberately strict) login rate limit among themselves."""
         with self.client() as client:
-            response = client.post(
-                "/api/session", json={"email": self.admin_email, "password": self.admin_password}
-            )
-            assert response.status_code == 200, response.text
+            if self.cookies is None:
+                response = client.post(
+                    "/api/session",
+                    json={"email": self.admin_email, "password": self.admin_password},
+                )
+                assert response.status_code == 200, response.text
+                self.cookies = httpx.Cookies(client.cookies)
+            else:
+                client.cookies = httpx.Cookies(self.cookies)
             yield client
 
 
@@ -170,6 +178,9 @@ def test_every_long_running_service_is_healthy_and_every_job_succeeded(stack: St
         assert rows[name]["State"] == "exited" and rows[name]["ExitCode"] == 0, name
 
 
+@pytest.mark.skipif(
+    os.environ.get("AGENTFLOW_REUSE_STACK") == "1", reason="needs a stack started from scratch"
+)
 def test_the_migration_job_ran_before_the_application_started(stack: Stack) -> None:
     ids = container_ids()
     migrated = inspect(ids["migrate"])["State"]["FinishedAt"]

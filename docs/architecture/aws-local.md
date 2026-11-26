@@ -44,5 +44,5 @@ to AWS. Nothing in the application depends on Moto.
 - Data lives in memory and is lost when the container stops.
 - SES here accepts mail from verified addresses but delivers nothing. The Email Assistant only needs
   Gmail **read** access (ADR-013), not SES.
-- Restoring a backup and verifying it is ADR-018; `make db-backup` only creates and stores the dump.
+- ADR-018 completed this: `backup_db.py` also uploads a per-table checksum manifest taken in the dump's snapshot and applies retention (`--keep`), and `restore_db.py` restores into a fresh database and verifies row counts and checksums. Select the stack with `AGENTFLOW_COMPOSE_FILES` / `AGENTFLOW_COMPOSE_PROJECT` / `AGENTFLOW_COMPOSE_ENV_FILE`; see [backup-restore](../runbooks/backup-restore.md). The AWS guard is unchanged: no `AWS_ENDPOINT_URL` and no `AGENTFLOW_ALLOW_REAL_AWS=1` means the scripts refuse to run.
 - Tests: `infrastructure/tests/test_aws_local.py` (own compose project and port 24566).
