@@ -109,7 +109,9 @@ def rotate(directory: Path, what: str, admin_email: str) -> str:
         existing = (directory / LOCAL_USERS).read_text().split(":", 1)[0].strip()
         admin_email = existing or admin_email
         password = random_secret(18)
-        write_secret(directory, LOCAL_USERS, f"{admin_email}:{hash_password(password)}", overwrite=True)
+        write_secret(
+            directory, LOCAL_USERS, f"{admin_email}:{hash_password(password)}", overwrite=True
+        )
         admin_file = directory / ADMIN_PASSWORD_FILE
         admin_file.write_text(f"{admin_email}\n{password}\n")
         admin_file.chmod(0o600)
@@ -118,7 +120,9 @@ def rotate(directory: Path, what: str, admin_email: str) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
     parser.add_argument("--dir", default="secrets", type=Path)
     parser.add_argument("--admin-email", default="admin@agentflow.local")
     parser.add_argument("--db-user", default="agentflow")

@@ -46,6 +46,9 @@ known-first-party = ["app", "worker", "workflow_schema", "workflow_validation", 
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106", "S603", "S607", "ANN"]  # fake tokens in tests are not secrets
+# ops scripts print long operator messages and build SQL only from validated identifiers
+"infrastructure/aws/*.py" = ["E501", "S608"]
+"infrastructure/ops/*.py" = ["E501"]
 # test modules import shared pytest fixtures by name (see apps/worker/tests/pg_fixtures.py)
 "apps/worker/tests/**" = ["F811"]
 
