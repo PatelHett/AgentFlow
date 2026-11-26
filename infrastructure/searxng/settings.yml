@@ -7,12 +7,12 @@
 use_default_settings:
   engines:
     # A fixed engine list (ADR-021). Everything else is disabled, so a new upstream engine can
-    # never be queried by accident. Add or remove names here, not in the worker.
+    # never be queried by accident. Add or remove names here, not in the worker. (wikipedia needs
+    # general.contact_url, so it is left out until an operator sets one.)
     keep_only:
       - duckduckgo
       - brave
       - mojeek
-      - wikipedia
 
 general:
   instance_name: agentflow-search
