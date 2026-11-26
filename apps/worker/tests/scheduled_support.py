@@ -34,7 +34,7 @@ from app.api.dependencies import get_db_session, get_settings
 from app.core.config import Settings
 from app.main import create_app
 from worker.postgres_store import PostgresExecutionStore
-from worker.registry import default_registry
+from worker.registry import NodeRegistry, default_registry
 from worker.runtime import build_worker
 
 TERMINAL = ("COMPLETED", "FAILED", "CANCELLED")
@@ -130,6 +130,7 @@ class World:
         *,
         cron: str = "0 * * * *",
         timezone: str = "UTC",
+        timeout_seconds: int | None = None,
     ) -> ScheduleDefinition:
         definition = ScheduleDefinition(
             organization_id=self.org,
@@ -141,6 +142,7 @@ class World:
             enabled=False,  # fires come from trigger/backfill, never from the clock
             missed_policy=policy,
             late_grace_seconds=3600,
+            timeout_seconds=timeout_seconds,
         )
         with Session(self.engine) as session:
             session.execute(
@@ -165,12 +167,12 @@ class World:
         await create_schedule(self.client, definition, task_queue=self.task_queue)
         return definition
 
-    def worker(self) -> Any:  # noqa: ANN401 - an async context manager
+    def worker(self, registry: NodeRegistry | None = None) -> Any:  # noqa: ANN401 - a context manager
         return build_worker(
             self.client,
             self.task_queue,
             PostgresExecutionStore(self.engine),
-            default_registry(MockProvider),
+            registry or default_registry(MockProvider),
         )
 
     async def wait(self, condition: Callable[[], bool], what: str, timeout: float = 40) -> None:

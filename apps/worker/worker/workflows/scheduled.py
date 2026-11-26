@@ -11,7 +11,8 @@ from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy, SearchAttributeKey, WorkflowIDReusePolicy
-from temporalio.exceptions import ChildWorkflowError
+from temporalio.exceptions import CancelledError, ChildWorkflowError
+from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
     from agentflow_execution import (
@@ -30,6 +31,11 @@ with workflow.unsafe.imports_passed_through():
 STATE_RETRY = RetryPolicy(
     initial_interval=timedelta(seconds=1), maximum_interval=timedelta(seconds=30)
 )
+# The interpreter enforces the run's own timeout (and records it). Temporal's execution timeout
+# on the child is only the backstop for a run that can no longer do so, e.g. a lost worker, so it
+# sits a little above that timeout; a schedule without a timeout gets the API's default budget.
+DEFAULT_RUN_TIMEOUT_SECONDS = 24 * 3600
+BACKSTOP_MARGIN = timedelta(minutes=5)
 SCHEDULED_START_TIME = SearchAttributeKey.for_datetime("TemporalScheduledStartTime")
 
 
@@ -70,12 +76,22 @@ class ScheduledRunWorkflow:
                     trace_id=recorded.trace_id,
                 ),
                 id=workflow_id_for(execution_id),
+                # The execution has its own row and lifecycle: if this workflow is terminated the
+                # run carries on and records its own end (TERMINATE would leave it RUNNING).
+                parent_close_policy=ParentClosePolicy.ABANDON,
+                execution_timeout=(
+                    timedelta(seconds=request.timeout_seconds or DEFAULT_RUN_TIMEOUT_SECONDS)
+                    + BACKSTOP_MARGIN
+                ),
                 id_reuse_policy=WorkflowIDReusePolicy.REJECT_DUPLICATE,
                 result_type=ExecutionResult,
             )
-        except ChildWorkflowError:
-            # The interpreter already recorded the failure on the execution row.
+        except ChildWorkflowError as failure:
+            # The interpreter already recorded the outcome on the execution row.
+            cancelled = isinstance(failure.cause, CancelledError)
             return ScheduledRunResult(
-                execution_id=execution_id, status=ExecutionStatus.FAILED, ran=True
+                execution_id=execution_id,
+                status=ExecutionStatus.CANCELLED if cancelled else ExecutionStatus.FAILED,
+                ran=True,
             )
         return ScheduledRunResult(execution_id=execution_id, status=result.status, ran=True)

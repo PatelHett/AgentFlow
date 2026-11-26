@@ -17,9 +17,11 @@ from fastapi.testclient import TestClient
 from pg_fixtures import engine, store, throwaway_database  # noqa: F401
 from scheduled_support import TERMINAL, World, make_api
 from sqlalchemy import Engine, text
+from temporalio.client import WorkflowHandle
 from sqlalchemy.orm import Session
 
 from agentflow_execution import (
+    ExecutionStatus,
     MissedPolicy,
     ScheduleDefinition,
     ScheduledRunRequest,
@@ -27,8 +29,11 @@ from agentflow_execution import (
     trigger_schedule,
     valid_trace_id,
 )
+from agentflow_llm import MockProvider
 from worker.config import WorkerSettings
+from worker.messages import ScheduledRunResult
 from worker.postgres_store import PostgresExecutionStore
+from worker.registry import NodeContext, NodeRegistry, NodeResult, default_registry
 
 pytestmark = pytest.mark.anyio
 
@@ -198,3 +203,84 @@ def test_threads_recording_fires_at_the_same_instant_take_exactly_the_free_slots
         statuses = list(pool.map(fire, range(8)))
 
     assert sorted(statuses) == ["CANCELLED"] * 6 + ["PENDING"] * 2  # the free plan allows 2 at once
+
+
+class Gate:
+    """A node handler that holds a run in flight until the test opens it."""
+
+    def __init__(self) -> None:
+        self.entered = asyncio.Event()
+        self.open = asyncio.Event()
+
+    async def __call__(self, ctx: NodeContext) -> NodeResult:
+        self.entered.set()
+        await self.open.wait()
+        return NodeResult(output={})
+
+
+def _gated_registry(gate: Gate) -> NodeRegistry:
+    registry = default_registry(MockProvider)
+    registry.register("action.transform", gate)
+    return registry
+
+
+async def _scheduled_run_handle(world: World, definition: ScheduleDefinition) -> WorkflowHandle[Any, Any]:
+    """The workflow of the (single) fire of this schedule."""
+    runs = [
+        w
+        async for w in world.client.list_workflows(
+            f'WorkflowType="ScheduledRunWorkflow" AND WorkflowId STARTS_WITH '
+            f'"{definition.temporal_schedule_id}"'
+        )
+    ]
+    [run] = runs
+    return world.client.get_workflow_handle(run.id, result_type=ScheduledRunResult)
+
+
+async def test_a_cancelled_child_is_reported_as_cancelled_not_failed(world: World) -> None:
+    gate = Gate()
+    definition = await world.schedule()
+    async with world.worker(_gated_registry(gate)):
+        await trigger_schedule(world.client, definition.temporal_schedule_id)
+        await asyncio.wait_for(gate.entered.wait(), 30)
+        [row] = world.history(definition)
+        await world.client.get_workflow_handle(row["temporal_workflow_id"]).cancel()
+        run = await _scheduled_run_handle(world, definition)
+        result = await run.result()
+
+    assert result.status is ExecutionStatus.CANCELLED
+    assert world.history(definition)[0]["status"] == "CANCELLED"
+
+
+async def test_a_terminated_scheduled_workflow_does_not_take_its_execution_down(
+    world: World,
+) -> None:
+    gate = Gate()
+    definition = await world.schedule()
+    async with world.worker(_gated_registry(gate)):
+        await trigger_schedule(world.client, definition.temporal_schedule_id)
+        await asyncio.wait_for(gate.entered.wait(), 30)
+        await (await _scheduled_run_handle(world, definition)).terminate("operator")
+        gate.open.set()
+        await world.wait(
+            lambda: world.history(definition)[0]["status"] == "COMPLETED",
+            "the orphaned execution to finish on its own",
+        )
+
+
+@pytest.mark.parametrize("configured", [None, 300])
+async def test_the_execution_has_its_own_timeout_whatever_the_schedule_configures(
+    world: World, configured: int | None
+) -> None:
+    gate = Gate()
+    definition = await world.schedule(timeout_seconds=configured)
+    async with world.worker(_gated_registry(gate)):
+        await trigger_schedule(world.client, definition.temporal_schedule_id)
+        await asyncio.wait_for(gate.entered.wait(), 30)
+        [row] = world.history(definition)
+        description = await world.client.get_workflow_handle(row["temporal_workflow_id"]).describe()
+        gate.open.set()
+        await world.wait(lambda: world.history(definition)[0]["status"] == "COMPLETED", "the run")
+
+    timeout = description.raw_description.execution_config.workflow_execution_timeout
+    assert timeout.ToTimedelta() >= dt.timedelta(seconds=max(configured or 0, 1))
