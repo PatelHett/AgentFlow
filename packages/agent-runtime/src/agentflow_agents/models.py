@@ -88,6 +88,15 @@ class ToolAuditRecord(BaseModel):
     reason: str | None = None
 
 
+class ContentTruncation(BaseModel):
+    """Untrusted Content cut to its prompt cap (ADR-031): the ``content_truncated`` event."""
+
+    source: str
+    item_id: str
+    original_chars: int
+    omitted_chars: int
+
+
 class AgentRunState(BaseModel):
     """Serializable snapshot of a run, successful or not, for the surrounding engine to persist."""
 
@@ -96,6 +105,7 @@ class AgentRunState(BaseModel):
     iterations: int = 0
     usage: AgentUsage = Field(default_factory=AgentUsage)
     tool_calls: list[ToolAuditRecord] = Field(default_factory=list)
+    content_truncated: list[ContentTruncation] = Field(default_factory=list)
     error_type: str | None = None
     error_message: str | None = None
 
@@ -108,3 +118,4 @@ class AgentRunResult[O: BaseModel](BaseModel):
     iterations: int
     usage: AgentUsage
     tool_calls: list[ToolAuditRecord] = Field(default_factory=list)
+    content_truncated: list[ContentTruncation] = Field(default_factory=list)

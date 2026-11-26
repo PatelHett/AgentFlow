@@ -18,6 +18,7 @@ from agentflow_agents.models import (
     AgentRunState,
     AgentStep,
     AgentUsage,
+    ContentTruncation,
     ToolAuditRecord,
     ToolCall,
 )
@@ -40,6 +41,7 @@ __all__ = [
     "AgentToolPermissionError",
     "AgentToolTimeoutError",
     "AgentUsage",
+    "ContentTruncation",
     "FakeToolGateway",
     "MockAgent",
     "ToolAuditRecord",
