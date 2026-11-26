@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -16,8 +17,10 @@ from app.core.config import Settings
 from app.repositories.scoped import OrgScope
 from app.schemas.executions import ExecutionResponse
 from app.schemas.schedules import (
+    DriftItem,
     PreviewRequest,
     PreviewResponse,
+    ReconcileResponse,
     ScheduleCreate,
     ScheduleResponse,
     ScheduleUpdate,
@@ -63,6 +66,14 @@ def list_schedules(
 def preview_candidate(body: PreviewRequest, service: ServiceDep) -> PreviewResponse:
     """The next runs of a cron expression and timezone, without creating anything."""
     return service.preview_candidate(body)
+
+
+@router.post("/reconcile", response_model=ReconcileResponse)
+def reconcile_schedules(service: ServiceDep, repair: bool = True) -> ReconcileResponse:
+    """Find (and by default repair) drift between the database and Temporal's schedules."""
+    return ReconcileResponse(
+        drift=[DriftItem(**asdict(d)) for d in service.reconcile(repair=repair)]
+    )
 
 
 @router.get("/{schedule_id}", response_model=ScheduleResponse)

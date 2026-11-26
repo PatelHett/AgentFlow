@@ -68,3 +68,15 @@ class PreviewResponse(BaseModel):
     # previewed runs: skipped (spring forward) and doubled (fall back) local times.
     dst_policy: str = DST_POLICY
     notes: list[str] = Field(default_factory=list)
+
+
+class DriftItem(BaseModel):
+    kind: str  # missing_in_temporal | differs | orphan_in_temporal
+    temporal_schedule_id: str
+    schedule_id: uuid.UUID | None
+    detail: str
+    repaired: bool
+
+
+class ReconcileResponse(BaseModel):
+    drift: list[DriftItem]

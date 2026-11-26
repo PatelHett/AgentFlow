@@ -7,7 +7,12 @@ disagree about whether a schedule exists. Cron arithmetic (preview) is the share
 """
 
 import datetime as dt
+import logging
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+from functools import partial
 from typing import Protocol
 
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +22,7 @@ from agentflow_execution import (
     InvalidScheduleError,
     MissedPolicy,
     ScheduleDefinition,
+    ScheduledRunRequest,
     ScheduleExistsError,
     local_time_anomalies,
     next_runs,
@@ -45,6 +51,32 @@ from app.services.executions import ExecutionService
 from workflow_validation import IntegrationConnection, ValidationContext, validate
 
 
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RemoteSchedule:
+    """What the schedule engine holds for one schedule: its action argument and paused state."""
+
+    request: ScheduledRunRequest
+    paused: bool
+
+
+class DriftKind(StrEnum):
+    MISSING_IN_TEMPORAL = "missing_in_temporal"  # a live row, no Temporal schedule
+    DIFFERS = "differs"  # both exist but cron, policy, input, grace or paused state disagree
+    ORPHAN_IN_TEMPORAL = "orphan_in_temporal"  # a Temporal schedule of this organization, no row
+
+
+@dataclass(frozen=True)
+class Drift:
+    kind: DriftKind
+    temporal_schedule_id: str
+    schedule_id: uuid.UUID | None
+    detail: str
+    repaired: bool
+
+
 class ScheduleBackend(Protocol):
     """How the API talks to Temporal Schedules. Only ever a client."""
 
@@ -58,6 +90,14 @@ class ScheduleBackend(Protocol):
 
     def delete(self, temporal_schedule_id: str) -> None:
         """Idempotent."""
+        ...
+
+    def describe(self, temporal_schedule_id: str) -> RemoteSchedule | None:
+        """None if Temporal has no such schedule."""
+        ...
+
+    def list_ids(self, prefix: str) -> list[str]:
+        """Ids of the Temporal schedules whose id starts with ``prefix``."""
         ...
 
 
@@ -160,12 +200,12 @@ class ScheduleService:
                 self._mirror_create(definition)
         except IntegrityError as exc:  # a concurrent create won the unique index
             raise ConflictError("this workflow already has a schedule with that name") from exc
-        self._commit_or_undo(definition)
+        self._commit_or_undo(lambda: self._backend.delete(definition.temporal_schedule_id))
         return self._response(row)
 
     def update(self, schedule_id: uuid.UUID, body: ScheduleUpdate) -> ScheduleResponse:
         require(self._scope, Permission.SCHEDULE_WRITE)
-        row = self._load(schedule_id)
+        row = self._load_for_update(schedule_id)
         sent = body.model_fields_set
         changes: dict[str, object] = {}
         for name in ("cron", "timezone", "catchup_window_seconds", "input"):
@@ -180,19 +220,20 @@ class ScheduleService:
         self._next_runs(cron, timezone, 1)
         if "version_id" in sent:
             self._require_runnable_version(row.workflow_id, body.version_id)
+        before = self._definition(row)
         with self._db.begin_nested():
             for name, value in changes.items():
                 setattr(row, name, value)
             self._db.flush()
             self._audit.record("schedule.updated", "workflow_schedule", resource_id=row.id)
             self._mirror(lambda: self._backend.update(self._definition(row)))
-        self._db.commit()
+        self._commit_or_undo(lambda: self._backend.update(before))
         self._db.refresh(row)
         return self._response(row)
 
     def enable(self, schedule_id: uuid.UUID) -> ScheduleResponse:
         require(self._scope, Permission.SCHEDULE_WRITE)
-        row = self._load(schedule_id)
+        row = self._load_for_update(schedule_id)
         workflow = self._workflows.get(row.workflow_id)
         if workflow is None or workflow.archived_at is not None:
             raise ConflictError("archived workflows cannot be scheduled")
@@ -201,17 +242,105 @@ class ScheduleService:
 
     def disable(self, schedule_id: uuid.UUID) -> ScheduleResponse:
         require(self._scope, Permission.SCHEDULE_WRITE)
-        return self._set_enabled(self._load(schedule_id), enabled=False)
+        return self._set_enabled(self._load_for_update(schedule_id), enabled=False)
 
     def delete(self, schedule_id: uuid.UUID) -> None:
         require(self._scope, Permission.SCHEDULE_WRITE)
-        row = self._load(schedule_id)
+        row = self._load_for_update(schedule_id)
+        before = self._definition(row)
         with self._db.begin_nested():
             row.deleted_at = self._clock()
             self._db.flush()
             self._audit.record("schedule.deleted", "workflow_schedule", resource_id=row.id)
             self._mirror(lambda: self._backend.delete(row.temporal_schedule_id))
-        self._db.commit()
+        self._commit_or_undo(lambda: self._backend.create(before))
+
+    def reconcile(self, *, repair: bool) -> list[Drift]:
+        """Compare this organization's schedules in the database with Temporal's.
+
+        The database is the record: a schedule missing in Temporal is created again, one that
+        differs is overwritten with the row's values, and a Temporal schedule of this organization
+        without a live row (a delete or create that died half way) is deleted. With
+        ``repair=False`` nothing changes and the drift is only reported. A repair that fails is
+        reported with ``repaired=False``. Run it when no create is in flight: a schedule created
+        in the last moments may be seen as an orphan before its row commits.
+        """
+        require(self._scope, Permission.SCHEDULE_WRITE)
+        drift: list[Drift] = []
+        live: set[str] = set()
+        try:
+            for row in self._schedules.list_for_workflow(None):
+                live.add(row.temporal_schedule_id)
+                definition = self._definition(row)
+                remote = self._backend.describe(row.temporal_schedule_id)
+                if remote is None:
+                    drift.append(
+                        self._repair(
+                            DriftKind.MISSING_IN_TEMPORAL,
+                            row,
+                            "Temporal has no schedule for this row",
+                            repair,
+                            partial(self._mirror_create, definition),
+                        )
+                    )
+                elif remote.request != definition.run_request() or remote.paused != (
+                    not definition.enabled
+                ):
+                    drift.append(
+                        self._repair(
+                            DriftKind.DIFFERS,
+                            row,
+                            "the Temporal schedule disagrees with the row",
+                            repair,
+                            partial(self._backend.update, definition),
+                        )
+                    )
+            prefix = f"schedule-{self._scope.organization_id}-"
+            drift.extend(
+                self._repair_orphan(temporal_id, repair)
+                for temporal_id in self._backend.list_ids(prefix)
+                if temporal_id not in live
+            )
+        except Exception as exc:
+            raise DispatchError("could not reach the schedule engine") from exc
+        if repair and any(d.repaired for d in drift):
+            self._audit.record(
+                "schedule.reconciled",
+                "workflow_schedule",
+                details={"repaired": [d.temporal_schedule_id for d in drift if d.repaired]},
+            )
+            self._db.commit()
+        return drift
+
+    def _repair(
+        self,
+        kind: DriftKind,
+        row: WorkflowSchedule,
+        detail: str,
+        repair: bool,
+        fix: Callable[[], None],
+    ) -> Drift:
+        repaired = False
+        if repair:
+            try:
+                fix()
+                repaired = True
+            except Exception:
+                log.exception("could not repair schedule %s", row.temporal_schedule_id)
+                detail += " (the repair failed)"
+        return Drift(kind, row.temporal_schedule_id, row.id, detail, repaired)
+
+    def _repair_orphan(self, temporal_id: str, repair: bool) -> Drift:
+        detail = "Temporal has a schedule that no live row owns"
+        repaired = False
+        if repair:
+            try:
+                self._backend.delete(temporal_id)
+                repaired = True
+            except Exception:
+                log.exception("could not delete orphan schedule %s", temporal_id)
+                detail += " (the repair failed)"
+        return Drift(DriftKind.ORPHAN_IN_TEMPORAL, temporal_id, None, detail, repaired)
 
     def run_now(self, schedule_id: uuid.UUID) -> ExecutionResponse:
         require(self._scope, Permission.EXECUTION_RUN)
@@ -220,6 +349,7 @@ class ScheduleService:
     # --- helpers -----------------------------------------------------------------------------
 
     def _set_enabled(self, row: WorkflowSchedule, *, enabled: bool) -> ScheduleResponse:
+        previously_enabled = row.enabled
         with self._db.begin_nested():
             row.enabled = enabled
             self._db.flush()
@@ -228,7 +358,11 @@ class ScheduleService:
             self._mirror(
                 lambda: self._backend.set_paused(row.temporal_schedule_id, paused=not enabled)
             )
-        self._db.commit()
+        self._commit_or_undo(
+            lambda: self._backend.set_paused(
+                row.temporal_schedule_id, paused=not previously_enabled
+            )
+        )
         self._db.refresh(row)
         return self._response(row)
 
@@ -249,12 +383,20 @@ class ScheduleService:
         except Exception as exc:
             raise DispatchError("could not reach the schedule engine") from exc
 
-    def _commit_or_undo(self, definition: ScheduleDefinition) -> None:
+    def _commit_or_undo(self, undo: Callable[[], None]) -> None:
+        """Commit; if that fails, undo what was already done in Temporal and re-raise.
+
+        Temporal is changed inside the savepoint, before the commit, so a failed commit would
+        leave Temporal ahead of the database. ``undo`` puts Temporal back. If the undo fails as
+        well the two disagree until ``reconcile`` repairs them, so that is logged loudly.
+        """
         try:
             self._db.commit()
         except Exception:
             try:
-                self._backend.delete(definition.temporal_schedule_id)
+                undo()
+            except Exception:
+                log.exception("could not undo the Temporal change after a failed commit")
             finally:
                 self._db.rollback()
             raise
@@ -275,6 +417,12 @@ class ScheduleService:
             late_grace_seconds=self._late_grace_seconds,
             timeout_seconds=self._timeout_seconds,
         )
+
+    def _load_for_update(self, schedule_id: uuid.UUID) -> WorkflowSchedule:
+        row = self._schedules.get_for_update(schedule_id)
+        if row is None:
+            raise NotFoundError("schedule")
+        return row
 
     def _load(self, schedule_id: uuid.UUID) -> WorkflowSchedule:
         row = self._schedules.get(schedule_id)

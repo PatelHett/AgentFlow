@@ -18,12 +18,13 @@ from billing_helpers import real_time_clock  # noqa: F401  (fixture)
 from db_support import Builder
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
 from agentflow_execution import ExecutionRequest, ScheduleDefinition, ScheduleExistsError
 from app.api.dependencies import get_execution_dispatcher, get_schedule_backend
 from app.core.config import Settings
+from app.services.schedules import RemoteSchedule
 
 VALID_DEFINITION = {
     "schema_version": "1.0",
@@ -77,6 +78,17 @@ class FakeScheduleBackend:
         self._check()
         self.schedules.pop(temporal_schedule_id, None)
         self.paused.pop(temporal_schedule_id, None)
+
+    def describe(self, temporal_schedule_id: str) -> RemoteSchedule | None:
+        self._check()
+        found = self.schedules.get(temporal_schedule_id)
+        if found is None:
+            return None
+        return RemoteSchedule(found.run_request(), self.paused[temporal_schedule_id])
+
+    def list_ids(self, prefix: str) -> list[str]:
+        self._check()
+        return sorted(i for i in self.schedules if i.startswith(prefix))
 
 
 @dataclass
@@ -653,6 +665,213 @@ def test_a_member_of_one_organization_cannot_use_anothers_url_or_workflow(
     assert len(backend.schedules) == 1
 
 
+# --- a failed commit after Temporal changed: Temporal is put back ------------------------------
+
+
+def fail_next_commit(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The next commit of the request's session fails (the database dies after Temporal said ok)."""
+    real_commit = session.commit
+
+    def boom() -> None:
+        monkeypatch.setattr(session, "commit", real_commit)
+        raise ConnectionError("the database went away during commit")
+
+    monkeypatch.setattr(session, "commit", boom)
+
+
+def temporal_id(tenant: Tenant, name: str = "default") -> str:
+    return f"schedule-{tenant.org}-{tenant.workflow}-{name}"
+
+
+def test_a_failed_commit_after_an_update_puts_temporal_back(
+    client: TestClient,
+    alpha: Tenant,
+    backend: FakeScheduleBackend,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    schedule_id = created_id(client, alpha, cron="0 9 * * *")
+    fail_next_commit(session, monkeypatch)
+
+    with pytest.raises(ConnectionError):
+        client.patch(
+            alpha.url(f"/{schedule_id}"), headers=alpha.headers, json={"cron": "0 18 * * *"}
+        )
+
+    assert backend.schedules[temporal_id(alpha)].cron == "0 9 * * *"
+    row = client.get(alpha.url(f"/{schedule_id}"), headers=alpha.headers).json()
+    assert row["cron"] == "0 9 * * *"
+
+
+def test_a_failed_commit_after_disable_unpauses_temporal_again(
+    client: TestClient,
+    alpha: Tenant,
+    backend: FakeScheduleBackend,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    schedule_id = created_id(client, alpha)
+    fail_next_commit(session, monkeypatch)
+
+    with pytest.raises(ConnectionError):
+        client.post(alpha.url(f"/{schedule_id}/disable"), headers=alpha.headers)
+
+    assert backend.paused[temporal_id(alpha)] is False
+    assert client.get(alpha.url(f"/{schedule_id}"), headers=alpha.headers).json()["enabled"]
+
+
+def test_a_failed_commit_after_enable_pauses_temporal_again(
+    client: TestClient,
+    alpha: Tenant,
+    backend: FakeScheduleBackend,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    schedule_id = created_id(client, alpha, enabled=False)
+    fail_next_commit(session, monkeypatch)
+
+    with pytest.raises(ConnectionError):
+        client.post(alpha.url(f"/{schedule_id}/enable"), headers=alpha.headers)
+
+    assert backend.paused[temporal_id(alpha)] is True
+    assert not client.get(alpha.url(f"/{schedule_id}"), headers=alpha.headers).json()["enabled"]
+
+
+def test_a_failed_commit_after_delete_brings_the_temporal_schedule_back(
+    client: TestClient,
+    alpha: Tenant,
+    backend: FakeScheduleBackend,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    schedule_id = created_id(client, alpha, cron="0 9 * * *", enabled=False)
+    fail_next_commit(session, monkeypatch)
+
+    with pytest.raises(ConnectionError):
+        client.delete(alpha.url(f"/{schedule_id}"), headers=alpha.headers)
+
+    restored = backend.schedules[temporal_id(alpha)]  # not a deleted Temporal schedule + live row
+    assert (restored.cron, backend.paused[temporal_id(alpha)]) == ("0 9 * * *", True)
+    assert client.get(alpha.url(f"/{schedule_id}"), headers=alpha.headers).status_code == 200
+
+
+def test_updating_a_schedule_locks_its_row(
+    client: TestClient, alpha: Tenant, session: Session
+) -> None:
+    schedule_id = created_id(client, alpha)
+    statements: list[str] = []
+
+    def record(
+        conn: Any,  # noqa: ANN401
+        cursor: Any,  # noqa: ANN401
+        statement: str,
+        parameters: Any,  # noqa: ANN401
+        context: Any,  # noqa: ANN401
+        executemany: bool,
+    ) -> None:
+        statements.append(statement)
+
+    engine = session.get_bind().engine
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        response = client.patch(
+            alpha.url(f"/{schedule_id}"), headers=alpha.headers, json={"cron": "0 18 * * *"}
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+
+    assert response.status_code == 200
+    assert any("FROM workflow_schedules" in s and "FOR UPDATE" in s for s in statements)
+
+
+# --- drift between the database and Temporal ------------------------------------------------
+
+
+def test_reconcile_recreates_a_schedule_that_is_missing_in_temporal(
+    client: TestClient, alpha: Tenant, backend: FakeScheduleBackend
+) -> None:
+    schedule_id = created_id(client, alpha, cron="0 9 * * *")
+    del backend.schedules[temporal_id(alpha)]  # lost on the Temporal side
+
+    report = reconcile(client, alpha, repair=True)
+
+    assert [(d["kind"], d["repaired"]) for d in report] == [("missing_in_temporal", True)]
+    assert report[0]["temporal_schedule_id"] == temporal_id(alpha)
+    assert report[0]["schedule_id"] == schedule_id
+    assert backend.schedules[temporal_id(alpha)].cron == "0 9 * * *"
+    assert reconcile(client, alpha, repair=True) == []  # nothing left to repair
+
+
+def test_reconcile_reports_without_changing_anything_when_not_asked_to_repair(
+    client: TestClient, alpha: Tenant, backend: FakeScheduleBackend
+) -> None:
+    created_id(client, alpha)
+    del backend.schedules[temporal_id(alpha)]
+
+    report = reconcile(client, alpha, repair=False)
+
+    assert [(d["kind"], d["repaired"]) for d in report] == [("missing_in_temporal", False)]
+    assert backend.schedules == {}
+
+
+def test_reconcile_repairs_a_schedule_that_differs_from_the_database(
+    client: TestClient, alpha: Tenant, backend: FakeScheduleBackend
+) -> None:
+    created_id(client, alpha, cron="0 9 * * *")
+    key = temporal_id(alpha)
+    backend.schedules[key] = backend.schedules[key].model_copy(update={"cron": "5 5 * * *"})
+    backend.paused[key] = True  # also paused although the row is enabled
+
+    report = reconcile(client, alpha, repair=True)
+
+    assert [(d["kind"], d["repaired"]) for d in report] == [("differs", True)]
+    assert backend.schedules[key].cron == "0 9 * * *"
+    assert backend.paused[key] is False
+
+
+def test_reconcile_removes_an_orphan_temporal_schedule_but_only_of_this_organization(
+    client: TestClient,
+    alpha: Tenant,
+    beta: Tenant,
+    backend: FakeScheduleBackend,
+) -> None:
+    schedule_id = created_id(client, alpha)
+    client.delete(alpha.url(f"/{schedule_id}"), headers=alpha.headers)
+    # The delete reached the database but Temporal still has it; beta's schedule is not alpha's.
+    orphan = backend_definition(alpha, name="orphan")
+    backend.create(orphan)
+    foreign = backend_definition(beta, name="theirs")
+    backend.create(foreign)
+
+    report = reconcile(client, alpha, repair=True)
+
+    assert [(d["kind"], d["repaired"]) for d in report] == [("orphan_in_temporal", True)]
+    assert report[0]["schedule_id"] is None
+    assert orphan.temporal_schedule_id not in backend.schedules
+    assert foreign.temporal_schedule_id in backend.schedules
+
+
+def backend_definition(tenant: Tenant, name: str) -> ScheduleDefinition:
+    return ScheduleDefinition(
+        organization_id=tenant.org,
+        workflow_id=tenant.workflow,
+        schedule_id=uuid.uuid4(),
+        name=name,
+        cron="0 9 * * *",
+        timezone="UTC",
+    )
+
+
+def reconcile(
+    client: TestClient, tenant: Tenant, *, repair: bool, headers: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
+    response = client.post(
+        tenant.url("/reconcile"), headers=headers or tenant.headers, params={"repair": repair}
+    )
+    assert response.status_code == 200, response.text
+    return cast("list[dict[str, Any]]", response.json()["drift"])
+
+
 # --- daylight saving in the preview, lateness grace --------------------------------------------
 
 
@@ -699,3 +918,9 @@ def test_the_schedule_engine_gets_the_configured_lateness_grace(
 
     graces = {d.name: d.late_grace_seconds for d in backend.schedules.values()}
     assert graces == {"default-grace": 300, "configured": 900}
+
+
+def test_a_viewer_cannot_reconcile(client: TestClient, alpha: Tenant) -> None:
+    response = client.post(alpha.url("/reconcile"), headers=alpha.viewer_headers)
+
+    assert response.status_code == 403
