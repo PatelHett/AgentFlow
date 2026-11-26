@@ -8,6 +8,8 @@ cap, and a cancelled call leaves the whole entry or none.
 
 import asyncio
 import datetime as dt
+import json
+import logging
 import uuid
 from functools import cached_property
 from typing import Any
@@ -29,6 +31,9 @@ from agentflow_tools.memory import (
     MemoryUnavailable,
     encode_cursor,
 )
+
+logger = logging.getLogger("agentflow.worker.memory")
+DEFAULT_SWEEP_INTERVAL_SECONDS = 3600.0
 
 _LIVE = "(expires_at IS NULL OR expires_at > clock_timestamp())"
 
@@ -308,6 +313,19 @@ def _stamp(provenance: dict[str, Any]) -> dict[str, Any]:
 
 
 def _json(value: dict[str, Any]) -> str:
-    import json
-
     return json.dumps(value)
+
+
+async def sweep_forever(
+    store: PostgresMemoryStore, interval_seconds: float = DEFAULT_SWEEP_INTERVAL_SECONDS
+) -> None:
+    """The periodic expiry sweep (ADR-026): runs until cancelled; a failed pass is logged and the
+    next one tries again. Expired entries are already invisible, so a late pass is harmless."""
+    while True:
+        try:
+            removed = await asyncio.to_thread(store.purge_expired)
+            if removed:
+                logger.info("memory sweep removed %d entries", removed)
+        except Exception:
+            logger.warning("memory sweep failed", exc_info=True)
+        await asyncio.sleep(interval_seconds)

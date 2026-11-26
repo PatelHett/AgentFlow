@@ -26,6 +26,7 @@ from agentflow_tools.web_search import (
 )
 from agentflow_tools.web_search.searxng import SearxngProvider
 from worker.config import WorkerSettings
+from worker.memory_store import PostgresMemoryStore
 from worker.search_redis import RedisClient, RedisSearchBudget, RedisSearchCache
 from worker.tool_adapters import (
     PostgresApprovalVerifier,
@@ -74,6 +75,7 @@ def build_tool_runner(
             llm_provider=provider_factory,
             http_policy=HttpPolicy(allowed_hosts=hosts),
             web_search=build_web_search_dependencies(settings),
+            memory=PostgresMemoryStore(engine),  # ADR-026
         )
     )
     # Compose passes empty strings for unset values: empty means "not configured".

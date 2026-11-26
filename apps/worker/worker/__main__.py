@@ -13,6 +13,7 @@ from agentflow_tools import ToolRunner
 from worker.agent_versions import PostgresAgentVersionLoader
 from worker.config import WorkerSettings, load_worker_settings
 from worker.connectivity import wait_for_tcp
+from worker.memory_store import PostgresMemoryStore, sweep_forever
 from worker.llm_wiring import build_llm_resolver, environment_provider
 from worker.postgres_store import PostgresExecutionStore
 from worker.reconcile import reconcile_forever
@@ -32,9 +33,8 @@ async def serve(
     """Run until SIGTERM/SIGINT. Safe to kill at any time: Temporal resumes the executions."""
     if not settings.database_url:
         raise SystemExit("AGENTFLOW_DATABASE_URL is not set")
-    store = PostgresExecutionStore(
-        engine or create_engine(settings.database_url, pool_pre_ping=True)
-    )
+    db_engine = engine or create_engine(settings.database_url, pool_pre_ping=True)
+    store = PostgresExecutionStore(db_engine)
     client = await connect(settings.temporal_address, settings.temporal_namespace)
     worker = build_worker(
         client, settings.task_queue, store, registry, tools, settings.approval_ttl_seconds
@@ -51,12 +51,16 @@ async def serve(
             grace=timedelta(seconds=settings.reconcile_grace_seconds),
         )
     )
+    sweeper = asyncio.create_task(
+        sweep_forever(PostgresMemoryStore(db_engine))  # ADR-026 expiry sweep
+    )
     async with worker:
         logger.info(
             "worker polling task queue %s on %s", settings.task_queue, settings.temporal_address
         )
         await stop.wait()
     reconciler.cancel()
+    sweeper.cancel()
     logger.info("worker stopped")
 
 
