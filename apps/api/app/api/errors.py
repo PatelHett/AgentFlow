@@ -17,8 +17,10 @@ from app.services.errors import (
     InvalidInvitationError,
     InvalidOAuthStateError,
     NotFoundError,
+    PayloadTooLargeError,
     PermissionDeniedError,
     QuotaExceededError,
+    StreamLimitError,
     UnprocessableError,
     WebhookRejectedError,
 )
@@ -76,7 +78,20 @@ async def _approval_conflict(request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+async def _too_many_streams(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        {"detail": str(exc), "code": "too_many_streams"},
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        headers={"Retry-After": "5"},
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(StreamLimitError, _too_many_streams)
+    app.add_exception_handler(
+        PayloadTooLargeError,
+        _fixed_response(status.HTTP_413_CONTENT_TOO_LARGE, "payload too large"),
+    )
     app.add_exception_handler(ApprovalConflictError, _approval_conflict)
     app.add_exception_handler(UnprocessableError, _unprocessable)
     app.add_exception_handler(QuotaExceededError, _quota_exceeded)

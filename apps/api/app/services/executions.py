@@ -413,15 +413,26 @@ def _decimal(value: Any) -> Decimal | None:  # noqa: ANN401 - JSON value
         return None
 
 
+def _count(value: Any) -> int:  # noqa: ANN401 - JSON value
+    """A stored usage counter as a whole non-negative number; anything else counts as 0, so one
+    malformed row cannot make an execution's views fail."""
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        return 0
+    try:
+        return max(int(float(value)), 0)
+    except (ValueError, OverflowError):
+        return 0
+
+
 def _step_usage(details: Mapping[str, Any] | None) -> UsageSummary | None:
     """Usage recorded by the worker on an agent step; None for steps that made no LLM call."""
     if not details or "prompt_tokens" not in details:
         return None
-    prompt = int(details.get("prompt_tokens") or 0)
-    completion = int(details.get("completion_tokens") or 0)
+    prompt = _count(details.get("prompt_tokens"))
+    completion = _count(details.get("completion_tokens"))
     cost = _decimal(details.get("estimated_cost_usd"))
     return UsageSummary(
-        llm_calls=int(details.get("llm_calls") or 0),
+        llm_calls=_count(details.get("llm_calls")),
         prompt_tokens=prompt,
         completion_tokens=completion,
         total_tokens=prompt + completion,

@@ -18,6 +18,7 @@ from agentflow_agents import (
     AgentError,
     AgentProviderError,
     AgentTimeoutError,
+    AgentUsage,
     ToolAuditRecord,
     ToolCall,
     ToolDecision,
@@ -173,6 +174,24 @@ class _NoToolsGateway:
         return None
 
 
+def _usage_details(usage: AgentUsage) -> dict[str, Any]:
+    return {
+        "llm_calls": usage.llm_calls,
+        "prompt_tokens": usage.prompt_tokens,
+        "completion_tokens": usage.completion_tokens,
+        "estimated_cost_usd": (
+            None if usage.estimated_cost_usd is None else str(usage.estimated_cost_usd)
+        ),
+        "llm_correlation_ids": usage.correlation_ids,
+    }
+
+
+def _failed_usage(exc: Exception) -> dict[str, Any] | None:
+    """The usage a failed agent run had accumulated (the runtime snapshots it into the error)."""
+    state = exc.state if isinstance(exc, AgentError) else None
+    return _usage_details(state.usage) if state is not None and state.usage.llm_calls else None
+
+
 def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandler:
     """LLM reasoning (LangGraph via ``agentflow_agents``) runs only inside this handler, which
     only ever runs inside a Temporal activity. Tools arrive with ADR-012: until then the agent
@@ -199,23 +218,14 @@ def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandl
                 {"input": ctx.trigger_input, "upstream": ctx.upstream}, trace_id=ctx.trace_id
             )
         except (AgentProviderError, AgentTimeoutError) as exc:
-            raise NodeExecutionError(ErrorType.AGENT_FAILED, str(exc), retryable=True) from exc
+            raise NodeExecutionError(
+                ErrorType.AGENT_FAILED, str(exc), retryable=True, details=_failed_usage(exc)
+            ) from exc
         except (AgentError, LLMError) as exc:
-            raise NodeExecutionError(ErrorType.AGENT_FAILED, str(exc)) from exc
-        return NodeResult(
-            output=result.output.model_dump(),
-            details={
-                "llm_calls": result.usage.llm_calls,
-                "prompt_tokens": result.usage.prompt_tokens,
-                "completion_tokens": result.usage.completion_tokens,
-                "estimated_cost_usd": (
-                    None
-                    if result.usage.estimated_cost_usd is None
-                    else str(result.usage.estimated_cost_usd)
-                ),
-                "llm_correlation_ids": result.usage.correlation_ids,
-            },
-        )
+            raise NodeExecutionError(
+                ErrorType.AGENT_FAILED, str(exc), details=_failed_usage(exc)
+            ) from exc
+        return NodeResult(output=result.output.model_dump(), details=_usage_details(result.usage))
 
     return agent_handler
 

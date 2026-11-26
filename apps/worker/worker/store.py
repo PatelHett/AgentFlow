@@ -136,6 +136,7 @@ class ExecutionStore(Protocol):
         node_id: str,
         attempt: int,
         error: dict[str, Any],
+        details: dict[str, Any] | None = None,
     ) -> None: ...
 
     def completed_step(

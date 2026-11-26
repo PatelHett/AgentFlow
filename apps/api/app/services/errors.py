@@ -74,6 +74,17 @@ class QuotaExceededError(Exception):
         self.plan = plan
 
 
+class PayloadTooLargeError(Exception):
+    """The request body exceeds the endpoint's cap: HTTP 413 (never read past the cap)."""
+
+
+class StreamLimitError(Exception):
+    """Too many concurrent event streams for this user or organization: HTTP 429."""
+
+    def __init__(self, scope: str) -> None:
+        super().__init__(f"too many concurrent streams for this {scope}")
+
+
 class WebhookRejectedError(Exception):
     """A billing webhook failed signature, freshness or payload validation: HTTP 400."""
 

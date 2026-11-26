@@ -3,8 +3,8 @@
 Browsers' EventSource cannot set an Authorization header, so a client trades its access token
 (POST .../stream-token) for one of these and passes it in the query string. It is bound to one
 user, organization and execution, expires after seconds, has a different issuer and audience than
-access tokens (so neither can be used as the other), and is only checked when the stream opens;
-membership and role are re-checked then.
+access tokens (so neither can be used as the other), and is single use (its ``jti`` is recorded when
+the stream opens, see ``stream_leases``); membership and role are re-checked then.
 """
 
 import datetime as dt
@@ -26,6 +26,7 @@ class StreamClaims:
     organization_id: uuid.UUID
     execution_id: uuid.UUID
     expires_at: dt.datetime
+    jti: str
 
 
 class StreamTokenSigner:
@@ -49,6 +50,7 @@ class StreamTokenSigner:
             "org": str(organization_id),
             "exe": str(execution_id),
             "exp": int(expires_at.timestamp()),
+            "jti": uuid.uuid4().hex,  # single use: recorded when the stream opens
         }
         return jwt.encode(payload, self._key, algorithm=ALGORITHM)
 
@@ -60,7 +62,7 @@ class StreamTokenSigner:
                 algorithms=[ALGORITHM],
                 issuer=ISSUER,
                 audience=AUDIENCE,
-                options={"require": ["sub", "org", "exe", "exp"], "verify_exp": False},
+                options={"require": ["sub", "org", "exe", "exp", "jti"], "verify_exp": False},
             )
             expires_at = dt.datetime.fromtimestamp(int(claims["exp"]), tz=dt.UTC)
             parsed = StreamClaims(
@@ -68,6 +70,7 @@ class StreamTokenSigner:
                 organization_id=uuid.UUID(claims["org"]),
                 execution_id=uuid.UUID(claims["exe"]),
                 expires_at=expires_at,
+                jti=str(claims["jti"])[:64],
             )
         except (jwt.InvalidTokenError, ValueError, TypeError) as exc:
             raise AuthenticationError("invalid stream token") from exc

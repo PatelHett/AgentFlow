@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     stream_token_ttl_seconds: int = Field(default=60, gt=0)
     stream_poll_interval_seconds: float = Field(default=0.5, gt=0)
     stream_max_seconds: int = Field(default=900, gt=0)  # then the stream ends; clients reconnect
+    # Concurrent open streams (each polls the database); a clear 429 beyond these.
+    stream_max_per_user: int = Field(default=5, gt=0)
+    stream_max_per_org: int = Field(default=50, gt=0)
 
     # Billing (ADR-017). The webhook secret has no default: while it is empty, the webhook
     # endpoint refuses every request (503) instead of accepting unsigned ones.

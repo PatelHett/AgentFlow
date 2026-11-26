@@ -133,6 +133,7 @@ def event_body(
     *,
     plan: str | None = "pro",
     event_id: str | None = None,
+    created: float | None = None,
 ) -> bytes:
     org_id = org.id if isinstance(org, BillingOrg) else org
     data = {"plan": plan} if plan is not None else {}
@@ -141,6 +142,7 @@ def event_body(
             "id": event_id or f"evt_{next(_event_counter)}",
             "type": kind,
             "organization_id": str(org_id),
+            "created": int(time.time() if created is None else created),  # event time
             "data": data,
         }
     ).encode()

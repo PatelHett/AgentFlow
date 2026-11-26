@@ -4,6 +4,7 @@ Temporal is replaced by a recording dispatcher; the worker's own event emission 
 worker's persistence tests, so these tests write the rows a worker would write with plain SQL.
 """
 
+import asyncio
 import contextlib
 import datetime as dt
 import json
@@ -23,9 +24,11 @@ from sqlalchemy.orm import Session
 from agentflow_execution import ExecutionRequest
 from app.api.dependencies import (
     get_execution_dispatcher,
+    get_settings,
     get_stream_session_factory,
     get_stream_sleep,
 )
+from app.core.config import Settings
 
 TRACE = "0af7651916cd43dd8448eb211c80319c"
 T0 = dt.datetime(2030, 1, 1, 12, 0, tzinfo=dt.UTC)
@@ -440,6 +443,44 @@ def test_token_usage_and_estimated_cost_are_aggregated_per_step_and_execution(
     assert steps["start"]["usage"] is None
 
 
+def test_failed_and_retried_attempts_count_toward_the_totals(
+    client: TestClient, session: Session, alpha: Fixture
+) -> None:
+    execution = new_execution(session, alpha)
+    new_step(
+        session, alpha, execution, "a", 1, "FAILED", error={"message": "tool denied"},
+        details=agent_details(10, 4, "0.0010", f"{TRACE}:1"),
+    )  # fmt: skip
+    new_step(
+        session, alpha, execution, "a", 2, "COMPLETED", offset=5,
+        details=agent_details(20, 6, "0.0020", f"{TRACE}:1"),
+    )  # fmt: skip
+
+    body = get(client, alpha, f"/{execution}").json()
+
+    assert body["usage"]["total_tokens"] == 40
+    assert body["usage"]["estimated_cost_usd"] == "0.0030"
+    assert body["usage"]["llm_calls"] == 2
+
+
+def test_malformed_stored_usage_does_not_break_the_execution_views(
+    client: TestClient, session: Session, alpha: Fixture
+) -> None:
+    execution = new_execution(session, alpha)
+    new_step(
+        session, alpha, execution, "a", 1, "COMPLETED",
+        details={"prompt_tokens": "12.5", "completion_tokens": {"x": 1}, "llm_calls": "n/a"},
+    )  # fmt: skip
+    new_step(session, alpha, execution, "b", 1, "COMPLETED", details=agent_details(3, 1, "0.1"))
+
+    detail = get(client, alpha, f"/{execution}")
+    listing = get(client, alpha, "")
+
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["usage"]["total_tokens"] == 12 + 4
+    assert listing.status_code == 200, listing.text
+
+
 def test_cost_is_reported_as_incomplete_when_a_price_is_unknown(
     client: TestClient, session: Session, alpha: Fixture
 ) -> None:
@@ -539,7 +580,7 @@ def ticks(client: TestClient, session: Session) -> list[Callable[[], None]]:
 
     async def sleep(seconds: float) -> None:
         if script:
-            script.pop(0)()
+            await asyncio.to_thread(script.pop(0))
 
     app = cast(FastAPI, client.app)
     app.dependency_overrides[get_stream_sleep] = lambda: sleep
@@ -626,7 +667,10 @@ def test_a_reconnecting_client_resumes_after_the_last_event_id(
     resume_from = everything[0]["id"]
 
     with client.stream(
-        "GET", url, params={"stream_token": token}, headers={"Last-Event-ID": resume_from}
+        "GET",
+        url,
+        params={"stream_token": stream_token(client, alpha, execution)},  # tokens are single use
+        headers={"Last-Event-ID": resume_from},
     ) as r:
         resumed = frames(r)
 
@@ -724,3 +768,107 @@ def test_the_stream_can_also_be_opened_with_a_bearer_token_for_non_browser_clien
         received = frames(r)
 
     assert [f["event"] for f in received] == ["log", "end"]
+
+
+# --- stream tokens are single use and streams per user / organization are capped ----------------
+
+
+def test_a_stream_token_opens_exactly_one_stream(
+    client: TestClient, session: Session, alpha: Fixture, ticks: list[Callable[[], None]]
+) -> None:
+    execution = new_execution(session, alpha)
+    url = f"{alpha.base()}/{execution}/stream"
+    token = stream_token(client, alpha, execution)
+
+    first = client.get(url, params={"stream_token": token})
+    replay = client.get(url, params={"stream_token": token})
+    fresh = client.get(url, params={"stream_token": stream_token(client, alpha, execution)})
+
+    assert first.status_code == 200
+    assert replay.status_code == 401
+    assert fresh.status_code == 200
+
+
+def _get_elsewhere(client: TestClient, url: str, **kwargs: Any) -> int:  # noqa: ANN401
+    """A second client request made while the first stream is open (from a tick, which runs in a
+    worker thread so that the event loop stays free to serve it)."""
+    return client.get(url, **kwargs).status_code
+
+
+def _limited(client: TestClient, settings: Settings, **limits: int) -> None:
+    app = cast(FastAPI, client.app)
+    app.dependency_overrides[get_settings] = lambda: settings.model_copy(update=limits)
+
+
+def test_concurrent_streams_per_user_are_capped_and_a_closed_stream_frees_its_slot(
+    client: TestClient,
+    session: Session,
+    alpha: Fixture,
+    api_settings: Settings,
+    ticks: list[Callable[[], None]],
+) -> None:
+    _limited(client, api_settings, stream_max_per_user=1)
+    execution = new_execution(session, alpha, status="RUNNING", started=None, seconds=None)
+    url = f"{alpha.base()}/{execution}/stream"
+    headers = alpha.org.headers["viewer"]
+    seen: list[int] = []
+
+    def second_while_first_is_open() -> None:
+        set_status(session, execution, "COMPLETED")
+        seen.append(_get_elsewhere(client, url, headers=headers))
+
+    ticks.append(second_while_first_is_open)
+    first = client.get(url, headers=headers)
+    after = client.get(url, headers=headers)
+
+    assert first.status_code == 200
+    assert seen == [429]
+    assert after.status_code == 200
+
+
+def test_concurrent_streams_per_organization_are_capped_across_users(
+    client: TestClient,
+    session: Session,
+    alpha: Fixture,
+    api_settings: Settings,
+    ticks: list[Callable[[], None]],
+) -> None:
+    _limited(client, api_settings, stream_max_per_org=1)
+    execution = new_execution(session, alpha, status="RUNNING", started=None, seconds=None)
+    url = f"{alpha.base()}/{execution}/stream"
+    seen: list[int] = []
+
+    def other_user_while_first_is_open() -> None:
+        set_status(session, execution, "COMPLETED")
+        seen.append(_get_elsewhere(client, url, headers=alpha.org.headers["owner"]))
+
+    ticks.append(other_user_while_first_is_open)
+    first = client.get(url, headers=alpha.org.headers["viewer"])
+
+    assert first.status_code == 200
+    assert seen == [429]
+
+
+def test_a_stream_refused_by_the_cap_does_not_burn_its_token(
+    client: TestClient,
+    session: Session,
+    alpha: Fixture,
+    api_settings: Settings,
+    ticks: list[Callable[[], None]],
+) -> None:
+    _limited(client, api_settings, stream_max_per_user=1)
+    execution = new_execution(session, alpha, status="RUNNING", started=None, seconds=None)
+    url = f"{alpha.base()}/{execution}/stream"
+    token = stream_token(client, alpha, execution)
+    seen: list[int] = []
+
+    def retry_with_token_while_first_is_open() -> None:
+        set_status(session, execution, "COMPLETED")
+        seen.append(_get_elsewhere(client, url, params={"stream_token": token}))
+
+    ticks.append(retry_with_token_while_first_is_open)
+    client.get(url, headers=alpha.org.headers["viewer"])
+    retried = client.get(url, params={"stream_token": token})
+
+    assert seen == [429]
+    assert retried.status_code == 200

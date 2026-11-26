@@ -1,8 +1,10 @@
 """Seam 2: billing webhooks: signature validation, forged/replayed events, idempotency."""
 
+import asyncio
 import time
 import uuid
-from typing import cast
+from collections.abc import MutableMapping
+from typing import Any, cast
 
 from billing_helpers import (
     WEBHOOK_URL,
@@ -154,3 +156,123 @@ def test_events_for_unknown_organizations_types_and_plans(
     assert not_json.status_code == 400
     assert plan_of(client, acme) == "free"
     assert recorded_events(session, acme) == 1  # only the (ignored) known-org event
+
+
+def event_outcome(session: Session, event_id: str) -> str:
+    return str(
+        session.execute(
+            text("select outcome from billing_webhook_events where event_id = :e"), {"e": event_id}
+        ).scalar_one()
+    )
+
+
+def test_a_delayed_older_event_cannot_overwrite_a_newer_plan(
+    client: TestClient, session: Session, acme: BillingOrg
+) -> None:
+    now = time.time()
+    upgrade = event_body(acme, plan="pro", event_id="evt_up", created=now - 100)
+    cancel = event_body(
+        acme, "subscription.canceled", plan=None, event_id="evt_cancel", created=now - 50
+    )
+    assert deliver(client, upgrade).json() == {"status": "processed"}
+    assert deliver(client, cancel).json() == {"status": "processed"}
+    assert plan_of(client, acme) == "free"
+
+    # The provider's delayed delivery of an event from *before* the cancel: new id, fresh signature.
+    stale = event_body(acme, plan="pro", event_id="evt_late_pro", created=now - 80)
+    response = deliver(client, stale)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ignored"}
+    assert plan_of(client, acme) == "free"
+    assert event_outcome(session, "evt_late_pro") == "stale"
+    assert event_outcome(session, "evt_cancel") == "processed"
+
+
+def test_events_in_order_keep_applying_and_a_newer_event_wins(
+    client: TestClient, acme: BillingOrg
+) -> None:
+    now = time.time()
+    assert deliver(client, event_body(acme, plan="pro", created=now - 30)).status_code == 200
+    cancel = event_body(acme, "subscription.canceled", plan=None, created=now - 20)
+    assert deliver(client, cancel).status_code == 200
+
+    assert deliver(client, event_body(acme, plan="pro", created=now - 10)).status_code == 200
+
+    assert plan_of(client, acme) == "pro"
+
+
+def test_events_without_a_sane_event_time_are_rejected(
+    client: TestClient, acme: BillingOrg
+) -> None:
+    no_time = event_body(acme).replace(b'"created"', b'"created_x"')
+    far_future = event_body(acme, created=time.time() + 86_400)
+
+    assert deliver(client, no_time).status_code == 400
+    assert deliver(client, far_future).status_code == 400
+    assert plan_of(client, acme) == "free"
+
+
+def _post_through_asgi(
+    client: TestClient, headers: list[tuple[bytes, bytes]], chunks: int, chunk_size: int
+) -> tuple[int, int]:
+    """POST straight to the ASGI app with a body served chunk by chunk; returns the response
+    status and how many body chunks the application actually asked for."""
+    app = cast(FastAPI, client.app)
+    served = 0
+    messages: list[MutableMapping[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        nonlocal served
+        if served >= chunks:
+            return {"type": "http.request", "body": b"", "more_body": False}
+        served += 1
+        return {"type": "http.request", "body": b"x" * chunk_size, "more_body": True}
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": WEBHOOK_URL,
+        "raw_path": WEBHOOK_URL.encode(),
+        "query_string": b"",
+        "headers": [(b"host", b"testserver"), *headers],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+    }
+    asyncio.run(app(scope, receive, send))
+    status = next(m["status"] for m in messages if m["type"] == "http.response.start")
+    return int(status), served
+
+
+def test_an_oversized_body_is_refused_with_413_without_reading_it(
+    client: TestClient, acme: BillingOrg
+) -> None:
+    declared = [(b"content-length", str(50 * 1024 * 1024).encode())]
+
+    status, read = _post_through_asgi(client, declared, chunks=800, chunk_size=64 * 1024)
+
+    assert status == 413
+    assert read == 0  # the declared length alone decided it
+
+
+def test_a_streamed_body_without_a_length_is_cut_off_at_the_cap(
+    client: TestClient, acme: BillingOrg
+) -> None:
+    status, read = _post_through_asgi(client, [], chunks=800, chunk_size=64 * 1024)
+
+    assert status == 413
+    assert read <= 3  # 64 KB cap: stopped after the first chunks, not after 50 MB
+
+
+def test_a_body_at_the_cap_is_still_read_and_judged_on_its_signature(
+    client: TestClient, acme: BillingOrg
+) -> None:
+    body = event_body(acme, plan="pro").ljust(64 * 1024, b" ")
+
+    assert deliver(client, body).status_code == 200

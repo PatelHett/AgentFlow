@@ -52,7 +52,7 @@ Full description: [docs/architecture/billing.md](../architecture/billing.md).
 
 Actual runs from the worktree (Postgres :5433):
 
-- Full `uv run pytest`: 581 passed.
+- Full `uv run pytest`: 581 passed (before the post-review fixes; see the final report of `fix/observability-billing` for the current numbers).
 - Billing tests (`apps/api/tests/db/test_billing_*.py`) plus `test_migrations.py`: 44 passed. Seam 1 quotas/metering: 8 API tests plus 2 race tests with real parallel connections; seam 2 webhooks: 9 plus a concurrent duplicate-delivery race; seam 3 plans: 7; seam 4 API/isolation: 10; migrations: 7.
 - The concurrent-run race test was first run with the row lock disabled and failed (`assert 8 == 2`: all eight starts admitted), then passed with the lock.
 - Migration drift test and up/down/up round trip: pass.
@@ -63,9 +63,10 @@ Process note: tests were written one slice at a time and shown red first (quotas
 
 ## Known limitations
 
-- Token usage is metered from completed agent steps only (ADR-016 records no details on failed steps), and checked at run start: an in-flight run can overshoot the budget and one run can use many tokens.
+- Token usage is metered from every step that recorded usage, failed and retried attempts included (see ADR-016 for what a failed attempt cannot report), and checked at run start: an in-flight run can overshoot the budget and one run can use many tokens. Stored counters that are not plain numbers count as 0 (a malformed row no longer fails `/usage` and run starts).
 - Billing period is the UTC calendar month for every organization, not the provider's billing cycle.
-- Webhook events are applied in arrival order; there is no per-event timestamp ordering, so a delayed older event with a new id and a fresh signature could overwrite a newer plan.
+- Webhook events are applied in event-time order per organization: the payload must carry `created` (unix seconds) and an older event than the last applied one is recorded with outcome `stale` and ignored. Events with an equal time are applied in arrival order, and an event dated more than 5 minutes in the future is rejected. Ordering uses the provider's clock, so a provider whose event times are not monotonic per subscription would need a sequence number instead. The mock provider's payload gained the required `created` field.
+- A webhook body is capped at 64 KB before it is read (`Content-Length` first, then while streaming): HTTP 413. Signature failures (missing, malformed, wrong MAC, stale) all give the same error to the caller; the reason is only logged. Per-IP rate limiting of the endpoint is ADR-018.
 - Only the mock provider exists; real checkout, cancellation calls and payment-failure handling are not implemented (`subscription.updated` and `subscription.canceled` are the only applied event types).
 - A refused manual run leaves no record (no audit entry for quota refusals); a refused scheduled fire is recorded as a `CANCELLED` row (`QuotaExceeded`) in the schedule's history and does not count against usage. Revoked connections keep their row but do not count.
 - Scheduled fires are admitted by the worker with the same plan table and SQL as the API (`agentflow_execution.quota`), under the same subscription-row lock. Refused fires are not retried or queued; the plan's concurrent-run limit can refuse part of a burst of recovered `catch_up` runs. The monthly period uses the worker's clock when the fire is recorded.

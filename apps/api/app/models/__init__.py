@@ -1,7 +1,12 @@
 from app.models.auth import AuthSession, OAuthState, OrganizationInvitation
 from app.models.base import Base
 from app.models.billing import BillingWebhookEvent, OrganizationSubscription
-from app.models.executions import ExecutionEvent, ExecutionStep, WorkflowExecution
+from app.models.executions import (
+    ExecutionEvent,
+    ExecutionStep,
+    ExecutionStreamConnection,
+    WorkflowExecution,
+)
 from app.models.identity import Organization, OrganizationMember, User
 from app.models.platform import (
     AgentDefinition,
@@ -24,6 +29,7 @@ __all__ = [
     "OrganizationSubscription",
     "ExecutionEvent",
     "ExecutionStep",
+    "ExecutionStreamConnection",
     "IntegrationConnection",
     "OAuthState",
     "Organization",

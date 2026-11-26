@@ -107,9 +107,15 @@ _COUNT_EXECUTIONS = text(
 _COUNT_ACTIVE = text(
     "SELECT count(*) FROM workflow_executions WHERE organization_id = :org AND status IN :active"
 ).bindparams(bindparam("active", expanding=True))
+# A stored usage value counts only when it is a plain non-negative number of at most 15 digits: a
+# bare cast would let one malformed row fail every usage query of the organization.
 _SUM_TOKENS = text(
-    "SELECT coalesce(sum(coalesce((details->>'prompt_tokens')::bigint, 0) "
-    "+ coalesce((details->>'completion_tokens')::bigint, 0)), 0) FROM execution_steps "
+    "SELECT coalesce(sum("
+    "case when details->>'prompt_tokens' ~ '^[0-9]{1,15}(\\.[0-9]+)?$' "
+    "then trunc((details->>'prompt_tokens')::numeric)::bigint else 0 end "
+    "+ case when details->>'completion_tokens' ~ '^[0-9]{1,15}(\\.[0-9]+)?$' "
+    "then trunc((details->>'completion_tokens')::numeric)::bigint else 0 end"
+    "), 0) FROM execution_steps "
     "WHERE organization_id = :org AND created_at >= :start AND created_at < :end"
 )
 

@@ -453,3 +453,40 @@ async def test_a_terminated_workflow_is_reconciled_to_failed_in_postgres(
         "select message from execution_events where execution_id = :e", e=request.execution_id
     )
     assert any("failed" in row["message"] for row in events)
+
+
+async def test_a_failed_agent_step_records_the_usage_of_the_calls_it_made(
+    seeded: Seeded,
+    store: PostgresExecutionStore,  # noqa: F811
+) -> None:
+    provider = MockProvider()
+    # One paid LLM call, then the agent asks for a tool it may not use: the step fails.
+    provider.enqueue(
+        '{"action": "tool", "tool": "gmail.send", "arguments": {}}',
+        prompt_tokens=11,
+        completion_tokens=4,
+    )
+    request = with_trace(
+        seeded, seeded.execution(linear(node("ask", "agent.llm", {"prompt": "hi"})))
+    )
+
+    await run_to_completion(store, default_registry(lambda: provider), request)
+
+    step = seeded.row(
+        "select status, details from execution_steps where execution_id = :e and node_id = 'ask'",
+        e=request.execution_id,
+    )
+    assert step["status"] == "FAILED"
+    details = step["details"]
+    assert (details["llm_calls"], details["prompt_tokens"], details["completion_tokens"]) == (
+        1,
+        11,
+        4,
+    )
+    assert details["trace_id"] == TRACE
+    failed = [
+        e
+        for e in events_of(seeded, request)
+        if e["node_id"] == "ask" and e["data"]["status"] == "FAILED"
+    ]
+    assert failed[0]["data"]["usage"]["prompt_tokens"] == 11

@@ -15,6 +15,8 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import logging
+import math
 import uuid
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -24,6 +26,8 @@ from app.services.errors import WebhookRejectedError
 
 SIGNATURE_HEADER = "X-Billing-Signature"
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class BillingEvent:
@@ -32,6 +36,7 @@ class BillingEvent:
     id: str
     type: str
     organization_id: uuid.UUID
+    created_at: dt.datetime  # when the provider created the event (event time, not arrival time)
     plan: str | None = None
     customer_id: str | None = None
     subscription_id: str | None = None
@@ -62,14 +67,22 @@ def sign_payload(secret: str, timestamp: int, raw_body: bytes) -> str:
     return mac.hexdigest()
 
 
+def _reject(reason: str) -> WebhookRejectedError:
+    """One uniform error for every authenticity failure, so the response (and the exception text)
+    does not tell a caller whether the MAC, the timestamp or the format was wrong. The reason is
+    logged for operators; the header, MAC and secret never are."""
+    logger.warning("billing webhook rejected: %s", reason)
+    return WebhookRejectedError("invalid webhook signature")
+
+
 def _parse_header(header: str | None) -> tuple[int, str]:
     if not header or len(header) > 512:
-        raise WebhookRejectedError("missing signature")
+        raise _reject("missing_signature")
     fields = dict(part.split("=", 1) for part in header.split(",") if "=" in part)
     try:
         return int(fields["t"]), fields["v1"]
     except (KeyError, ValueError) as exc:
-        raise WebhookRejectedError("malformed signature") from exc
+        raise _reject("malformed_signature") from exc
 
 
 class MockBillingProvider:
@@ -91,10 +104,16 @@ class MockBillingProvider:
         timestamp, mac = _parse_header(signature_header)
         expected = sign_payload(self._secret, timestamp, raw_body)
         if not hmac.compare_digest(expected.encode(), mac.encode()):
-            raise WebhookRejectedError("bad signature")
+            raise _reject("bad_signature")
         if abs(now.timestamp() - timestamp) > self._tolerance:
-            raise WebhookRejectedError("stale signature")
+            raise _reject("stale_signature")
         return _parse_event(raw_body)
+
+
+def _event_time(value: Any) -> dt.datetime:  # noqa: ANN401
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise ValueError("created must be a unix timestamp")
+    return dt.datetime.fromtimestamp(value, tz=dt.UTC)
 
 
 def _parse_event(raw_body: bytes) -> BillingEvent:
@@ -105,11 +124,12 @@ def _parse_event(raw_body: bytes) -> BillingEvent:
             id=str(payload["id"])[:200],
             type=str(payload["type"])[:100],
             organization_id=uuid.UUID(str(payload["organization_id"])),
+            created_at=_event_time(payload["created"]),
             plan=None if data.get("plan") is None else str(data["plan"]),
             customer_id=None if data.get("customer_id") is None else str(data["customer_id"])[:200],
             subscription_id=(
                 None if data.get("subscription_id") is None else str(data["subscription_id"])[:200]
             ),
         )
-    except (ValueError, KeyError, AttributeError, TypeError) as exc:
+    except (ValueError, KeyError, AttributeError, TypeError, OverflowError, OSError) as exc:
         raise WebhookRejectedError("malformed event") from exc

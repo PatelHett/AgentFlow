@@ -149,3 +149,28 @@ class ExecutionEvent(IdMixin, CreatedAtMixin, Base):
         CheckConstraint("attempt IS NULL OR attempt >= 1", name="attempt_positive"),
         Index("ix_execution_events_org_execution_seq", "organization_id", "execution_id", "seq"),
     )
+
+
+class ExecutionStreamConnection(IdMixin, CreatedAtMixin, Base):
+    """One open (or recently open) SSE stream (ADR-016).
+
+    It is the concurrency slot (counted per user and per organization until ``closed_at`` or
+    ``expires_at``) and, for stream-token streams, the record that the token's ``jti`` was used:
+    the unique ``jti`` makes a stream token single use even across API processes.
+    """
+
+    __tablename__ = "execution_stream_connections"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    execution_id: Mapped[uuid.UUID]
+    jti: Mapped[str | None] = mapped_column(String(64))
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    closed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("jti"),
+        Index(
+            "ix_execution_stream_connections_organization_id_user_id", "organization_id", "user_id"
+        ),
+    )
