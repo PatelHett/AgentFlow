@@ -8,7 +8,7 @@ drift. Decisions are serialized by locking the organization's subscription row.
 import datetime as dt
 import uuid
 
-from sqlalchemy import BigInteger, func, select
+from sqlalchemy import BigInteger, ColumnElement, Numeric, case, cast, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,21 @@ ACTIVE_STATUSES = (
     ExecutionStatus.RUNNING.value,
     ExecutionStatus.WAITING_APPROVAL.value,
 )
+
+
+# A stored usage value is trusted only when it is a plain non-negative number of at most 15 digits.
+_PLAIN_NUMBER = r"^[0-9]{1,15}(\.[0-9]+)?$"
+
+
+def _token_count(key: str) -> ColumnElement[int]:
+    """``details->>key`` as a whole number, 0 when absent or not a plain number. A cast would make
+    one malformed row ("12.5", "abc", a nested object) fail every usage query of the organization,
+    and with it every execution start."""
+    value = ExecutionStep.details[key].astext
+    return case(
+        (value.op("~")(_PLAIN_NUMBER), func.trunc(cast(value, Numeric)).cast(BigInteger)),
+        else_=0,
+    )
 
 
 class BillingRepository:
@@ -78,9 +93,7 @@ class BillingRepository:
             )
         }
         step_day = func.date_trunc("day", func.timezone("UTC", ExecutionStep.created_at))
-        step_tokens = func.coalesce(
-            ExecutionStep.details["prompt_tokens"].astext.cast(BigInteger), 0
-        ) + func.coalesce(ExecutionStep.details["completion_tokens"].astext.cast(BigInteger), 0)
+        step_tokens = _token_count("prompt_tokens") + _token_count("completion_tokens")
         tokens = {
             day.date(): int(total)
             for day, total in self.session.execute(
@@ -121,11 +134,8 @@ class BillingRepository:
         return int(self.session.scalar(query) or 0)
 
     def sum_tokens(self, organization_id: uuid.UUID, start: dt.datetime, end: dt.datetime) -> int:
-        prompt = func.coalesce(ExecutionStep.details["prompt_tokens"].astext.cast(BigInteger), 0)
-        completion = func.coalesce(
-            ExecutionStep.details["completion_tokens"].astext.cast(BigInteger), 0
-        )
-        query = select(func.coalesce(func.sum(prompt + completion), 0)).where(
+        tokens = _token_count("prompt_tokens") + _token_count("completion_tokens")
+        query = select(func.coalesce(func.sum(tokens), 0)).where(
             ExecutionStep.organization_id == organization_id,
             ExecutionStep.created_at >= start,
             ExecutionStep.created_at < end,

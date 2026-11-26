@@ -136,3 +136,32 @@ def test_the_limit_is_rechecked_when_the_authorization_completes(
 
     assert response.status_code == 402
     assert response.json()["resource"] == "integrations"
+
+
+BAD_USAGE = [
+    '{"prompt_tokens": "12.5", "completion_tokens": "7"}',
+    '{"prompt_tokens": "abc", "completion_tokens": null}',
+    '{"prompt_tokens": {"nested": 1}, "completion_tokens": [1]}',
+    '{"prompt_tokens": 1e400, "completion_tokens": -5}',
+    '{"prompt_tokens": "99999999999999999999999999", "completion_tokens": ""}',
+]
+
+
+def test_malformed_stored_usage_does_not_break_usage_or_starting_runs(
+    client: TestClient, session: Session, acme: BillingOrg
+) -> None:
+    for bad in BAD_USAGE:
+        seed_executions(session, acme, 1, step_details=bad)
+    seed_executions(session, acme, 1, step_details='{"prompt_tokens": 40, "completion_tokens": 2}')
+
+    usage = client.get(acme.url("/usage"), headers=acme.headers["viewer"])
+    daily = client.get(acme.url("/usage/daily"), headers=acme.headers["viewer"])
+    started = start_run(client, acme)
+
+    assert usage.status_code == 200, usage.text
+    # whole numbers count (12.5 -> 12, "7" -> 7); garbage and negative values count as zero
+    assert usage.json()["metrics"]["tokens"]["used"] == 12 + 7 + 42
+    assert daily.status_code == 200, daily.text
+    assert sum(day["tokens"] for day in daily.json()) == 12 + 7 + 42
+    assert started.status_code == 201, started.text
+

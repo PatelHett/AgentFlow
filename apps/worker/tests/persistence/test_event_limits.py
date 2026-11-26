@@ -123,3 +123,34 @@ def test_purge_removes_old_events_of_finished_executions_only(
     with pytest.raises(DBAPIError), engine.begin() as conn:
         conn.execute(text("delete from execution_events where execution_id = :e"), {"e": done})
     assert org  # silence unused
+
+
+def test_usage_numbers_are_stored_as_whole_non_negative_numbers(
+    engine: Engine, store: PostgresExecutionStore  # noqa: F811
+) -> None:
+    org, execution = seed_execution(engine)
+    store.begin_step(org, execution, "a", 1, {})
+
+    store.complete_step(
+        org,
+        execution,
+        "a",
+        1,
+        {},
+        {
+            "prompt_tokens": "12.5",
+            "completion_tokens": {"nested": 1},
+            "llm_calls": -3,
+            "estimated_cost_usd": "0.01",
+        },
+    )
+
+    with engine.connect() as conn:
+        details = conn.execute(
+            text("select details from execution_steps where execution_id = :e"), {"e": execution}
+        ).scalar_one()
+    assert details["prompt_tokens"] == 12
+    assert details["completion_tokens"] == 0
+    assert details["llm_calls"] == 0
+    assert details["estimated_cost_usd"] == "0.01"
+

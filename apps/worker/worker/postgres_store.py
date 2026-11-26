@@ -77,6 +77,30 @@ _INSERT_TRUNCATED_MARKER = text(
 )
 
 
+_COUNT_KEYS = ("llm_calls", "prompt_tokens", "completion_tokens")
+
+
+def _clean_usage(details: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Usage counters are metered by the API (ADR-017): store only whole non-negative numbers, so a
+    malformed value (``"12.5"``, an object, a negative) can never poison the totals."""
+    if details is None:
+        return None
+    cleaned = dict(details)
+    for key in _COUNT_KEYS:
+        if key not in cleaned:
+            continue
+        value = cleaned[key]
+        if isinstance(value, bool) or not isinstance(value, int | float | str):
+            cleaned[key] = 0
+            continue
+        try:
+            number = int(float(value))
+        except (ValueError, OverflowError):
+            number = 0
+        cleaned[key] = max(number, 0) if number < 10**15 else 0
+    return cleaned
+
+
 def _failure(error: dict[str, Any] | None) -> str:
     return str((error or {}).get("message") or "no reason recorded")
 
@@ -348,7 +372,7 @@ class PostgresExecutionStore:
         details: dict[str, Any] | None,
     ) -> None:
         s = self._steps.c
-        details = redact(details) if details is not None else None
+        details = _clean_usage(redact(details) if details is not None else None)
         with self._engine.begin() as conn:
             done = conn.execute(
                 update(self._steps)
@@ -392,7 +416,7 @@ class PostgresExecutionStore:
     ) -> None:
         s = self._steps.c
         error = redact(error)
-        details = redact(details) if details is not None else None
+        details = _clean_usage(redact(details) if details is not None else None)
         with self._engine.begin() as conn:
             failed = conn.execute(
                 update(self._steps)
