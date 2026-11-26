@@ -108,3 +108,7 @@ Going beyond Testing mode (any Google user) requires Google's OAuth app verifica
 ## Limitations
 
 See the known limitations in [ADR-013](../adr/ADR-013-external-integrations.md).
+
+## `list_recent` (ADR-019)
+
+`MailConnector.list_recent(tokens, limit, unread_only)` lists the newest inbox messages, read or unread (Gmail: `labelIds=INBOX`, plus `q=is:unread` when `unread_only`). It is read-only like `list_unread` and `get_message`; the connector still exposes no send, label, archive or delete. The mock connector sorts newest first.

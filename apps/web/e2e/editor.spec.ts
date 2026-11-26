@@ -10,8 +10,10 @@ async function login(page: Page, email: string) {
 }
 
 async function dragFromPalette(page: Page, name: RegExp, x: number, y: number) {
+  // node types come before the Presets group (ADR-019), which can repeat a name (http.request)
   await page
     .getByRole("button", { name })
+    .first()
     .dragTo(page.getByTestId("canvas"), { targetPosition: { x, y } });
 }
 

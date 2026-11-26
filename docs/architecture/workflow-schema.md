@@ -45,3 +45,12 @@ Rejected: unknown node types or fields, category not matching type, duplicate no
 ## Validation report and connection reference (ADR-007)
 
 `ValidationIssue`, `ValidationReport` and `IssueCode` live in `workflow_schema.validation_report` and are in the same JSON Schema `$defs` / generated TypeScript. `action.http` and `agent.llm` configs gained an optional `connection_id` (integration reference). See `workflow-validation.md`.
+
+## Node catalog (ADR-019)
+
+Two node types were added without touching the existing ones:
+
+- `output` (category `output`, a new `NodeCategory` value): names the Execution result. Config is empty, it has one `payload` input and **no outputs** (`ports.py`). At most one per workflow.
+- `agent.run` (category `agent`): config `{agent_version_id, inputs, evaluator?}`. It names an immutable Agent Version (ADR-020), never the live Agent, and holds no tool list. `inputs` values are literals or References. `evaluator` is an opaque object here; ADR-027 defines it.
+
+`agent.llm` is unchanged and still valid; the validator warns `DEPRECATED_NODE`. `action.tool` is unchanged apart from `arguments` values, which may now hold References (`{{ nodes.<id>.output.<port> }}`, `{{ payload.<field> }}`). New Tools are data (a registered name plus typed ports), never schema. The new `IssueCode` values and the new node types are part of the committed JSON Schema and generated TypeScript (`make schema`).

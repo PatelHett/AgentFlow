@@ -143,3 +143,10 @@ pnpm --filter @agentflow/web test:e2e
 Playwright starts its own servers from this checkout and never touches the Docker stack:
 `apps/web/e2e/support/api_server.py` creates a throwaway database, migrates and seeds it, serves the
 API on :8100 and drops the database on shutdown; `next dev` runs on :3100 with `API_URL` pointing at it.
+
+## Node catalog, Presets and the agent.llm upgrade (ADR-019)
+
+- The palette has two new node types: **Agent** (`agent.run`, an Agent Version id field) and **Output** (no outputs, so it cannot start an edge). `agent.llm` is labelled deprecated.
+- **Presets** (`model/presets.ts`) are editor-only templates, never saved. `presetsFromTools` builds one per entry of `GET /organizations/{id}/tools`: the label (Web Search, Web Fetch, Mailbox Reader, Memory read/write have product names), the tool's input defaults as `arguments`, and typed output ports from the tool's `output_schema`. A tool added to the registry therefore shows up with no editor change; the saved node is a plain `action.tool`. Click or press Enter to add (presets are not draggable).
+- **Agent presets** (Summarizer, Filter) are disabled until `EditorScreen` is given an `agents: AgentGateway` (ADR-020 implements `ensureBuiltinAgent` and `createAgentFromPrompt`); they then produce `agent.run` nodes.
+- **Upgrade**: a selected `agent.llm` node shows a deprecation note and, when `agents` is given, "Upgrade to Agent". `upgradeLlmNode` keeps id, position, label, execution settings and edges, sets `agent_version_id` and `inputs: {input: "{{ payload }}"}` (the old node saw the trigger input and upstream data implicitly; upstream data is not mapped), as an undoable edit. Saving creates a new Workflow Version; the old one is untouched.
