@@ -14,6 +14,8 @@ from workflow_schema.models import (
     HttpActionConfig,
     HumanApprovalConfig,
     LlmAgentConfig,
+    ForEachConfig,
+    JoinConfig,
     ManualTriggerConfig,
     OutputConfig,
     ScheduleTriggerConfig,
@@ -36,7 +38,16 @@ CONFIG_MODELS: dict[str, type[BaseModel]] = {
     "condition.branch": BranchConditionConfig,
     "agent.llm": LlmAgentConfig,
     "agent.run": AgentRunConfig,
+    "control.join": JoinConfig,
+    "control.for_each": ForEachConfig,
     "output": OutputConfig,
+}
+
+# ADR-024: limits that have their own issue code (reported by the control-flow rules), so the
+# generic config error for the same field is not repeated.
+_SPECIFIC_CODE_FIELDS = {
+    "control.join": {"policy"},
+    "control.for_each": {"max_items", "concurrency"},
 }
 
 
@@ -341,7 +352,10 @@ def check_node_configs(definition: Mapping[str, Any]) -> list[ValidationIssue]:
         try:
             CONFIG_MODELS[node_type].model_validate(config)
         except ValidationError as exc:
+            specific = _SPECIFIC_CODE_FIELDS.get(str(node_type), set())
             for error in exc.errors():
+                if error["loc"] and error["loc"][0] in specific:
+                    continue
                 path = ".".join(["config", *(str(part) for part in error["loc"])])
                 missing = error["type"] == "missing"
                 issues.append(
@@ -720,6 +734,14 @@ def check_duplicate_ids(definition: Mapping[str, Any]) -> list[ValidationIssue]:
 
 def check_edge_semantics(definition: Mapping[str, Any]) -> list[ValidationIssue]:
     types = {n["id"]: n.get("type") for n in _nodes(definition) if isinstance(n.get("id"), str)}
+    cases_branches = {
+        n["id"]
+        for n in _nodes(definition)
+        if isinstance(n.get("id"), str)
+        and n.get("type") == "condition.branch"
+        and isinstance(n.get("config"), Mapping)
+        and "cases" in n["config"]
+    }
     issues: list[ValidationIssue] = []
     for edge in _edges(definition):
         edge_id = str(edge.get("id"))
@@ -737,6 +759,8 @@ def check_edge_semantics(definition: Mapping[str, Any]) -> list[ValidationIssue]
             )
         if handle is None or not isinstance(source, str) or source not in types:
             continue
+        if source in cases_branches:
+            continue  # handles of a cases Branch are checked by the control-flow rules
         if types[source] != "condition.branch" or handle not in ("true", "false"):
             issues.append(
                 _issue(

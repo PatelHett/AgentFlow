@@ -26,6 +26,7 @@ class NodeCategory(StrEnum):
     CONDITION = "condition"
     AGENT = "agent"
     OUTPUT = "output"
+    CONTROL = "control"
 
 
 class DataType(StrEnum):
@@ -101,8 +102,46 @@ class TransformActionConfig(_Model):
     expression: Annotated[str, Field(min_length=1)]
 
 
-class BranchConditionConfig(_Model):
+CASE_NAME_PATTERN = r"^[a-z][a-z0-9_]{0,31}$"
+MAX_BRANCH_CASES = 10
+MAX_FOR_EACH_ITEMS = 100
+DEFAULT_FOR_EACH_ITEMS = 20
+MAX_FOR_EACH_CONCURRENCY = 5
+MAX_BODY_NODES = 20
+
+
+class BranchCase(_Model):
+    """One case of a Branch (ADR-024): the edge handle is ``name``; ``else`` is reserved."""
+
+    name: Annotated[str, Field(pattern=CASE_NAME_PATTERN)]
     expression: Annotated[str, Field(min_length=1)]
+
+
+class BranchConditionConfig(_Model):
+    """Either the two-way form (``expression``: handles ``true``/``false``) or, ADR-024, ordered
+    ``cases`` evaluated top to bottom with a mandatory ``else`` edge."""
+
+    expression: Annotated[str, Field(min_length=1, exclude_if=lambda v: v is None)] | None = None
+    cases: (
+        Annotated[
+            tuple[BranchCase, ...],
+            Field(min_length=1, max_length=MAX_BRANCH_CASES, exclude_if=lambda v: v is None),
+        ]
+        | None
+    ) = None
+
+    @model_validator(mode="after")
+    def _one_form(self) -> "BranchConditionConfig":
+        if (self.expression is None) == (self.cases is None):
+            raise ValueError("a Branch needs either expression or cases, not both and not none")
+        return self
+
+
+class JoinConfig(_Model):
+    """``all`` waits for every path, ``any`` for the first completed one, ``optional`` tolerates
+    failed or skipped paths on edges marked optional (ADR-024)."""
+
+    policy: Literal["all", "any", "optional"] = "all"
 
 
 class LlmAgentConfig(_Model):
@@ -125,6 +164,21 @@ class AgentRunConfig(_Model):
     agent_version_id: Annotated[str, Field(min_length=1)]
     inputs: dict[str, Any] = Field(default_factory=dict)
     evaluator: dict[str, Any] | None = None
+
+
+class ForEachBody(_Model):
+    """The fixed sub-graph of a For-Each (ADR-024): validated like a graph, stored in the Node."""
+
+    nodes: tuple["WorkflowNode", ...]
+    edges: tuple["WorkflowEdge", ...] = ()
+
+
+class ForEachConfig(_Model):
+    items: Annotated[str, Field(min_length=1)]
+    max_items: Annotated[int, Field(ge=1, le=MAX_FOR_EACH_ITEMS)] = DEFAULT_FOR_EACH_ITEMS
+    concurrency: Annotated[int, Field(ge=1, le=MAX_FOR_EACH_CONCURRENCY)] = 1
+    on_item_failure: Literal["fail_fast", "continue"] = "fail_fast"
+    body: ForEachBody
 
 
 class OutputConfig(_Model):
@@ -201,6 +255,18 @@ class AgentRunNode(_NodeBase):
     config: AgentRunConfig
 
 
+class JoinNode(_NodeBase):
+    type: Literal["control.join"]
+    category: Literal[NodeCategory.CONTROL]
+    config: JoinConfig
+
+
+class ForEachNode(_NodeBase):
+    type: Literal["control.for_each"]
+    category: Literal[NodeCategory.CONTROL]
+    config: ForEachConfig
+
+
 class OutputNode(_NodeBase):
     type: Literal["output"]
     category: Literal[NodeCategory.OUTPUT]
@@ -218,6 +284,8 @@ WorkflowNode = Annotated[
     | LlmAgentNode
     | HumanApprovalNode
     | AgentRunNode
+    | JoinNode
+    | ForEachNode
     | OutputNode,
     Field(discriminator="type"),
 ]
@@ -228,6 +296,7 @@ class WorkflowEdge(_Model):
     source: Identifier
     target: Identifier
     source_handle: str | None = None
+    optional: Annotated[bool, Field(exclude_if=lambda v: v is False)] = False  # ADR-024: a failed or skipped optional path does not fail a Join
 
 
 class WorkflowGraph(_Model):
@@ -269,6 +338,11 @@ def _has_cycle(node_ids: list[str], edges: tuple[WorkflowEdge, ...]) -> bool:
             if indegree[nxt] == 0:
                 ready.append(nxt)
     return removed != len(node_ids)
+
+
+ForEachBody.model_rebuild()
+ForEachConfig.model_rebuild()
+ForEachNode.model_rebuild()
 
 
 class WorkflowVersion(_Model):

@@ -41,6 +41,8 @@ PORT_CONTRACTS: dict[str, PortContract] = {
     "condition.branch": _node(DataType.ANY),
     "agent.llm": _node(DataType.STRING),
     "agent.run": _node(DataType.ANY),
+    "control.join": _node(DataType.OBJECT),
+    "control.for_each": _node(DataType.OBJECT),
     # The result-naming node: it consumes data and produces nothing (ADR-019).
     "output": PortContract(inputs=(_payload(DataType.ANY),), outputs=()),
 }

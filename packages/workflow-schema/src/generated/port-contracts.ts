@@ -24,5 +24,7 @@ export const PORT_CONTRACTS = {
   "condition.branch": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
   "agent.llm": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "string", required: true }] },
   "agent.run": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
+  "control.join": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "object", required: true }] },
+  "control.for_each": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "object", required: true }] },
   "output": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [] },
 } as const satisfies Record<string, PortContract>;
