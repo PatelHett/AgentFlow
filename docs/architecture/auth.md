@@ -28,8 +28,8 @@ sequenceDiagram
 ## Tokens and sessions
 
 - **Access token:** HS256 JWT (`sub` user, `sid` session, `iat`, `exp`, `iss`), 15 minutes, never longer than the session. Valid only while its `auth_sessions` row is live, so logout and revocation are immediate.
-- **Refresh token:** 256-bit random, stored only as SHA-256. Rotated on every refresh; a used token is rejected. Session lifetime is an absolute 30 days.
-- **Provider:** `OidcProvider.verify(credential) -> OidcIdentity`. Only `DevOidcProvider` exists (accepts `dev:<email>[:<name>]`, no verification, refused in production). Add a real provider as another implementation behind `AGENTFLOW_AUTH_PROVIDER`.
+- **Refresh token:** 256-bit random, stored only as SHA-256. Rotated on every refresh; presenting a rotated token again revokes the whole session and is audited (`auth.refresh_token_reused`), so the client must log in again. Session lifetime is an absolute 30 days.
+- **Provider:** `OidcProvider.verify(credential) -> OidcIdentity`. Only `DevOidcProvider` exists (accepts `dev:<email>[:<name>]`, no verification). It fails closed: the API refuses to start unless `AGENTFLOW_ENVIRONMENT` is explicitly `development` or `test` (no default; `.env.example` and the dev compose overlay set `development`). The provider is built only for `/auth/login` (503 when unavailable), never for authenticated routes. Add a real provider as another implementation behind `AGENTFLOW_AUTH_PROVIDER`.
 - **Settings (env, `AGENTFLOW_` prefix):** `AUTH_SIGNING_KEY` (required for auth, >= 32 chars, never defaulted or committed), `AUTH_PROVIDER`, `ACCESS_TOKEN_TTL_SECONDS`, `SESSION_TTL_SECONDS`, `INVITATION_TTL_SECONDS`.
 
 ## Authorization
@@ -40,8 +40,9 @@ sequenceDiagram
 | write workflows    |  yes  |  yes  |  yes   |   no   |
 | manage members     |  yes  |  yes  |   no   |   no   |
 | manage invitations |  yes  |  yes  |   no   |   no   |
+| read mail content  |  yes  |  yes  |   no   |   no   |
 
-Anything not granted is denied. Extra rules: only an Owner can grant, revoke or remove ownership; an organization always keeps at least one Owner; invitations cannot grant Owner.
+Anything not granted is denied. Extra rules: only an Owner can grant, revoke or remove ownership, change an Admin's role, remove an Admin or grant Admin (also by invitation), so Admins manage Editors and Viewers only; an organization always keeps at least one Owner; invitations cannot grant Owner.
 
 Responses: no/invalid/expired/revoked token -> 401 (`WWW-Authenticate: Bearer`); insufficient role -> 403; not a member of the organization, or resource in another organization -> 404; bad invitation -> 400; conflicts (last owner, taken slug) -> 409. Error bodies are fixed strings.
 
@@ -52,6 +53,10 @@ Responses: no/invalid/expired/revoked token -> 401 (`WWW-Authenticate: Bearer`);
 ## Invitations
 
 Admin/Owner creates an invitation (email + role); the response contains the plaintext token once. Only its SHA-256 is stored. The invited user, logged in with the same email, posts the token to `/invitations/accept`. Acceptance is one atomic conditional update (single use, unexpired, unrevoked) followed by the membership insert; every failure returns the same 400.
+
+## Hardening of token-bearing traffic
+
+`/auth/login`, `/auth/refresh`, the OAuth callback, connect and invitation creation answer with `Cache-Control: no-store` and `Referrer-Policy: no-referrer` (middleware in `api/headers.py`). The uvicorn access log filter `app/core/log_redaction.py` redacts the value of `code`, `state` and any parameter whose name suggests a secret (token, secret, password, credential, signature, auth, key).
 
 ## Secrets
 

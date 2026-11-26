@@ -179,5 +179,6 @@ To change the schema: edit the models, write a new revision under `migrations/ve
 ## Authentication tables (ADR-004, revision 0002)
 
 - `auth_sessions` (user-level, like `users`; no `organization_id`): `user_id`, `refresh_token_hash` (unique SHA-256 hex, never the token), `expires_at`, `revoked_at`, timestamps with the `updated_at` trigger.
+- `auth_rotated_refresh_tokens` (revision `0009_rotated_refresh_tokens`; `token_hash` PK, `session_id` FK with cascade): hashes of refresh tokens that were rotated away; presenting one means reuse and revokes the session. `oauth_states` gains `browser_binding_hash` (SHA-256 of the cookie nonce that binds a flow to its browser, ADR-013).
 - `organization_invitations` (organization-owned, `organization_id NOT NULL` FK, indexed): `email`, `role` (admin|editor|viewer only), `token_hash` (unique), `invited_by_id`, `expires_at`, `accepted_at`/`accepted_by_id` (checked to be set together), `revoked_at`. A partial unique index allows one open invitation per organization and email.
 - Columns holding one-way hashes end in `_hash`; the no-plaintext-credential test allows that suffix.
