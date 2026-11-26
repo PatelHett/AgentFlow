@@ -35,6 +35,7 @@ from agentflow_execution import (
     redact_text,
     workflow_id_for,
 )
+from agentflow_execution.quota import execution_refusal
 from worker.approvals import ApprovalNeeded, ApprovalSettlement, ApprovalTicket
 from worker.errors import ExecutionNotFoundError, ScheduleTargetError
 from worker.store import RecordedScheduledRun, StepStatus, StoredStep, VersionDefinition
@@ -688,6 +689,15 @@ class PostgresExecutionStore:
 
     # --- scheduled fires (ADR-015) -----------------------------------------------------------
 
+    def _exists(self, conn: Connection, org: uuid.UUID, execution_id: uuid.UUID) -> bool:
+        e = self._executions.c
+        return (
+            conn.execute(
+                select(e.id).where(e.id == execution_id, e.organization_id == org)
+            ).first()
+            is not None
+        )
+
     def record_scheduled_execution(
         self,
         request: ScheduledRunRequest,
@@ -722,6 +732,20 @@ class PostgresExecutionStore:
                     "type": ErrorType.WORKFLOW_ARCHIVED.value,
                     "message": "the scheduled workflow is archived",
                 }
+            if dropped is None and not self._exists(conn, org, execution_id):
+                # The same admission the API applies to manual runs (ADR-017). The subscription
+                # row stays locked until this transaction commits the row below, so concurrent
+                # fires cannot overshoot the plan. A retry finds its row and is not re-admitted.
+                refusal = execution_refusal(conn, org, dt.datetime.now(dt.UTC))
+                if refusal is not None:
+                    dropped = {
+                        "type": ErrorType.QUOTA_EXCEEDED.value,
+                        "message": refusal.message,
+                        "resource": refusal.resource,
+                        "limit": refusal.limit,
+                        "used": refusal.used,
+                        "plan": refusal.plan,
+                    }
             values: dict[str, Any] = {
                 "id": execution_id,
                 "organization_id": org,

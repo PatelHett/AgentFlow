@@ -118,8 +118,9 @@ class ExecutionService:
         schedule_id: uuid.UUID | None = None,
         trace_id: str | None = None,
     ) -> ExecutionResponse:
-        # Every execution (manual, run-now, scheduled) counts against the plan; this locks the
-        # subscription row until the commit below.
+        # Manual and run-now starts are admitted here (this locks the subscription row until the
+        # commit below). Scheduled fires do not pass through the API: the worker admits them
+        # itself with the same ``quota.execution_refusal`` when it records the fire (ADR-015).
         self._quotas.admit_execution()
         execution_id = uuid.uuid4()
         row = self._executions.add(

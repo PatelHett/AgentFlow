@@ -6,6 +6,7 @@ read what the API shows: history, events and usage. Every Temporal schedule is d
 """
 
 import asyncio
+import datetime as dt
 import json
 import uuid
 from collections.abc import Callable, Iterator
@@ -23,8 +24,10 @@ from temporalio.client import Client
 from agentflow_execution import (
     MissedPolicy,
     ScheduleDefinition,
+    backfill_schedule,
     create_schedule,
     delete_schedule,
+    describe_schedule,
 )
 from agentflow_llm import MockProvider
 from app.api.dependencies import get_db_session, get_settings
@@ -196,6 +199,55 @@ class World:
                 {"o": self.org, "w": self.workflow, "v": self.version, "s": status, "n": count},
             )
             session.commit()
+
+    def seed_tokens(self, tokens: int) -> None:
+        """One completed agent step that used ``tokens`` tokens this month."""
+        with Session(self.engine) as session:
+            execution = session.execute(
+                text(
+                    "insert into workflow_executions (organization_id, workflow_id, "
+                    "workflow_version_id, trigger_type, temporal_workflow_id, status) "
+                    "values (:o, :w, :v, 'manual', 'seed-' || gen_random_uuid()::text, "
+                    "'COMPLETED') returning id"
+                ),
+                {"o": self.org, "w": self.workflow, "v": self.version},
+            ).scalar_one()
+            session.execute(
+                text(
+                    "insert into execution_steps (organization_id, execution_id, node_id, "
+                    "attempt, status, details) values (:o, :e, 'agent', 1, 'COMPLETED', "
+                    "cast(:d as jsonb))"
+                ),
+                {
+                    "o": self.org,
+                    "e": execution,
+                    "d": json.dumps({"prompt_tokens": tokens, "completion_tokens": 0}),
+                },
+            )
+            session.commit()
+
+    async def fire_missed(self, definition: ScheduleDefinition, hours: int) -> None:
+        """Temporal starts ``hours`` runs (due 1..hours hours ago) while no worker polls."""
+        now = dt.datetime.now(dt.UTC)
+        hour = now.replace(minute=0, second=0, microsecond=0)
+        for n in range(1, hours + 1):
+            due = hour - n * dt.timedelta(hours=1)
+            await backfill_schedule(
+                self.client,
+                definition.temporal_schedule_id,
+                start=due - dt.timedelta(seconds=30),
+                end=due + dt.timedelta(seconds=30),
+            )
+        await self.wait_for_fires(definition, hours)
+
+    async def wait_for_fires(self, definition: ScheduleDefinition, count: int) -> None:
+        deadline = asyncio.get_running_loop().time() + 40
+        while (
+            await describe_schedule(self.client, definition.temporal_schedule_id)
+        ).action_count < count:
+            if asyncio.get_running_loop().time() > deadline:
+                raise TimeoutError("the schedule did not start its runs")
+            await asyncio.sleep(0.2)
 
     async def cleanup(self) -> None:
         for schedule_id in self.created:
