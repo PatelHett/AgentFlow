@@ -26,6 +26,8 @@ services:
   web:
     build:
       target: dev
+    environment:
+      PUBLIC_ORIGIN: http://localhost:${WEB_HOST_PORT:-3000}
     ports: ["127.0.0.1:${WEB_HOST_PORT:-3000}:3000"]
     volumes:
       - ./apps/web:/app/apps/web

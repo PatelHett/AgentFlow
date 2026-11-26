@@ -10,6 +10,8 @@ make up-prod
 
 On first use this creates `.env.prod` (non-secret settings, from `.env.prod.example`) and `./secrets` (random secrets via `infrastructure/ops/gen_secrets.py`; the generated administrator login is in `secrets/admin_password.txt`: sign in once, then delete that file), builds the images, starts everything and waits until every health check passes. The site is `https://localhost:8443` (Caddy internal CA: export the root with `docker compose ... exec proxy cat /data/caddy/pki/authorities/local/root.crt` and trust it, or use `curl --cacert`).
 
+`.env.prod` must set `PUBLIC_ORIGIN` (required; compose refuses to start without it) to the origin users type, `https://<PROXY_SITE_ADDRESS>:<PROXY_HTTPS_PORT>` (omit the port for 443; no trailing slash), e.g. `https://localhost:8443`. The web app's CSRF Origin check compares browser requests against it; if it does not match, logins and writes fail with 403.
+
 Sign in at `/login` with the email and password from `secrets/admin_password.txt`. Create more users by adding `email:hash` lines to `secrets/agentflow_local_users` (`python -m app.services.passwords < password-file` prints a hash) and restarting the `api` service. There is no self-registration: this is the production identity provider until an OIDC provider is wired in (see known limitations).
 
 ## Updating to a new version

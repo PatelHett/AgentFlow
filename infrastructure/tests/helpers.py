@@ -14,6 +14,9 @@ PROD = REPO_ROOT / "docker-compose.prod.yml"
 
 # Prod requires a signing key; tests render config only and use a throwaway value.
 TEST_ONLY_ENV = {"AGENTFLOW_AUTH_SIGNING_KEY": "infra-tests-throwaway-key"}
+# Prod also requires the public origin; set only when rendering with the generic .env.example (the
+# real stack test supplies its own through its env file, which a process variable would override).
+CONFIG_ONLY_ENV = {"PUBLIC_ORIGIN": "https://localhost:8443"}
 
 
 def compose(
@@ -38,7 +41,12 @@ def compose(
         text=True,
         check=check,
         timeout=timeout,
-        env={**os.environ, **TEST_ONLY_ENV, **(env or {})},
+        env={
+            **os.environ,
+            **TEST_ONLY_ENV,
+            **(CONFIG_ONLY_ENV if env_file == ENV_FILE else {}),
+            **(env or {}),
+        },
     )
 
 

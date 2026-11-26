@@ -78,6 +78,11 @@ class Stack:
             base_url=f"https://localhost:{HTTPS_PORT}",
             verify=ssl.create_default_context(cafile=str(self.ca)),
             timeout=60,
+            # What a browser sends on a same-origin write; the BFF refuses writes without it.
+            headers={
+                "Origin": f"https://localhost:{HTTPS_PORT}",
+                "Sec-Fetch-Site": "same-origin",
+            },
         )
 
     @contextmanager
@@ -102,6 +107,7 @@ def stack() -> Iterator[Stack]:
     STATE.mkdir(exist_ok=True)
     env = (REPO_ROOT / ".env.prod.example").read_text()
     env = re.sub(r"(?m)^PROXY_HTTPS_PORT=.*$", f"PROXY_HTTPS_PORT={HTTPS_PORT}", env)
+    env = re.sub(r"(?m)^PUBLIC_ORIGIN=.*$", f"PUBLIC_ORIGIN=https://localhost:{HTTPS_PORT}", env)
     ENV_FILE.write_text(env + f"\nSECRETS_PATH={SECRETS}\n")
     if not (SECRETS / "postgres_password").exists():
         subprocess.run(  # noqa: S603

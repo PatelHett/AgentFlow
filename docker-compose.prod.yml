@@ -180,6 +180,8 @@ services:
       API_URL: http://api:8000
       COOKIE_SECURE: "true"
       HSTS_ENABLED: "true"
+      # The site users type (scheme://host:port of the proxy); the BFF compares Origin to it.
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN to the proxy public origin, e.g. https://localhost:8443}
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
       - /app/apps/web/.next/cache:rw,noexec,nosuid,nodev,size=128m,uid=10001,gid=10001
