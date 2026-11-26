@@ -102,6 +102,9 @@ class ToolSpec:
     # every new Tool that sends data out MUST declare egress=True.
     private_data: bool = False
     egress: bool = False
+    # The arguments as the audit trail records them (before redaction), for a tool whose input
+    # carries content the audit must not keep (ADR-026 memory values: size and hash only).
+    audit_arguments: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
     @property
     def sensitive(self) -> bool:

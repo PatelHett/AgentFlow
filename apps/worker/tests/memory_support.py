@@ -154,7 +154,13 @@ class MemoryWorld:
     def rows(self, where: str = "true", **params: object) -> list[Any]:
         with self.engine.connect() as conn:
             return list(
-                conn.execute(text(f"select * from memory_entries where {where}"), params)
+                conn.execute(
+                    text(
+                        "select * from memory_entries where organization_id in (:wa, :wb) "
+                        f"and ({where})"
+                    ),
+                    {"wa": self.org_a, "wb": self.org_b, **params},
+                )
                 .mappings()
                 .all()
             )

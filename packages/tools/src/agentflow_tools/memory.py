@@ -14,6 +14,7 @@ Typed errors are ``ToolExecutionError`` subclasses: the runtime audits the class
 
 import base64
 import binascii
+import hashlib
 import json
 import re
 import uuid
@@ -436,6 +437,23 @@ class _Memory:
         )
 
 
+def audit_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    """The arguments as the audit trail keeps them: the value only as size and hash (ADR-026), and
+    ``key`` under a name the central redaction does not mistake for a credential field."""
+    shown = {("entry_key" if k == "key" else k): v for k, v in arguments.items() if k != "value"}
+    value = arguments.get("value")
+    if isinstance(value, str):
+        shown["value_size"] = len(value.encode("utf-8", errors="replace"))
+        shown["value_sha256"] = hashlib.sha256(value.encode("utf-8", errors="replace")).hexdigest()
+    return shown
+
+
+def approval_display_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
+    """What an approver sees: namespace, key and the value itself (the grant binds the digest of
+    the full arguments); only ``key`` is renamed so redaction does not hide it."""
+    return {("entry_key" if k == "key" else k): v for k, v in arguments.items()}
+
+
 def _persistent(data: Any) -> bool:  # noqa: ANN401
     return bool(getattr(data, "scope", None) == "persistent")
 
@@ -474,6 +492,7 @@ def memory_tools(store: MemoryStore | None) -> list[ToolSpec]:
             handler=memory.write,
             side_effects="write",
             approval_predicate=_persistent,
+            audit_arguments=audit_arguments,
         ),
         ToolSpec(
             name="memory.delete",
@@ -483,5 +502,6 @@ def memory_tools(store: MemoryStore | None) -> list[ToolSpec]:
             handler=memory.delete,
             side_effects="write",
             approval_predicate=_persistent,
+            audit_arguments=audit_arguments,
         ),
     ]

@@ -125,7 +125,7 @@ class ToolRunner:
         identity = request.identity
         try:
             reason_text = redact_text(reason) if reason else None
-            arguments = redact(request.arguments)
+            arguments = redact(self._audited_arguments(request))
         except RedactionError:
             # Fail closed (ADR-031): the record is dropped and the call fails.
             raise ToolExecutionError(
@@ -151,6 +151,15 @@ class ToolRunner:
             await self.audit.record(entry)
         except Exception as exc:
             raise ToolExecutionError("the audit trail is unavailable", retryable=True) from exc
+
+    def _audited_arguments(self, request: ToolRequest) -> dict[str, Any]:
+        try:
+            spec = self.registry.get(request.tool)
+        except ToolError:
+            return request.arguments
+        if spec.audit_arguments is None:
+            return request.arguments
+        return spec.audit_arguments(request.arguments)
 
     # -- pipeline ---------------------------------------------------------------------------
 
