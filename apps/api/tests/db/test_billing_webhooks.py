@@ -275,4 +275,3 @@ def test_a_body_at_the_cap_is_still_read_and_judged_on_its_signature(
     body = event_body(acme, plan="pro").ljust(64 * 1024, b" ")
 
     assert deliver(client, body).status_code == 200
-

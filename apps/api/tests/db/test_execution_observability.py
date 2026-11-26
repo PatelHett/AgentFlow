@@ -443,6 +443,44 @@ def test_token_usage_and_estimated_cost_are_aggregated_per_step_and_execution(
     assert steps["start"]["usage"] is None
 
 
+def test_failed_and_retried_attempts_count_toward_the_totals(
+    client: TestClient, session: Session, alpha: Fixture
+) -> None:
+    execution = new_execution(session, alpha)
+    new_step(
+        session, alpha, execution, "a", 1, "FAILED", error={"message": "tool denied"},
+        details=agent_details(10, 4, "0.0010", f"{TRACE}:1"),
+    )  # fmt: skip
+    new_step(
+        session, alpha, execution, "a", 2, "COMPLETED", offset=5,
+        details=agent_details(20, 6, "0.0020", f"{TRACE}:1"),
+    )  # fmt: skip
+
+    body = get(client, alpha, f"/{execution}").json()
+
+    assert body["usage"]["total_tokens"] == 40
+    assert body["usage"]["estimated_cost_usd"] == "0.0030"
+    assert body["usage"]["llm_calls"] == 2
+
+
+def test_malformed_stored_usage_does_not_break_the_execution_views(
+    client: TestClient, session: Session, alpha: Fixture
+) -> None:
+    execution = new_execution(session, alpha)
+    new_step(
+        session, alpha, execution, "a", 1, "COMPLETED",
+        details={"prompt_tokens": "12.5", "completion_tokens": {"x": 1}, "llm_calls": "n/a"},
+    )  # fmt: skip
+    new_step(session, alpha, execution, "b", 1, "COMPLETED", details=agent_details(3, 1, "0.1"))
+
+    detail = get(client, alpha, f"/{execution}")
+    listing = get(client, alpha, "")
+
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["usage"]["total_tokens"] == 12 + 4
+    assert listing.status_code == 200, listing.text
+
+
 def test_cost_is_reported_as_incomplete_when_a_price_is_unknown(
     client: TestClient, session: Session, alpha: Fixture
 ) -> None:

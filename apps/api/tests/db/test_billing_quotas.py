@@ -164,4 +164,3 @@ def test_malformed_stored_usage_does_not_break_usage_or_starting_runs(
     assert daily.status_code == 200, daily.text
     assert sum(day["tokens"] for day in daily.json()) == 12 + 7 + 42
     assert started.status_code == 201, started.text
-

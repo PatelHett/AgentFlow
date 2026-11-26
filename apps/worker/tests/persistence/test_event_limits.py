@@ -126,7 +126,8 @@ def test_purge_removes_old_events_of_finished_executions_only(
 
 
 def test_usage_numbers_are_stored_as_whole_non_negative_numbers(
-    engine: Engine, store: PostgresExecutionStore  # noqa: F811
+    engine: Engine,
+    store: PostgresExecutionStore,  # noqa: F811
 ) -> None:
     org, execution = seed_execution(engine)
     store.begin_step(org, execution, "a", 1, {})
@@ -153,4 +154,3 @@ def test_usage_numbers_are_stored_as_whole_non_negative_numbers(
     assert details["completion_tokens"] == 0
     assert details["llm_calls"] == 0
     assert details["estimated_cost_usd"] == "0.01"
-
