@@ -17,6 +17,7 @@ from app.models.platform import (
     ToolIdempotencyRecord,
 )
 from app.models.schedules import WorkflowSchedule
+from app.models.webhooks import Webhook, WebhookDelivery
 from app.models.workflows import Project, Workflow, WorkflowVersion
 
 __all__ = [
@@ -40,6 +41,8 @@ __all__ = [
     "Project",
     "ToolIdempotencyRecord",
     "User",
+    "Webhook",
+    "WebhookDelivery",
     "Workflow",
     "WorkflowExecution",
     "WorkflowSchedule",

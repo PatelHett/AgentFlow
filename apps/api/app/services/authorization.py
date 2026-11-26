@@ -27,6 +27,8 @@ class Permission(StrEnum):
     TOOLS_MANAGE = "tools:manage"
     APPROVAL_READ = "approval:read"  # see pending and past approval requests (editors and up)
     APPROVAL_DECIDE = "approval:decide"  # approve or reject (admins and owners only)
+    WEBHOOKS_READ = "webhooks:read"  # see webhooks, never their secret (every role)
+    WEBHOOKS_MANAGE = "webhooks:manage"  # create, rotate, disable, enable, delete (admins up)
 
 
 _READ = {
@@ -37,6 +39,7 @@ _READ = {
     Permission.SCHEDULE_READ,
     Permission.USAGE_READ,
     Permission.TOOLS_READ,
+    Permission.WEBHOOKS_READ,
 }
 _WRITE = _READ | {
     Permission.WORKFLOW_WRITE,
@@ -52,6 +55,7 @@ _ADMIN = _WRITE | {
     Permission.BILLING_READ,
     Permission.TOOLS_MANAGE,
     Permission.APPROVAL_DECIDE,
+    Permission.WEBHOOKS_MANAGE,
 }
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

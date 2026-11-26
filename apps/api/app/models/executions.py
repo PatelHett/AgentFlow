@@ -43,6 +43,8 @@ class WorkflowExecution(IdMixin, TimestampMixin, Base):
     # ADR-015: the schedule that produced this run and the instant it was due (None: not scheduled)
     schedule_id: Mapped[uuid.UUID | None]
     scheduled_for: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # ADR-028: the webhook that started this run (None: not started by a webhook)
+    webhook_id: Mapped[uuid.UUID | None]
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -52,6 +54,11 @@ class WorkflowExecution(IdMixin, TimestampMixin, Base):
             ["schedule_id", "organization_id"],
             ["workflow_schedules.id", "workflow_schedules.organization_id"],
             name="fk_workflow_executions_schedule_org",
+        ),
+        ForeignKeyConstraint(
+            ["webhook_id", "organization_id"],
+            ["webhooks.id", "webhooks.organization_id"],
+            name="fk_workflow_executions_webhook_org",
         ),
         # The version must belong to the same workflow *and* organization as the execution.
         ForeignKeyConstraint(

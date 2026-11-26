@@ -47,6 +47,7 @@ class TriggerType(StrEnum):
     MANUAL = "manual"
     SCHEDULE = "schedule"
     EVENT = "event"
+    WEBHOOK = "webhook"
 
 
 class MissedPolicy(StrEnum):
