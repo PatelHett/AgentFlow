@@ -18,7 +18,7 @@ from temporalio.exceptions import ApplicationError
 from agentflow_execution import MAX_PAYLOAD_BYTES, ErrorType, payload_size
 from agentflow_execution.json_logging import bind_trace_id, reset_trace_id
 from agentflow_tools import ToolRunner
-from agentflow_tools.validation import tool_infos
+from agentflow_tools.validation import agent_version_info, tool_infos
 from worker.approvals import (
     ApprovalNeededError,
     ApprovalSettlement,
@@ -184,8 +184,15 @@ class ExecutionActivities:
                 version_id = uuid.UUID(raw)
             except ValueError:
                 continue  # reported as unknown
-            if await loader.load(organization_id, version_id) is not None:  # same organization
-                found.append(AgentVersionInfo(id=raw))
+            record = await loader.load(organization_id, version_id)  # same organization
+            if record is not None:
+                found.append(
+                    AgentVersionInfo(id=raw)
+                    if self._tools is None
+                    else agent_version_info(  # ADR-027: the Evaluator rules read the config
+                        raw, record.config, self._tools.registry, agent_id=str(record.agent_id)
+                    )
+                )
         return tuple(found)
 
     @activity.defn(name=EXECUTE_NODE)

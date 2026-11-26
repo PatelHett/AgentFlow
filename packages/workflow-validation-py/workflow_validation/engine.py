@@ -15,6 +15,7 @@ from workflow_validation.catalog_rules import (
     check_output_nodes,
 )
 from workflow_validation.context import ValidationContext
+from workflow_validation.evaluator_rules import check_evaluators
 from workflow_validation.references import check_references
 from workflow_validation.rules import (
     check_connections,
@@ -75,5 +76,6 @@ def validate(
     issues.extend(check_output_nodes(workflow_definition))
     issues.extend(check_deprecated_nodes(workflow_definition))
     issues.extend(check_agent_run_nodes(workflow_definition, context))
+    issues.extend(check_evaluators(workflow_definition, context))
     issues.extend(check_references(workflow_definition, context))
     return _build_report(issues)

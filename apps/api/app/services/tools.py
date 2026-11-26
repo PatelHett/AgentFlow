@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from agentflow_tools import ToolDescriptor, ToolRegistry, UnknownToolError, default_tool_registry
-from agentflow_tools.validation import tool_infos
+from agentflow_tools.validation import agent_version_info, tool_infos
 from app.models.enums import ConnectionStatus
 from app.repositories.agents import AgentVersionRepository
 from app.repositories.scoped import (
@@ -103,8 +103,14 @@ class ToolService:
                     ids.append(uuid.UUID(raw))
                 except ValueError:
                     continue
-            known = AgentVersionRepository(self._db, self._scope).existing_ids(ids)
-            agent_versions = tuple(AgentVersionInfo(id=str(i)) for i in ids if i in known)
+            rows = AgentVersionRepository(self._db, self._scope).rows(ids)
+            infos = {
+                v.id: agent_version_info(
+                    str(v.id), v.config, self._registry, agent_id=str(v.agent_id), archived=gone
+                )
+                for v, gone in rows
+            }
+            agent_versions = tuple(infos[i] for i in ids if i in infos)
         connections = IntegrationConnectionRepository(self._db, self._scope).list(limit=1000)
         return ValidationContext(
             connections=tuple(

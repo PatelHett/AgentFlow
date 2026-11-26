@@ -69,7 +69,9 @@ async def rig() -> AsyncIterator[Rig]:
     llm = MockProvider()
     versions = InMemoryAgentVersionLoader()
     writer = versions.add(ORG, {"name": "writer", **SETTINGS})
-    judge = versions.add(ORG, {"name": "judge", **SETTINGS})
+    judge = versions.add(
+        ORG, {"name": "judge", **SETTINGS, "limits": {**SETTINGS["limits"], "delegation_depth": 0}}
+    )
     registry = ToolRegistry()
     registry.seal()
     runner = ToolRunner(registry, InMemoryToolPermissions({ORG: set()}), InMemoryAuditSink())

@@ -95,6 +95,25 @@ class AgentVersionRepository(AppendOnlyRepository[AgentVersion]):
             )
         )
 
+    def rows(self, ids: Sequence[uuid.UUID]) -> list[tuple[AgentVersion, bool]]:
+        """These Agent Versions of this organization with whether their Agent is archived (ADR-027:
+        the Evaluator rules read the stored configuration)."""
+        if not ids:
+            return []
+        query = (
+            select(AgentVersion, AgentDefinition.status == "archived")
+            .join(
+                AgentDefinition,
+                (AgentDefinition.id == AgentVersion.agent_id)
+                & (AgentDefinition.organization_id == AgentVersion.organization_id),
+            )
+            .where(
+                AgentVersion.organization_id == self.scope.organization_id,
+                AgentVersion.id.in_(ids),
+            )
+        )
+        return [(version, bool(archived)) for version, archived in self.session.execute(query)]
+
     def count(self, agent_id: uuid.UUID) -> int:
         return (
             self.session.scalar(
