@@ -45,7 +45,10 @@ Plan changes happen only through authenticated provider webhooks (`subscription.
 
 - Header `X-Billing-Signature: t=<unix>,v1=<hex>`; `v1` is HMAC-SHA256 over `"<t>." + raw body` keyed with `AGENTFLOW_BILLING_WEBHOOK_SECRET`. Compared with `hmac.compare_digest`. `|now - t|` must be within `AGENTFLOW_BILLING_WEBHOOK_TOLERANCE_SECONDS` (300): stale and far-future signatures are rejected even if the MAC is right.
 - Empty/unset secret: the endpoint answers 503 and accepts nothing. Forged, tampered, unsigned, malformed or oversized (64 KB) requests: 400 `invalid webhook`, nothing recorded.
+- Body size: capped at 64 KB _before_ it is read. The endpoint checks `Content-Length` first and counts bytes while streaming (chunked bodies, lying clients), answering 413 without buffering more than the cap.
+- Uniform failure: missing, malformed, forged and stale signatures all give the caller the same 400 `invalid webhook`; the reason (`bad_signature`, `stale_signature`, ...) is logged, never the header, MAC or secret.
 - Idempotency: `(provider, event_id)` is unique in `billing_webhook_events`; the insert and the plan change share one transaction. Duplicate or replayed deliveries answer 200 `{"status": "duplicate"}` and change nothing, including when two deliveries race. Unknown organizations and unknown event types answer 200 `ignored`; an unknown plan is a 400.
+- Event-time ordering: every event carries `created` (unix seconds, the provider's event time; missing or non-numeric is a 400, more than 5 minutes in the future is a 400). `organization_subscriptions.last_event_at` holds the time of the newest applied plan event. An older event (new id, fresh signature, delivered late) is recorded with `billing_webhook_events.outcome = 'stale'`, changes nothing and answers 200 `ignored`, so a delayed "pro" cannot re-upgrade an organization that cancelled. Outcomes are `processed`, `ignored` (unknown type) or `stale`.
 
 ## API
 
@@ -59,7 +62,7 @@ A non-member gets 404 on all of them (same as a nonexistent organization).
 
 ## Limits of this implementation
 
-See the ADR's known limitations: tokens are metered from completed agent steps and checked at run start, the period is the UTC calendar month, there is no event-timestamp ordering for webhooks, and only the mock provider exists.
+See the ADR's known limitations: tokens are metered from completed agent steps and checked at run start, the period is the UTC calendar month, webhook ordering relies on the provider's event time (equal times apply in arrival order), and only the mock provider exists. A usage value in `execution_steps.details` that is not a plain number counts as 0 in SQL (`/usage`, `/usage/daily`, quota checks) instead of raising.
 
 ## Scheduled and run-now executions (ADR-015)
 

@@ -3,6 +3,7 @@
 import asyncio
 import time
 import uuid
+from collections.abc import MutableMapping
 from typing import Any, cast
 
 from billing_helpers import (
@@ -219,7 +220,7 @@ def _post_through_asgi(
     status and how many body chunks the application actually asked for."""
     app = cast(FastAPI, client.app)
     served = 0
-    messages: list[dict[str, Any]] = []
+    messages: list[MutableMapping[str, Any]] = []
 
     async def receive() -> dict[str, Any]:
         nonlocal served
@@ -228,7 +229,7 @@ def _post_through_asgi(
         served += 1
         return {"type": "http.request", "body": b"x" * chunk_size, "more_body": True}
 
-    async def send(message: dict[str, Any]) -> None:
+    async def send(message: MutableMapping[str, Any]) -> None:
         messages.append(message)
 
     scope = {
