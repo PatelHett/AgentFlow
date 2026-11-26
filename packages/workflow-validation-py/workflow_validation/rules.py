@@ -1,5 +1,6 @@
 """Individual validation rules. Each rule is a pure function returning issues."""
 
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -68,6 +69,13 @@ def _node_ids(definition: Mapping[str, Any]) -> set[str]:
     return {n["id"] for n in _nodes(definition) if isinstance(n.get("id"), str)}
 
 
+def _is_registered_trigger(node: Mapping[str, Any]) -> bool:
+    node_type = node.get("type")
+    return isinstance(node_type, str) and node_type in CONFIG_MODELS and node_type.startswith(
+        "trigger."
+    )
+
+
 def check_structure(definition: Mapping[str, Any]) -> list[ValidationIssue]:
     """Entries the other rules cannot interpret are reported here instead of being dropped."""
     issues: list[ValidationIssue] = []
@@ -111,7 +119,7 @@ def check_structure(definition: Mapping[str, Any]) -> list[ValidationIssue]:
 
 
 def check_trigger_present(definition: Mapping[str, Any]) -> list[ValidationIssue]:
-    if any(str(n.get("type", "")).startswith("trigger.") for n in _nodes(definition)):
+    if any(_is_registered_trigger(n) for n in _nodes(definition)):
         return []
     return [
         _issue(
@@ -162,7 +170,7 @@ def check_reachability(definition: Mapping[str, Any]) -> list[ValidationIssue]:
     triggers = [
         n["id"]
         for n in _nodes(definition)
-        if isinstance(n.get("id"), str) and str(n.get("type", "")).startswith("trigger.")
+        if isinstance(n.get("id"), str) and _is_registered_trigger(n)
     ]
     if not triggers:
         return []  # MISSING_TRIGGER already explains why nothing is reachable
@@ -408,7 +416,15 @@ def _types_compatible(produced: str, expected: str) -> bool:
 
 def check_edge_types(definition: Mapping[str, Any]) -> list[ValidationIssue]:
     """Match ports by name along each edge; a target input is fed if any incoming edge matches."""
-    by_id = {n["id"]: n for n in _nodes(definition) if isinstance(n.get("id"), str)}
+    # Ambiguous (duplicate) ids are reported by DUPLICATE_ID; their ports are not compared, so
+    # the result never depends on which duplicate comes last in the array.
+    counts = Counter(n["id"] for n in _nodes(definition) if isinstance(n.get("id"), str))
+    ambiguous = {i for i, count in counts.items() if count > 1}
+    by_id = {
+        n["id"]: n
+        for n in _nodes(definition)
+        if isinstance(n.get("id"), str) and n["id"] not in ambiguous
+    }
     issues: list[ValidationIssue] = []
     fed: dict[str, set[str]] = {}
     for edge in _edges(definition):

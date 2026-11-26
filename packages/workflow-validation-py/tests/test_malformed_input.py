@@ -75,3 +75,42 @@ def test_non_list_nodes_or_edges_are_errors() -> None:
 
     assert report.valid is False
     assert [i.code.value for i in report.issues].count("MALFORMED_ENTRY") >= 2
+
+
+def test_unknown_trigger_type_does_not_satisfy_missing_trigger_or_root_reachability() -> None:
+    bogus = _node("t", "trigger.bogus", "trigger", {})
+    definition = _wf([bogus, _transform()], [{"id": "e1", "source": "t", "target": "a"}])
+
+    codes = {i.code.value for i in validate(definition, NO_CONTEXT).issues}
+
+    assert "MISSING_TRIGGER" in codes
+    assert "UNKNOWN_NODE_TYPE" in codes
+
+
+def test_unknown_trigger_does_not_root_reachability_next_to_a_real_trigger() -> None:
+    definition = _wf(
+        [_trigger(), _node("b", "trigger.bogus", "trigger", {}), _transform()],
+        [{"id": "e1", "source": "b", "target": "a"}],
+    )
+
+    report = validate(definition, NO_CONTEXT)
+
+    assert [i.node_id for i in report.issues if i.code.value == "UNREACHABLE_NODE"] == ["a", "b"]
+
+
+def _typed_node(node_id: str, input_type: str) -> dict[str, Any]:
+    node = _transform(node_id)
+    node["inputs"] = [{"name": "v", "type": input_type, "required": True}]
+    return node
+
+
+def test_duplicate_node_ids_give_the_same_report_in_any_order() -> None:
+    source = _trigger()
+    source["outputs"] = [{"name": "v", "type": "string", "required": True}]
+    first, second = _typed_node("a", "string"), _typed_node("a", "number")
+    edges = [{"id": "e1", "source": "t", "target": "a"}]
+
+    one = validate(_wf([source, first, second], edges), NO_CONTEXT).model_dump_json()
+    two = validate(_wf([source, second, first], edges), NO_CONTEXT).model_dump_json()
+
+    assert one == two
