@@ -27,6 +27,7 @@ from worker.approvals import (
     SettleApprovalInput,
 )
 from worker.errors import ExecutionNotFoundError, NodeExecutionError, TransientError
+from worker.evaluation import StoreStepCheckpoints
 from worker.messages import (
     BeginInput,
     CloseStepsInput,
@@ -235,6 +236,12 @@ class ExecutionActivities:
             attempt=attempt,
             trace_id=data.ref.trace_id,
             approval_request_id=data.approval_request_id,
+            # ADR-027: an agent.run Step with an Evaluator checkpoints each attempt in its row
+            checkpoints=(
+                StoreStepCheckpoints(self._store, org, execution_id, node.id, attempt)
+                if node.type == "agent.run"
+                else None
+            ),
         )
         try:
             result = await self._registry.handler(node.type)(context)

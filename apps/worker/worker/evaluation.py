@@ -23,6 +23,7 @@ import asyncio
 import dataclasses
 import json
 import time
+import uuid
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Protocol
@@ -33,6 +34,7 @@ from agentflow_execution import ErrorType
 from agentflow_tools.agent_config import AgentLimits
 from worker.errors import NodeExecutionError
 from worker.registry import AgentRunRequest, AgentRunResult, AgentVersionUnavailableError
+from worker.store import AttemptStore
 
 DEFAULT_MAX_ATTEMPTS = 2
 MAX_ATTEMPTS = 3
@@ -105,6 +107,32 @@ class StepBudget:
         if time.monotonic() - self._started >= limits.timeout_seconds:
             return "AgentTimeout", f"The Step exceeded {limits.timeout_seconds}s"
         return None
+
+
+class StoreStepCheckpoints:
+    """``StepCheckpoints`` over the worker store, bound to one delivery of one Step."""
+
+    def __init__(
+        self,
+        store: AttemptStore,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_id: str,
+        attempt: int,
+    ) -> None:
+        self._store = store
+        self._key = (organization_id, execution_id, node_id)
+        self._attempt = attempt
+
+    async def load(self) -> list[dict[str, Any]]:
+        found = await asyncio.to_thread(self._store.recorded_evaluation, *self._key)
+        attempts = (found or {}).get("attempts")
+        return [a for a in attempts if isinstance(a, dict)] if isinstance(attempts, list) else []
+
+    async def save(self, evaluation: dict[str, Any]) -> None:
+        await asyncio.to_thread(
+            self._store.checkpoint_evaluation, *self._key, self._attempt, evaluation
+        )
 
 
 class AttemptRunner(Protocol):

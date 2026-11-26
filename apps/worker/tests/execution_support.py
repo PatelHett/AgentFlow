@@ -251,6 +251,32 @@ class InMemoryExecutionStore:
             if exec_id == execution_id and node_id in (None, step_node) and is_open:
                 row.status, row.error = status, error
 
+    def checkpoint_evaluation(
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_id: str,
+        attempt: int,
+        evaluation: dict[str, Any],
+    ) -> None:
+        row = self.steps[(execution_id, node_id, attempt)]
+        if row.status in (StepStatus.PENDING, StepStatus.RUNNING, StepStatus.WAITING_APPROVAL):
+            row.details = {**(row.details or {}), "evaluation": evaluation}
+
+    def recorded_evaluation(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str
+    ) -> dict[str, Any] | None:
+        rows = sorted(
+            (a, row)
+            for (e, n, a), row in self.steps.items()
+            if e == execution_id and n == node_id and row.status is not StepStatus.COMPLETED
+        )
+        for _, row in reversed(rows):
+            found = (row.details or {}).get("evaluation")
+            if isinstance(found, dict):
+                return found
+        return None
+
     def record_skipped(
         self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_ids: list[str]
     ) -> None:
