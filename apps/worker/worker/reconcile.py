@@ -16,6 +16,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Protocol
 
 from temporalio.client import Client
 
@@ -34,7 +35,7 @@ DEFAULT_INTERVAL_SECONDS = 300.0
 BATCH_SIZE = 100
 
 
-class ReconcilableStore(ExecutionStore, ReconcileStore):
+class ReconcilableStore(ExecutionStore, ReconcileStore, Protocol):
     """The part of the worker store reconciliation needs."""
 
 

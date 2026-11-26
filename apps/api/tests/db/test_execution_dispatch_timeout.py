@@ -4,6 +4,8 @@ Temporal is replaced by a fake that records the start and then times out, like a
 whose response is lost after the server accepted the request.
 """
 
+import datetime as dt
+import uuid
 from dataclasses import dataclass, field
 from typing import cast
 
@@ -15,8 +17,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 from test_execution_api import Tenant, make_tenant, start
 
-from agentflow_execution import ExecutionRequest
+from agentflow_execution import ExecutionRequest, WorkflowOutcome
 from app.api.dependencies import get_execution_dispatcher
+from app.models.enums import Role
+from app.repositories.scoped import OrgScope
+from app.services.executions import ExecutionService
 
 
 @dataclass
@@ -101,3 +106,72 @@ def test_when_the_engine_cannot_say_the_execution_is_left_for_reconciliation(
     session.expire_all()
     status, _ = _row(session, tenant)
     assert status == "PENDING"  # never FAILED while a workflow may be running
+
+
+# --- reconciliation: a terminated workflow must not leave its row open ---------------------
+
+
+@dataclass
+class OutcomeDispatcher:
+    outcomes: dict[str, WorkflowOutcome]
+
+    def start(self, request: ExecutionRequest) -> None: ...
+
+    def cancel(self, workflow_id: str) -> bool:
+        return True
+
+    def workflow_outcome(self, workflow_id: str) -> WorkflowOutcome:
+        return self.outcomes.get(workflow_id, WorkflowOutcome.MISSING)
+
+
+def test_open_executions_of_closed_workflows_are_reconciled_with_a_reason(
+    client: TestClient, build: Builder, session: Session
+) -> None:
+    tenant = make_tenant(client, build, "reconcile")
+    terminated = build.execution(
+        tenant.org,
+        tenant.workflow,
+        tenant.version,
+        status="RUNNING",
+        temporal_workflow_id="execution-terminated",
+    )
+    alive = build.execution(
+        tenant.org,
+        tenant.workflow,
+        tenant.version,
+        status="RUNNING",
+        temporal_workflow_id="execution-alive",
+    )
+    session.execute(text("update workflow_executions set created_at = now() - interval '1 day'"))
+    session.commit()
+    dispatcher = OutcomeDispatcher(
+        {
+            "execution-terminated": WorkflowOutcome.TERMINATED,
+            "execution-alive": WorkflowOutcome.RUNNING,
+        }
+    )
+    service = ExecutionService(
+        session,
+        OrgScope(tenant.org, uuid.uuid4(), Role.EDITOR),
+        lambda: dt.datetime.now(dt.UTC),
+        dispatcher,
+        3600,
+    )
+
+    reconciled = service.reconcile_open_executions(grace_seconds=0)
+
+    assert reconciled == [terminated]
+    rows = {
+        row.id: row.status
+        for row in session.execute(
+            text("select id, status from workflow_executions where organization_id = :o"),
+            {"o": tenant.org},
+        )
+    }
+    assert rows[terminated] == "FAILED"
+    assert rows[alive] == "RUNNING"
+    error = session.execute(
+        text("select error from workflow_executions where id = :e"), {"e": terminated}
+    ).scalar_one()
+    assert error["type"] == "ExecutionTerminated"
+    assert error["reconciled"] is True

@@ -412,7 +412,7 @@ async def test_cancelling_while_the_execution_is_beginning_still_ends_cancelled(
         release.wait(timeout=30)
         return begin(*args)
 
-    harness.store.mark_running = slow_begin  # type: ignore[method-assign]
+    harness.store.mark_running = slow_begin  # type: ignore[method-assign,assignment]
     request = harness.request(linear(node("n", "action.transform", {"expression": "1"})))
     handle = await harness.start(request)
     assert await asyncio.to_thread(entered.wait, 30)

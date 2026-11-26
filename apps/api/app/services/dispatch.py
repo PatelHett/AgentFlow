@@ -17,6 +17,7 @@ from agentflow_execution import (
     ExecutionRequest,
     ScheduleDefinition,
     SignalMessage,
+    WorkflowOutcome,
     cancel_execution,
     connect,
     create_schedule,
@@ -25,6 +26,7 @@ from agentflow_execution import (
     signal_execution,
     start_execution,
     update_schedule,
+    workflow_outcome,
 )
 
 CALL_TIMEOUT_SECONDS = 15.0
@@ -75,6 +77,12 @@ class TemporalExecutionDispatcher:
                     return False
                 raise
             return True
+
+        return self.run_call(go())
+
+    def workflow_outcome(self, workflow_id: str) -> WorkflowOutcome:
+        async def go() -> WorkflowOutcome:
+            return await workflow_outcome(await self.connected(), workflow_id)
 
         return self.run_call(go())
 
