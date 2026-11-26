@@ -12,12 +12,12 @@ def test_defaults_are_development_and_info_logging() -> None:
 
 
 def test_values_are_read_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENTFLOW_ENVIRONMENT", "production")
+    monkeypatch.setenv("AGENTFLOW_ENVIRONMENT", "test")
     monkeypatch.setenv("AGENTFLOW_LOG_LEVEL", "WARNING")
 
     settings = Settings(_env_file=None)
 
-    assert settings.environment == "production"
+    assert settings.environment == "test"
     assert settings.log_level == "WARNING"
 
 

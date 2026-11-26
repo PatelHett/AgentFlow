@@ -1,9 +1,10 @@
 """Idempotent seed data for local development only (never run against production)."""
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings
+from app.core.config import load_settings
 from app.core.database import make_engine, make_session_factory
 from app.models import Organization, User
 from app.models.enums import Role
@@ -113,7 +114,13 @@ def _seed_content(session: Session, scope: OrgScope) -> None:
 
 
 def main() -> None:
-    settings = Settings()
+    try:
+        settings = load_settings()
+    except ValidationError as error:  # e.g. a production environment that fails its startup checks
+        raise SystemExit(
+            "Refusing to seed: AGENTFLOW_ENVIRONMENT must be 'development' "
+            f"({error.error_count()} invalid setting(s))."
+        ) from None
     if settings.environment != "development":
         raise SystemExit(
             f"Refusing to seed: AGENTFLOW_ENVIRONMENT must be 'development', "

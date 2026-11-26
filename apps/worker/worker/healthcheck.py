@@ -14,7 +14,7 @@ from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
 from temporalio.client import Client
 
 from agentflow_execution import connect
-from worker.config import WorkerSettings
+from worker.config import WorkerSettings, load_worker_settings
 
 
 async def worker_is_polling(client: Client, task_queue: str) -> bool:
@@ -37,7 +37,7 @@ async def check(settings: WorkerSettings) -> bool:
 
 def main() -> None:
     try:
-        healthy = asyncio.run(check(WorkerSettings()))
+        healthy = asyncio.run(check(load_worker_settings()))
     except Exception:  # noqa: BLE001 - any failure means unhealthy
         healthy = False
     sys.exit(0 if healthy else 1)

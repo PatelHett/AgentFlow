@@ -1,9 +1,19 @@
-from pydantic import SecretStr
+import os
+from typing import Literal
+
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from agentflow_execution.hardening import weak_database_url_reason
 
 
 class WorkerSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTFLOW_", env_file=".env", extra="ignore")
+    # hide_input_in_errors: a startup refusal must never echo a rejected secret (ADR-018).
+    model_config = SettingsConfigDict(
+        env_prefix="AGENTFLOW_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
+
+    environment: Literal["development", "test", "production"] = "development"
 
     temporal_address: str = "localhost:7233"
     temporal_namespace: str = "default"
@@ -19,3 +29,19 @@ class WorkerSettings(BaseSettings):
     http_allowed_hosts: str = ""
     # Human approvals (ADR-014): how long a person has to decide before the request expires.
     approval_ttl_seconds: int = 24 * 3600
+
+    @model_validator(mode="after")
+    def _refuse_unsafe_production(self) -> "WorkerSettings":
+        if self.environment == "production":
+            reason = weak_database_url_reason(self.database_url)
+            if reason is not None:
+                raise ValueError(
+                    f"unsafe production configuration: AGENTFLOW_DATABASE_URL {reason}"
+                )
+        return self
+
+
+def load_worker_settings() -> WorkerSettings:
+    """Like the API: ``AGENTFLOW_SECRETS_DIR`` holds one file per secret (Docker secrets)."""
+    secrets_dir = os.environ.get("AGENTFLOW_SECRETS_DIR")
+    return WorkerSettings(_secrets_dir=secrets_dir) if secrets_dir else WorkerSettings()

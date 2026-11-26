@@ -3,7 +3,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import create_engine
 
-from app.core.config import Settings
+from app.core.config import load_settings
 from app.models import Base
 
 config = context.config
@@ -14,7 +14,7 @@ target_metadata = Base.metadata
 
 
 def database_url() -> str:
-    url = config.get_main_option("sqlalchemy.url") or Settings().database_url
+    url = config.get_main_option("sqlalchemy.url") or load_settings().database_url
     if not url:
         raise RuntimeError("Set AGENTFLOW_DATABASE_URL (see .env.example) to run migrations.")
     return url

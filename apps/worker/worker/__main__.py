@@ -9,7 +9,7 @@ from sqlalchemy import Engine, create_engine
 from agentflow_execution import connect
 from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
 from agentflow_tools import ToolRunner
-from worker.config import WorkerSettings
+from worker.config import WorkerSettings, load_worker_settings
 from worker.connectivity import wait_for_tcp
 from worker.postgres_store import PostgresExecutionStore
 from worker.registry import NodeRegistry, default_registry
@@ -53,7 +53,7 @@ async def serve(
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO)
-    settings = WorkerSettings()
+    settings = load_worker_settings()
     if not settings.database_url:
         raise SystemExit("AGENTFLOW_DATABASE_URL is not set")
     wait_for_tcp(settings.temporal_address, timeout_seconds=60.0)

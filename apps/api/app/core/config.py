@@ -1,13 +1,22 @@
+import os
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from agentflow_execution.hardening import (
+    weak_database_url_reason,
+    weak_secret_reason,
+)
 
 
 class Settings(BaseSettings):
     """Runtime configuration, read from AGENTFLOW_* environment variables or a local .env."""
 
-    model_config = SettingsConfigDict(env_prefix="AGENTFLOW_", env_file=".env", extra="ignore")
+    # hide_input_in_errors: a startup refusal must never echo a rejected secret (ADR-018).
+    model_config = SettingsConfigDict(
+        env_prefix="AGENTFLOW_", env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
 
     environment: Literal["development", "test", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -17,7 +26,10 @@ class Settings(BaseSettings):
 
     # Authentication (ADR-004). The signing key has no default and must come from the environment.
     auth_signing_key: SecretStr | None = None
-    auth_provider: Literal["dev"] = "dev"
+    # "dev" accepts any email without a password (refused in production). "local" checks a
+    # password against operator-provisioned hashes (``local_users``, see docs/architecture/auth.md).
+    auth_provider: Literal["dev", "local"] = "dev"
+    local_users: SecretStr | None = None
     access_token_ttl_seconds: int = Field(default=900, gt=0)
     session_ttl_seconds: int = Field(default=30 * 24 * 3600, gt=0)
     invitation_ttl_seconds: int = Field(default=7 * 24 * 3600, gt=0)
@@ -45,3 +57,55 @@ class Settings(BaseSettings):
     billing_provider: Literal["mock"] = "mock"
     billing_webhook_secret: SecretStr | None = None
     billing_webhook_tolerance_seconds: int = Field(default=300, gt=0)
+
+    # HTTP hardening (ADR-018). Empty allow-list = no cross-origin access (the browser only talks
+    # to the web app, which calls this API server-side).
+    cors_allowed_origins: str = ""
+    hsts_enabled: bool = False  # only behind TLS (the reverse proxy in docker-compose.prod.yml)
+    max_request_bytes: int = Field(default=1_048_576, gt=0)
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]
+
+    @model_validator(mode="after")
+    def _refuse_unsafe_production(self) -> "Settings":
+        """Production never starts with missing or weak secrets or development defaults."""
+        if self.environment != "production":
+            return self
+        problems: list[str] = []
+
+        def check(name: str, reason: str | None) -> None:
+            if reason is not None:
+                problems.append(f"AGENTFLOW_{name} {reason}")
+
+        signing = self.auth_signing_key.get_secret_value() if self.auth_signing_key else None
+        check("AUTH_SIGNING_KEY", weak_secret_reason(signing))
+        check("DATABASE_URL", weak_database_url_reason(self.database_url))
+        if self.auth_provider == "dev":
+            problems.append("AGENTFLOW_AUTH_PROVIDER=dev is not allowed in production")
+        if self.auth_provider == "local" and not (
+            self.local_users and self.local_users.get_secret_value().strip()
+        ):
+            problems.append("AGENTFLOW_LOCAL_USERS is empty: nobody could log in")
+        if self.billing_webhook_secret and self.billing_webhook_secret.get_secret_value():
+            check(
+                "BILLING_WEBHOOK_SECRET",
+                weak_secret_reason(self.billing_webhook_secret.get_secret_value()),
+            )
+        if "*" in self.cors_origins:
+            problems.append("AGENTFLOW_CORS_ALLOWED_ORIGINS must not contain '*' in production")
+        if problems:
+            raise ValueError("unsafe production configuration: " + "; ".join(problems))
+        return self
+
+
+def load_settings() -> Settings:
+    """Settings from the environment, a local .env and, if set, the secrets directory.
+
+    ``AGENTFLOW_SECRETS_DIR`` (Docker secrets mount at /run/secrets) holds one file per secret
+    named like the variable in lower case (``agentflow_auth_signing_key``). Precedence is
+    pydantic-settings' usual one: init > environment > .env > secret files.
+    """
+    secrets_dir = os.environ.get("AGENTFLOW_SECRETS_DIR")
+    return Settings(_secrets_dir=secrets_dir) if secrets_dir else Settings()

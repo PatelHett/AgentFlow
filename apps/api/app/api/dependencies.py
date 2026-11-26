@@ -17,7 +17,7 @@ from agentflow_execution import new_trace_id, valid_trace_id
 from agentflow_integrations import CredentialCipher, GmailConnector, GoogleClientConfig
 from agentflow_integrations.connector import Connector
 from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
-from app.core.config import Settings
+from app.core.config import Settings, load_settings
 from app.core.database import make_engine, make_session_factory
 from app.repositories.scoped import OrgScope
 from app.services.approvals import ApprovalSignaler
@@ -37,7 +37,7 @@ bearer_scheme = HTTPBearer(auto_error=False)
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return load_settings()
 
 
 def get_health_service(settings: Annotated[Settings, Depends(get_settings)]) -> HealthService:
