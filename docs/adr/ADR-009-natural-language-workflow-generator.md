@@ -88,7 +88,7 @@ Actual runs on this branch (Postgres on localhost:5433, no network/model calls):
   is why the user must review before saving.
 - The unsupported-integration backstop is keyword based (whole-word matching; an integration with a granted tool namespace such as `email.search` is not flagged): it can still false-positive (e.g. "email" used as a data field name) and misses integrations not in the list. Warnings are advisory.
 - The delimiter tag is neutralised by repeated case-insensitive removal; other encodings of `<`/`>` are not canonicalised, which is acceptable because the block is data and the output is schema-constrained. Completion size is capped (`MAX_COMPLETION_TOKENS`), so a very large valid proposal can be cut off and rejected.
-- Generated nodes have generic `payload` ports; connections/credentials and models are never
+- Generated nodes take their ports from the canonical contract in `workflow_schema.ports` (a `payload` input and output per node; a trigger produces an object, an LLM a string, an approval a boolean, others `any`), the same table the editor uses; the editor's type check can therefore only reject a generated edge if that table says so, and the generated graphs in `packages/workflow-schema/fixtures/generated` are proven to open without connection errors. Ports are still generic: connections/credentials and models are never
   chosen (users set them in the editor), so http/LLM nodes may need them before running.
 - No rate limiting, token budget or audit log for generation calls yet; a single attempt is made
   (no automatic repair/retry of invalid model output).

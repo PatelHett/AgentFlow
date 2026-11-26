@@ -1,0 +1,164 @@
+{
+  "edges": [
+    {
+      "id": "edge-1",
+      "source": "n0",
+      "source_handle": null,
+      "target": "n1"
+    },
+    {
+      "id": "edge-2",
+      "source": "n1",
+      "source_handle": null,
+      "target": "n2"
+    },
+    {
+      "id": "edge-3",
+      "source": "n2",
+      "source_handle": null,
+      "target": "n3"
+    }
+  ],
+  "nodes": [
+    {
+      "category": "trigger",
+      "config": {
+        "cron": "*/15 * * * *",
+        "timezone": "UTC"
+      },
+      "execution": {
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0,
+        "timeout_seconds": null
+      },
+      "id": "n0",
+      "inputs": [],
+      "metadata": {
+        "description": "Performs step 0.",
+        "label": "Step 0",
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "outputs": [
+        {
+          "name": "payload",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "type": "trigger.schedule"
+    },
+    {
+      "category": "action",
+      "config": {
+        "connection_id": null,
+        "method": "GET",
+        "url": "https://a.example.com/data"
+      },
+      "execution": {
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0,
+        "timeout_seconds": null
+      },
+      "id": "n1",
+      "inputs": [
+        {
+          "name": "payload",
+          "required": true,
+          "type": "any"
+        }
+      ],
+      "metadata": {
+        "description": "Performs step 1.",
+        "label": "Step 1",
+        "position": {
+          "x": 280,
+          "y": 0
+        }
+      },
+      "outputs": [
+        {
+          "name": "payload",
+          "required": true,
+          "type": "any"
+        }
+      ],
+      "type": "action.http"
+    },
+    {
+      "category": "action",
+      "config": {
+        "connection_id": null,
+        "method": "GET",
+        "url": "https://b.example.com/data"
+      },
+      "execution": {
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0,
+        "timeout_seconds": null
+      },
+      "id": "n2",
+      "inputs": [
+        {
+          "name": "payload",
+          "required": true,
+          "type": "any"
+        }
+      ],
+      "metadata": {
+        "description": "Performs step 2.",
+        "label": "Step 2",
+        "position": {
+          "x": 560,
+          "y": 0
+        }
+      },
+      "outputs": [
+        {
+          "name": "payload",
+          "required": true,
+          "type": "any"
+        }
+      ],
+      "type": "action.http"
+    },
+    {
+      "category": "action",
+      "config": {
+        "expression": "merge(payload)"
+      },
+      "execution": {
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0,
+        "timeout_seconds": null
+      },
+      "id": "n3",
+      "inputs": [
+        {
+          "name": "payload",
+          "required": true,
+          "type": "any"
+        }
+      ],
+      "metadata": {
+        "description": "Performs step 3.",
+        "label": "Step 3",
+        "position": {
+          "x": 840,
+          "y": 0
+        }
+      },
+      "outputs": [
+        {
+          "name": "payload",
+          "required": true,
+          "type": "any"
+        }
+      ],
+      "type": "action.transform"
+    }
+  ],
+  "schema_version": "1.0"
+}

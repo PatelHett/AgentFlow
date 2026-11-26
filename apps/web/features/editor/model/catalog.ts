@@ -1,4 +1,4 @@
-import type { DataType, PortField, WorkflowGraph } from "@agentflow/workflow-schema";
+import { PORT_CONTRACTS, type PortField, type WorkflowGraph } from "@agentflow/workflow-schema";
 
 export type WorkflowNode = WorkflowGraph["nodes"][number];
 export type NodeType = WorkflowNode["type"];
@@ -80,37 +80,16 @@ export function specFor(type: NodeType): NodeSpec {
   return spec;
 }
 
-const port = (name: string, type: DataType, required = true): PortField => ({
-  name,
-  type,
-  required,
-});
-
 /** Typed input/output contract of a node type (ADR-005 ports). */
 export interface NodeContract {
   inputs: PortField[];
   outputs: PortField[];
 }
 
+/** The canonical contract, generated from `workflow_schema.ports` (shared with the generator). */
 export function contractFor(type: NodeType): NodeContract {
-  switch (type) {
-    case "trigger.manual":
-      return { inputs: [], outputs: [port("payload", "object")] };
-    case "trigger.schedule":
-      return { inputs: [], outputs: [port("scheduled_at", "string")] };
-    case "action.http":
-      return { inputs: [port("payload", "object", false)], outputs: [port("body", "any")] };
-    case "action.tool":
-      return { inputs: [port("payload", "any", false)], outputs: [port("result", "any")] };
-    case "action.transform":
-      return { inputs: [port("body", "any")], outputs: [port("result", "any")] };
-    case "condition.branch":
-      return { inputs: [port("result", "any")], outputs: [port("matched", "boolean")] };
-    case "agent.llm":
-      return { inputs: [port("payload", "any", false)], outputs: [port("text", "string")] };
-    case "approval.human":
-      return { inputs: [port("payload", "any", false)], outputs: [port("approved", "boolean")] };
-  }
+  const { inputs, outputs } = PORT_CONTRACTS[type];
+  return { inputs: inputs.map((p) => ({ ...p })), outputs: outputs.map((p) => ({ ...p })) };
 }
 
 /** Outgoing handles of a node: conditions branch on `true` / `false`, others have one output. */

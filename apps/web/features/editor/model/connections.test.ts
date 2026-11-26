@@ -148,6 +148,57 @@ describe("invalid connections are prevented", () => {
     expect(reason(retyped, a, b)).toMatch(/string.*number/);
   });
 
+  it("compares the connected output with the connected input even when their names differ", () => {
+    const state = build("action.http", "action.transform");
+    const [a, b] = ids(state) as [string, string];
+    const graph = state.document.graph;
+    const retyped = {
+      ...state,
+      document: {
+        ...state.document,
+        graph: {
+          ...graph,
+          nodes: graph.nodes.map((n) =>
+            n.id === a
+              ? { ...n, outputs: [{ name: "text", type: "string" as const, required: true }] }
+              : n.id === b
+                ? { ...n, inputs: [{ name: "count", type: "number" as const, required: true }] }
+                : n,
+          ),
+        },
+      },
+    };
+
+    expect(reason(retyped, a, b)).toMatch(/string.*number/);
+  });
+
+  it("rejects a connection into a node that declares no input port", () => {
+    const state = build("trigger.manual", "action.http");
+    const [a, b] = ids(state) as [string, string];
+    const graph = state.document.graph;
+    const bare = {
+      ...state,
+      document: {
+        ...state.document,
+        graph: { ...graph, nodes: graph.nodes.map((n) => (n.id === b ? { ...n, inputs: [] } : n)) },
+      },
+    };
+
+    expect(reason(bare, a, b)).toMatch(/input/);
+  });
+
+  it("accepts every pairing the canonical contract allows between catalog nodes", () => {
+    const sources = ["trigger.manual", "action.http", "agent.llm", "approval.human"] as const;
+    const targets = ["action.http", "action.tool", "action.transform", "agent.llm"] as const;
+    for (const from of sources) {
+      for (const to of targets) {
+        const state = build(from, to);
+        const [a, b] = ids(state) as [string, string];
+        expect(reason(state, a, b), `${from} -> ${to}`).toBeNull();
+      }
+    }
+  });
+
   it("allows integer output into a number input and any on either side", () => {
     const state = build("action.http", "action.transform");
     const [a, b] = ids(state) as [string, string];

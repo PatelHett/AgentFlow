@@ -58,11 +58,14 @@ export function checkConnection(graph: WorkflowGraph, request: ConnectionRequest
   }
   if (reaches(graph, target, source)) return "This connection would create a cycle";
 
-  for (const input of to.inputs ?? []) {
-    const produced = (from.outputs ?? []).find((o) => o.name === input.name);
-    if (produced && !typesCompatible(produced.type, input.type)) {
-      return `Port "${input.name}": ${produced.type} output cannot feed a ${input.type} input`;
-    }
+  // Ports are paired by what is connected, not by name: the source's output feeds the target's
+  // input. Every node type declares at most one of each (ADR-005 canonical contract).
+  const produced = (from.outputs ?? [])[0];
+  const expected = (to.inputs ?? [])[0];
+  if (!produced) return "The source node declares no output port";
+  if (!expected) return "The target node declares no input port";
+  if (!typesCompatible(produced.type, expected.type)) {
+    return `${produced.type} output "${produced.name}" cannot feed a ${expected.type} input "${expected.name}"`;
   }
   return null;
 }

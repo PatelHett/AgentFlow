@@ -89,12 +89,13 @@ describe("unsaved changes", () => {
     state = addNode(state, "trigger.manual", { x: 0, y: 0 });
     expect(isDirty(state)).toBe(true);
 
-    state = markSaved(state);
+    state = markSaved(state, state.document.graph);
     expect(isDirty(state)).toBe(false);
   });
 
   it("becomes clean again when the edit is undone back to the saved graph", () => {
-    let state = markSaved(addNode(empty(), "trigger.manual", { x: 0, y: 0 }));
+    let state = addNode(empty(), "trigger.manual", { x: 0, y: 0 });
+    state = markSaved(state, state.document.graph);
     state = addNode(state, "action.http", { x: 0, y: 0 });
     expect(isDirty(state)).toBe(true);
 

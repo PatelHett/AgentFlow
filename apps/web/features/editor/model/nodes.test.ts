@@ -16,7 +16,7 @@ describe("adding and removing nodes", () => {
       metadata: { position: { x: 120, y: 80 } },
     });
     expect(node?.inputs?.map((p) => p.name)).toEqual(["payload"]);
-    expect(node?.outputs?.map((p) => p.name)).toEqual(["body"]);
+    expect(node?.outputs?.map((p) => p.name)).toEqual(["payload"]);
   });
 
   it("gives every added node a unique id", () => {

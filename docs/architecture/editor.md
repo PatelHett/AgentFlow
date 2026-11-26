@@ -38,10 +38,16 @@ features/editor/model/editorState.ts
 
 `model/catalog.ts` is the single table of node types: palette group (Triggers, AI Agents, Actions,
 Conditions, Approvals), default config, typed input/output ports, config form fields and outgoing
-handles (condition: `true` / `false`). `model/connections.ts#checkConnection` refuses an edge when:
+handles (condition: `true` / `false`). Port contracts are not defined there: they come from the one
+canonical table `workflow_schema.ports.PORT_CONTRACTS` (Python), rendered by `make schema` into
+`packages/workflow-schema/src/generated/port-contracts.ts` and checked for drift by pytest. Every
+node takes one `payload` input (triggers none) and produces one `payload` output; the generator's
+`assemble.py` reads the same table, so editor and generator cannot disagree.
+`model/connections.ts#checkConnection` refuses an edge when:
 a node is unknown or connected to itself, the target is a trigger, the source handle is not
-valid for the node, the same edge exists, it would create a cycle, or a same-named port has an
-incompatible type (equal, `any`, or `integer` into `number` are compatible - the ADR-007 rule). React
+valid for the node, the same edge exists, it would create a cycle, or the declared type of the
+source's output port cannot feed the declared type of the target's input port, whatever the port
+names (equal, `any`, or `integer` into `number` are compatible - the ADR-007 rule). React
 Flow's `isValidConnection` uses the same function, so invalid targets are not offered while dragging.
 The backend engine remains the authority.
 
@@ -84,8 +90,17 @@ Tokens are never visible to page JavaScript, never in URLs and never in `localSt
   cookies scoped to `/api` (`Secure` in production builds, override with `COOKIE_SECURE`).
 - `/api/backend/*` is a Next.js route handler (no CORS needed: the browser only talks to its own
   origin). It allows only `organizations/**` and `auth/me`, turns the cookie into a bearer header,
-  rotates the refresh token once on a 401 and retries, and rejects cross-site writes (Origin must
-  match the host).
+  rotates the refresh token on a 401 and retries, and rejects cross-site writes.
+- Refresh is single-flight per refresh token: parallel requests that all get a 401 share one
+  `/auth/refresh` call (rotating tokens would otherwise revoke the session), a successful result is
+  reused for 30 seconds by late requests still carrying the old cookie, and the cookies are cleared
+  when the refresh is refused (not when the API is merely unreachable: that answers 502).
+- Each decoded path segment is re-encoded (`encodeURIComponent`) before joining the upstream URL, so
+  `?`, `#` or `%` inside a segment stay path data; `.`, `..`, `/` and `\` segments are refused.
+- A non-GET request must carry `Origin` or `Sec-Fetch-Site`; `Sec-Fetch-Site` must be
+  `same-origin` and `Origin` must equal the server-only `PUBLIC_ORIGIN` (for example
+  `https://app.example.com`). Only when `PUBLIC_ORIGIN` is unset (local development) does it fall
+  back to comparing with the Host header, which a client can influence: set it in production.
 - The upstream URL comes from the server-only `API_URL` variable (default `http://localhost:8000`).
 
 ## Keyboard and accessibility
@@ -103,7 +118,14 @@ label; React Flow provides keyboard focus and arrow-key movement for nodes.
 
 ## Tests (the confirmed seams)
 
-1. Editor state logic (Vitest): `features/editor/model/*.test.ts`.
+0. BFF route handlers (Vitest, `fetch` and cookies stubbed): `app/api/backend/[...path]/route.test.ts`
+   (path rules, encoding, query forwarding, method set, origin check, concurrent-401 refresh) and
+   `app/api/session/route.test.ts` (cookie attributes: httpOnly, SameSite=Strict, path `/api`, Secure in
+   production builds).
+1. Editor state logic (Vitest): `features/editor/model/*.test.ts`, including
+   `generatedGraphs.test.ts` (every graph in `packages/workflow-schema/fixtures/generated`, produced
+   by the generator, opens with no connection errors) and `EditorScreen.test.tsx` (an edit made
+   while a save is in flight stays unsaved).
 2. Components and accessibility (Testing Library): `features/editor/components/*.test.tsx`.
 3. Playwright end-to-end: `apps/web/e2e/editor.spec.ts`.
 4. Save/load contract through the API: `apps/api/tests/db/test_workflow_versions.py`.

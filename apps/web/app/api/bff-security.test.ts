@@ -44,7 +44,13 @@ function request(
 ): NextRequest {
   return new NextRequest(`https://${HOST}${path}`, {
     method: init.method ?? "POST",
-    headers: { host: HOST, "content-type": "application/json", ...init.headers },
+    // Browsers always send Sec-Fetch-Site; the BFF refuses writes that carry neither it nor Origin.
+    headers: {
+      host: HOST,
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+      ...init.headers,
+    },
     ...(init.body === undefined ? {} : { body: init.body }),
   });
 }

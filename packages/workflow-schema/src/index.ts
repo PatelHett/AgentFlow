@@ -4,5 +4,7 @@
  */
 export const WORKFLOW_SCHEMA_PACKAGE = "@agentflow/workflow-schema";
 export type * from "./generated/workflow";
+export { PORT_CONTRACTS } from "./generated/port-contracts";
+export type { PortContract, PortContractField } from "./generated/port-contracts";
 export { validateWorkflowGraph } from "./validate";
 export type { ValidationResult } from "./validate";

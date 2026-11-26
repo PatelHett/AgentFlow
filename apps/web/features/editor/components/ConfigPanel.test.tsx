@@ -59,8 +59,8 @@ describe("ConfigPanel", () => {
     render(<ConfigPanel node={httpNode()} {...handlers()} />);
 
     expect(screen.getByRole("list", { name: /inputs/i })).toHaveTextContent("payload");
-    expect(screen.getByRole("list", { name: /inputs/i })).toHaveTextContent("object");
-    expect(screen.getByRole("list", { name: /outputs/i })).toHaveTextContent("body");
+    expect(screen.getByRole("list", { name: /inputs/i })).toHaveTextContent("any");
+    expect(screen.getByRole("list", { name: /outputs/i })).toHaveTextContent("payload");
   });
 
   it("deletes the selected node from a labelled button", async () => {

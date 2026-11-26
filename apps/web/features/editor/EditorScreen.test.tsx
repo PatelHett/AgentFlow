@@ -1,0 +1,71 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { EditorScreen } from "./EditorScreen";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+// React Flow needs real layout and measuring; the palette and toolbar are the interface under test.
+vi.mock("./components/Canvas", () => ({ Canvas: () => <div data-testid="canvas-stub" /> }));
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+const savedVersion = json({
+  id: "v1",
+  workflow_id: "w1",
+  version_number: 1,
+  created_at: "",
+  definition: {},
+});
+
+describe("saving while the canvas stays editable", () => {
+  let finishSave: (response: Response) => void = () => undefined;
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          return new Promise<Response>((resolve) => {
+            finishSave = resolve;
+          });
+        }
+        if (url.endsWith("/versions/latest")) return Promise.resolve(json({}, 404));
+        return Promise.resolve(
+          json({ id: "w1", project_id: "p", name: "Flow", description: null }),
+        );
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps an edit made during the save request unsaved", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await user.click(await screen.findByRole("button", { name: /manual trigger/i }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    // The POST is in flight; the user adds another node meanwhile.
+    await user.click(screen.getByRole("button", { name: /http request/i }));
+    finishSave(savedVersion.clone());
+
+    await waitFor(() => {
+      expect(screen.getByText("Version 1")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(screen.queryByText("All changes saved")).not.toBeInTheDocument();
+  });
+
+  it("shows all changes saved when nothing changed during the save", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await user.click(await screen.findByRole("button", { name: /manual trigger/i }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    finishSave(savedVersion.clone());
+
+    expect(await screen.findByText("All changes saved")).toBeInTheDocument();
+  });
+});

@@ -257,8 +257,9 @@ export function isDirty(state: EditorState): boolean {
   return !deepEqual(state.document.graph, state.document.savedGraph);
 }
 
-export function markSaved(state: EditorState): EditorState {
-  return { ...state, document: { ...state.document, savedGraph: state.document.graph } };
+/** Records `snapshot` (the graph that was actually sent) as saved; later edits stay dirty. */
+export function markSaved(state: EditorState, snapshot: WorkflowGraph): EditorState {
+  return { ...state, document: { ...state.document, savedGraph: snapshot } };
 }
 
 /** Replaces the document with a loaded or saved graph and resets history. */

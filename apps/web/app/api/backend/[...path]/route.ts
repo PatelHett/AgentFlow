@@ -4,6 +4,7 @@ import {
   apiUrl,
   bodyTooLarge,
   forwardedHeaders,
+  clearTokens,
   isTokenPair,
   readTokens,
   sameOrigin,
@@ -20,7 +21,7 @@ interface Context {
 
 async function forward(
   request: NextRequest,
-  path: string,
+  segments: string[],
   body: string | undefined,
   token: string | undefined,
 ): Promise<Response> {
@@ -30,6 +31,8 @@ async function forward(
   };
   if (token) headers["authorization"] = `Bearer ${token}`;
   if (body !== undefined) headers["content-type"] = "application/json";
+  // Each decoded segment is re-encoded: a `?`, `#` or `%` inside one must stay path data.
+  const path = segments.map(encodeURIComponent).join("/");
   return fetch(`${apiUrl()}/${path}${request.nextUrl.search}`, {
     method: request.method,
     headers,
@@ -38,16 +41,45 @@ async function forward(
   });
 }
 
-async function refresh(refreshToken: string): Promise<TokenPair | null> {
+async function requestRefresh(refreshToken: string): Promise<TokenPair | null> {
+  // A network failure throws (the caller answers 502 and keeps the session); a refusal is null.
   const response = await fetch(`${apiUrl()}/auth/refresh`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ refresh_token: refreshToken }),
     cache: "no-store",
-  }).catch(() => null);
-  if (!response?.ok) return null;
+  });
+  if (!response.ok) return null;
   const tokens: unknown = await response.json().catch(() => null);
   return isTokenPair(tokens) ? tokens : null;
+}
+
+/** How long a rotated-out refresh token still maps to its successor (late parallel requests). */
+const ROTATION_GRACE_MS = 30_000;
+const refreshes = new Map<string, Promise<TokenPair | null>>();
+
+/**
+ * Single-flight refresh. Refresh tokens rotate, so parallel requests that all saw a 401 with the
+ * same refresh token must share one call: a second use of a rotated token would be refused (or
+ * revoke the session). A successful result is remembered briefly for requests that read the old
+ * cookie before the browser received the new one.
+ */
+function refresh(refreshToken: string): Promise<TokenPair | null> {
+  const inFlight = refreshes.get(refreshToken);
+  if (inFlight) return inFlight;
+  const started = requestRefresh(refreshToken).then(
+    (tokens) => {
+      if (tokens) setTimeout(() => refreshes.delete(refreshToken), ROTATION_GRACE_MS).unref();
+      else refreshes.delete(refreshToken);
+      return tokens;
+    },
+    (error: unknown) => {
+      refreshes.delete(refreshToken);
+      throw error;
+    },
+  );
+  refreshes.set(refreshToken, started);
+  return started;
 }
 
 async function handle(request: NextRequest, { params }: Context): Promise<Response> {
@@ -70,13 +102,15 @@ async function handle(request: NextRequest, { params }: Context): Promise<Respon
 
   let upstream: Response;
   try {
-    upstream = await forward(request, path, body, access);
+    upstream = await forward(request, segments, body, access);
     // The 15-minute access token expired: rotate once with the refresh cookie and retry.
     if (upstream.status === 401 && refreshToken) {
       const tokens = await refresh(refreshToken);
       if (tokens) {
         await storeTokens(tokens);
-        upstream = await forward(request, path, body, tokens.access_token);
+        upstream = await forward(request, segments, body, tokens.access_token);
+      } else {
+        await clearTokens();
       }
     }
   } catch {
