@@ -35,6 +35,8 @@ class AgentVersionResponse(BaseModel):
     created_at: dt.datetime
     # unified-style diff of the system prompt against the previous version (None for version 1)
     prompt_diff: str | None = None
+    # ADR-025 publish-time warnings (e.g. ``DELEGATE_TOOL_NOT_GRANTED: <agent> uses <tool>``)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class PlaygroundRequest(BaseModel):

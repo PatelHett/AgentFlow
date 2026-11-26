@@ -76,6 +76,7 @@ def _for_display(row: AgentDefinition) -> AgentSettings:
             limits=AgentLimits(),
             execution_mode="approval",
             private_egress_override=False,
+            delegates=[],
         )
 
 
@@ -141,6 +142,7 @@ class AgentService:
     def create(self, body: AgentSettings) -> AgentResponse:
         require(self._scope, Permission.AGENT_WRITE)
         self._check_tools_exist(body)
+        self._check_delegates_exist(body, None)
         if self._agents.count() >= MAX_AGENTS_PER_ORGANIZATION:
             raise ConflictError("agent limit reached")
         if self._agents.find_by_name(body.name) is not None:
@@ -164,6 +166,7 @@ class AgentService:
         if expected_revision is None:
             raise PreconditionRequiredError
         self._check_tools_exist(body)
+        self._check_delegates_exist(body, agent_id)
         row = self._lock(agent_id)
         if row.revision != expected_revision:
             self._db.rollback()
@@ -196,7 +199,7 @@ class AgentService:
         if row.status != "active":
             raise ConflictError("an archived Agent cannot be published")
         settings = _strict(row)
-        self._check_publishable(settings)
+        warnings = self._check_publishable(settings, agent_id)
         number = self._versions.latest_number(agent_id) + 1
         version = self._versions.add(
             agent_id=agent_id,
@@ -212,9 +215,11 @@ class AgentService:
             details={"version": number, "version_id": str(version.id)},
         )
         self._db.commit()
-        return self._version_response(version, self._versions.by_number(agent_id, number - 1))
+        response = self._version_response(version, self._versions.by_number(agent_id, number - 1))
+        response.warnings = warnings
+        return response
 
-    def _check_publishable(self, settings: AgentSettings) -> None:
+    def _check_publishable(self, settings: AgentSettings, agent_id: uuid.UUID) -> list[str]:
         """The stricter, publish-time rules (the save-time ones already hold for the Draft)."""
         tools = settings.allowed_tools
         if len(set(tools)) != len(tools):
@@ -258,6 +263,121 @@ class AgentService:
         )
         if not decision.allowed:
             raise AgentPublishError("SEPARATION_CHECK_FAILED", decision.reason or "", effective)
+        return self._check_delegates_publishable(settings, agent_id, granted, effective)
+
+    # -- delegation (ADR-025) ---------------------------------------------------------------
+
+    def _check_delegates_exist(self, body: AgentSettings, agent_id: uuid.UUID | None) -> None:
+        """Save time: every delegate is an Agent Version of this organization, not of this Agent
+        itself, and no Agent is listed twice (the Tool name is ``agent.<name>``)."""
+        seen: set[uuid.UUID] = set()
+        for version_id in body.delegates:
+            row = self._versions.get(version_id)
+            if row is None:
+                raise UnprocessableError("a delegate is not an Agent Version of this organization")
+            if agent_id is not None and row.agent_id == agent_id:
+                raise UnprocessableError("an Agent cannot delegate to itself")
+            if row.agent_id in seen:
+                raise UnprocessableError("an Agent can be listed as a delegate only once")
+            seen.add(row.agent_id)
+
+    def _delegate_tree(
+        self, settings: AgentSettings, seen: frozenset[uuid.UUID], depth: int
+    ) -> list[tuple[AgentVersion, AgentSettings]]:
+        """The delegates a root could reach: its own, then theirs while ``depth`` allows."""
+        found: list[tuple[AgentVersion, AgentSettings]] = []
+        if depth <= 0:
+            return found
+        for version_id in settings.delegates:
+            row = self._versions.get(version_id)
+            if row is None or row.agent_id in seen:
+                continue
+            try:
+                child = AgentSettings.model_validate(row.config)
+            except ValidationError:
+                continue
+            found.append((row, child))
+            found += self._delegate_tree(child, seen | {row.agent_id}, depth - 1)
+        return found
+
+    def _reaches(self, start: AgentSettings, target: uuid.UUID, seen: set[uuid.UUID]) -> bool:
+        """Static cycle search over the whole ``delegates`` graph (not limited by depth)."""
+        for version_id in start.delegates:
+            row = self._versions.get(version_id)
+            if row is None or row.id in seen:
+                continue
+            if row.agent_id == target:
+                return True
+            seen.add(row.id)
+            try:
+                child = AgentSettings.model_validate(row.config)
+            except ValidationError:
+                continue
+            if self._reaches(child, target, seen):
+                return True
+        return False
+
+    def _check_delegates_publishable(
+        self,
+        settings: AgentSettings,
+        agent_id: uuid.UUID,
+        granted: set[str],
+        effective: list[str],
+    ) -> list[str]:
+        if not settings.delegates:
+            return []
+        if settings.limits.delegation_depth == 0:
+            raise AgentPublishError(
+                "DELEGATES_WITH_DEPTH_ZERO", "delegation depth is 0: remove the delegates"
+            )
+        for version_id in settings.delegates:
+            row = self._versions.get(version_id)
+            owner = None if row is None else self._agents.get(row.agent_id)
+            if row is None or owner is None or owner.status != "active":
+                raise AgentPublishError(
+                    "DELEGATE_ARCHIVED",
+                    "a delegate is archived or gone: pick another Agent Version",
+                    [str(version_id)],
+                )
+        if self._reaches(settings, agent_id, set()):
+            raise AgentPublishError(
+                "DELEGATION_CYCLE", "the delegates lead back to this Agent: remove the cycle"
+            )
+        tree = self._delegate_tree(
+            settings, frozenset({agent_id}), settings.limits.delegation_depth
+        )
+        if settings.execution_mode == "autonomous":
+            risky = sorted(
+                child.name
+                for _, child in tree
+                if child.execution_mode != "autonomous"
+                or sensitive_tools(self._registry, effective_tools(child.allowed_tools, granted))
+            )
+            if risky:
+                raise AgentPublishError(
+                    "SENSITIVE_DELEGATE_IN_AUTONOMOUS_MODE",
+                    "an Autonomous Agent may delegate only to Autonomous Agents with no "
+                    "Sensitive Tool",
+                    risky,
+                )
+        chain_tools = [
+            *effective,
+            *(t for _, child in tree for t in effective_tools(child.allowed_tools, granted)),
+        ]
+        decision = check_agent_tool_separation(  # ADR-025 + ADR-031: the chain is one Agent
+            [self._registry.get(name) for name in dict.fromkeys(chain_tools)],
+            settings.private_egress_override,
+        )
+        if not decision.allowed:
+            raise AgentPublishError(
+                "SEPARATION_CHECK_FAILED", decision.reason or "", sorted(set(chain_tools))
+            )
+        return [
+            f"DELEGATE_TOOL_NOT_GRANTED: {child.name} uses {tool}"
+            for _, child in tree
+            for tool in child.allowed_tools
+            if tool not in granted
+        ]
 
     # -- archive and delete -------------------------------------------------------------------
 
