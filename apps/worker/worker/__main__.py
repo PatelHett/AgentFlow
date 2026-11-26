@@ -11,6 +11,7 @@ from agentflow_execution import connect
 from agentflow_execution.json_logging import configure_logging
 from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
 from agentflow_tools import ToolRunner
+from worker.agent_versions import PostgresAgentVersionLoader
 from worker.config import WorkerSettings, load_worker_settings
 from worker.connectivity import wait_for_tcp
 from worker.postgres_store import PostgresExecutionStore
@@ -78,7 +79,8 @@ def main() -> None:
     wait_for_tcp(settings.temporal_address, timeout_seconds=60.0)
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     tools = build_tool_runner(engine, settings, openai_provider)
-    asyncio.run(serve(settings, default_registry(openai_provider, tools), tools, engine))
+    registry = default_registry(openai_provider, tools, PostgresAgentVersionLoader(engine))
+    asyncio.run(serve(settings, registry, tools, engine))
 
 
 if __name__ == "__main__":
