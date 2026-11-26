@@ -403,6 +403,16 @@ class WorkflowScheduleRepository(ScopedRepository[WorkflowSchedule]):
             query = query.where(WorkflowSchedule.workflow_id == workflow_id)
         return self.session.scalars(query).all()
 
+    def get_for_update(self, row_id: uuid.UUID) -> WorkflowSchedule | None:
+        """The live schedule, locked (FOR UPDATE) until the transaction ends, so concurrent
+        edits of one schedule are serialized and each sees the other's result."""
+        return self.session.scalars(
+            self._scoped()
+            .where(self._column("id") == row_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).one_or_none()
+
     def find(self, workflow_id: uuid.UUID, name: str) -> WorkflowSchedule | None:
         return self.session.scalars(
             self._scoped().where(

@@ -12,6 +12,7 @@ from sqlalchemy import BigInteger, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
+from agentflow_execution import quota
 from app.models import (
     BillingWebhookEvent,
     ExecutionStep,
@@ -19,14 +20,7 @@ from app.models import (
     OrganizationSubscription,
     WorkflowExecution,
 )
-from app.models.enums import ConnectionStatus, ExecutionStatus, PlanKey
-
-NEVER_RAN = ("DispatchFailed", "MissedSchedule", "WorkflowArchived")
-ACTIVE_STATUSES = (
-    ExecutionStatus.PENDING.value,
-    ExecutionStatus.RUNNING.value,
-    ExecutionStatus.WAITING_APPROVAL.value,
-)
+from app.models.enums import ConnectionStatus, PlanKey
 
 
 class BillingRepository:
@@ -99,38 +93,16 @@ class BillingRepository:
     def count_executions(
         self, organization_id: uuid.UUID, start: dt.datetime, end: dt.datetime
     ) -> int:
-        """Runs created in [start, end): manual, run-now and scheduled alike.
-
-        Rows that never ran do not count: dispatch failures (the engine never accepted them) and
-        scheduled fires that were dropped (missed, or the workflow was archived; ADR-015).
+        """Runs created in [start, end): manual, run-now and scheduled alike. Rows that never ran
+        do not count (``quota.NEVER_RAN``). Shared with the worker's admission of scheduled runs.
         """
-        error_type = WorkflowExecution.error["type"].astext
-        query = select(func.count()).where(
-            WorkflowExecution.organization_id == organization_id,
-            WorkflowExecution.created_at >= start,
-            WorkflowExecution.created_at < end,
-            error_type.is_(None) | error_type.not_in(NEVER_RAN),
-        )
-        return int(self.session.scalar(query) or 0)
+        return quota.count_executions(self.session, organization_id, start, end)
 
     def count_active_executions(self, organization_id: uuid.UUID) -> int:
-        query = select(func.count()).where(
-            WorkflowExecution.organization_id == organization_id,
-            WorkflowExecution.status.in_(ACTIVE_STATUSES),
-        )
-        return int(self.session.scalar(query) or 0)
+        return quota.count_active_executions(self.session, organization_id)
 
     def sum_tokens(self, organization_id: uuid.UUID, start: dt.datetime, end: dt.datetime) -> int:
-        prompt = func.coalesce(ExecutionStep.details["prompt_tokens"].astext.cast(BigInteger), 0)
-        completion = func.coalesce(
-            ExecutionStep.details["completion_tokens"].astext.cast(BigInteger), 0
-        )
-        query = select(func.coalesce(func.sum(prompt + completion), 0)).where(
-            ExecutionStep.organization_id == organization_id,
-            ExecutionStep.created_at >= start,
-            ExecutionStep.created_at < end,
-        )
-        return int(self.session.scalar(query) or 0)
+        return quota.sum_tokens(self.session, organization_id, start, end)
 
     def count_integrations(self, organization_id: uuid.UUID) -> int:
         query = select(func.count()).where(

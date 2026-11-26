@@ -16,18 +16,22 @@ from temporalio.service import RPCError, RPCStatusCode
 from agentflow_execution import (
     ExecutionRequest,
     ScheduleDefinition,
+    ScheduleNotFoundError,
     SignalMessage,
     WorkflowOutcome,
     cancel_execution,
     connect,
     create_schedule,
     delete_schedule,
+    describe_schedule,
+    list_schedule_ids,
     set_schedule_paused,
     signal_execution,
     start_execution,
     update_schedule,
     workflow_outcome,
 )
+from app.services.schedules import RemoteSchedule
 
 CALL_TIMEOUT_SECONDS = 15.0
 
@@ -141,3 +145,21 @@ class TemporalScheduleBackend:
             await delete_schedule(await self._dispatcher.connected(), temporal_schedule_id)
 
         self._dispatcher.run_call(go())
+
+    def describe(self, temporal_schedule_id: str) -> RemoteSchedule | None:
+        async def go() -> RemoteSchedule | None:
+            try:
+                info = await describe_schedule(
+                    await self._dispatcher.connected(), temporal_schedule_id
+                )
+            except ScheduleNotFoundError:
+                return None
+            return RemoteSchedule(info.request, info.paused)
+
+        return self._dispatcher.run_call(go())
+
+    def list_ids(self, prefix: str) -> list[str]:
+        async def go() -> list[str]:
+            return await list_schedule_ids(await self._dispatcher.connected(), prefix)
+
+        return self._dispatcher.run_call(go())

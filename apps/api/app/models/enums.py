@@ -1,5 +1,8 @@
 from enum import StrEnum
 
+# One definition for the API and the worker (scheduled runs are admitted by the worker).
+from agentflow_execution.quota import PlanKey as PlanKey
+
 
 class Role(StrEnum):
     OWNER = "owner"
@@ -74,8 +77,3 @@ class ActorType(StrEnum):
 
 class IntegrationProvider(StrEnum):
     GMAIL = "gmail"
-
-
-class PlanKey(StrEnum):
-    FREE = "free"
-    PRO = "pro"

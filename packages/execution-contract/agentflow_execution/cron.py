@@ -138,3 +138,72 @@ def next_runs(cron: str, timezone: str, *, after: dt.datetime, count: int) -> li
     if not runs:
         raise InvalidScheduleError("this schedule never fires")
     return runs[:count]
+
+
+def _matches_day(schedule: CronSchedule, day: dt.date) -> bool:
+    weekday = (day.weekday() + 1) % 7
+    return (
+        day.month in schedule.months
+        and day.day in schedule.days_of_month
+        and weekday in schedule.days_of_week
+    )
+
+
+def previous_run(cron: str, timezone: str, *, before: dt.datetime) -> dt.datetime | None:
+    """The latest run instant (UTC) strictly before ``before``; None if there is none in range."""
+    if before.tzinfo is None:
+        raise ValueError("before must be timezone aware")
+    schedule = parse_cron(cron)
+    zone = parse_timezone(timezone)
+    times = [(h, m) for h in sorted(schedule.hours) for m in sorted(schedule.minutes)]
+    day = before.astimezone(zone).date() + dt.timedelta(days=2)
+    for _ in range(_HORIZON_DAYS):
+        day -= dt.timedelta(days=1)
+        if not _matches_day(schedule, day):
+            continue
+        earlier = [
+            i
+            for hour, minute in times
+            for i in _instants(dt.datetime(day.year, day.month, day.day, hour, minute), zone)  # noqa: DTZ001
+            if i < before
+        ]
+        if earlier:
+            return max(earlier)
+    return None
+
+
+@dataclass(frozen=True)
+class LocalTimeAnomaly:
+    """A cron time that daylight saving makes unusual: it does not exist, or happens twice."""
+
+    kind: str  # "skipped" | "ambiguous"
+    local: dt.datetime  # naive wall-clock time the expression asks for
+    instant: dt.datetime  # skipped: the gap time read with the offset before the clock change
+
+
+def local_time_anomalies(
+    cron: str, timezone: str, *, after: dt.datetime, until: dt.datetime
+) -> list[LocalTimeAnomaly]:
+    """Skipped (spring forward) and ambiguous (fall back) occurrences whose instant lies in
+    (``after``, ``until``]. For an ambiguous time the instant is the earlier of the two."""
+    if after.tzinfo is None or until.tzinfo is None:
+        raise ValueError("after and until must be timezone aware")
+    schedule = parse_cron(cron)
+    zone = parse_timezone(timezone)
+    times = [(h, m) for h in sorted(schedule.hours) for m in sorted(schedule.minutes)]
+    day = after.astimezone(zone).date() - dt.timedelta(days=2)
+    last = until.astimezone(zone).date() + dt.timedelta(days=1)
+    found: list[LocalTimeAnomaly] = []
+    while day <= last:
+        if _matches_day(schedule, day):
+            for hour, minute in times:
+                local = dt.datetime(day.year, day.month, day.day, hour, minute)  # noqa: DTZ001
+                instants = _instants(local, zone)
+                if not instants:
+                    gap = local.replace(tzinfo=zone, fold=0).astimezone(dt.UTC)
+                    if after < gap <= until:
+                        found.append(LocalTimeAnomaly("skipped", local, gap))
+                elif len(instants) == 2 and after < instants[0] <= until:
+                    found.append(LocalTimeAnomaly("ambiguous", local, instants[0]))
+        day += dt.timedelta(days=1)
+    return found

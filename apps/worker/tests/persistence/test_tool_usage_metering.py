@@ -21,6 +21,7 @@ from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
 from agentflow_execution import ExecutionResult, start_execution, workflow_id_for
+from agentflow_execution.quota import TOKENS
 from agentflow_integrations import MockMailConnector
 from agentflow_llm import MockProvider
 from agentflow_tools import (
@@ -29,7 +30,7 @@ from agentflow_tools import (
     default_tool_registry,
 )
 from app.services.errors import QuotaExceededError
-from app.services.quotas import TOKENS, QuotaService
+from app.services.quotas import QuotaService
 from worker.postgres_store import PostgresExecutionStore
 from worker.registry import default_registry
 from worker.runtime import build_worker

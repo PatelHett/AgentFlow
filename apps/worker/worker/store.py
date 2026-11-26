@@ -48,6 +48,7 @@ class RecordedScheduledRun:
     execution_id: uuid.UUID
     workflow_version_id: uuid.UUID
     status: ExecutionStatus
+    trace_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -78,10 +79,12 @@ class ScheduleStore(Protocol):
         scheduled_for: dt.datetime,
         now: dt.datetime,
         dropped: dict[str, Any] | None,
+        trace_id: str | None = None,
     ) -> RecordedScheduledRun:
         """Insert the row of a scheduled fire, PENDING, or CANCELLED with ``dropped`` as its error
         when the run is not going to execute. Idempotent: the same ``execution_id`` again returns
-        the existing row. Raises ``ScheduleTargetError`` if the workflow or version is gone."""
+        the existing row (and its trace id). Raises ``ScheduleTargetError`` if the workflow or
+        version is gone."""
         ...
 
 

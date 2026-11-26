@@ -67,7 +67,9 @@ Process note: tests were written one slice at a time and shown red first (quotas
 - Billing period is the UTC calendar month for every organization, not the provider's billing cycle.
 - Webhook events are applied in arrival order; there is no per-event timestamp ordering, so a delayed older event with a new id and a fresh signature could overwrite a newer plan.
 - Only the mock provider exists; real checkout, cancellation calls and payment-failure handling are not implemented (`subscription.updated` and `subscription.canceled` are the only applied event types).
-- A refused run leaves no record (no audit entry for quota refusals); revoked connections keep their row but do not count.
+- A refused manual run leaves no record (no audit entry for quota refusals); a refused scheduled fire is recorded as a `CANCELLED` row (`QuotaExceeded`) in the schedule's history and does not count against usage. Revoked connections keep their row but do not count.
+- Scheduled fires are admitted by the worker with the same plan table and SQL as the API (`agentflow_execution.quota`), under the same subscription-row lock. Refused fires are not retried or queued; the plan's concurrent-run limit can refuse part of a burst of recovered `catch_up` runs. The monthly period uses the worker's clock when the fire is recorded.
+- The admission SQL lives in the shared execution-contract package (which now depends on SQLAlchemy); integration limits remain API-only.
 - Plans and limits change only by deploying code; there are no per-organization overrides.
 
 ## Completion record

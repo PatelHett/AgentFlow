@@ -21,6 +21,7 @@ from agentflow_execution import (
     create_schedule,
     delete_schedule,
     describe_schedule,
+    list_schedule_ids,
     next_runs,
     schedule_id_for,
     set_schedule_paused,
@@ -191,3 +192,19 @@ async def test_the_server_side_preview_matches_what_temporal_will_run(
     assert info.next_runs, "Temporal reports upcoming runs"
     expected = next_runs(cron, timezone, after=dt.datetime.now(dt.UTC), count=len(info.next_runs))
     assert info.next_runs == expected
+
+
+async def test_reconcile_can_list_an_organizations_schedules_and_read_back_their_request(
+    sandbox: Sandbox,
+) -> None:
+    org = uuid.uuid4()
+    mine = sandbox.definition(organization_id=org, name="mine", late_grace_seconds=900)
+    other = sandbox.definition(name="theirs")
+    await sandbox.create(mine)
+    await sandbox.create(other)
+
+    ids = await list_schedule_ids(sandbox.client, f"schedule-{org}-")
+
+    assert ids == [mine.temporal_schedule_id]
+    info = await describe_schedule(sandbox.client, mine.temporal_schedule_id)
+    assert info.request == mine.run_request()  # what reconcile compares with the row

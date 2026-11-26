@@ -17,16 +17,19 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
+from agentflow_execution.quota import (
+    CONCURRENT_EXECUTIONS,
+    EXECUTIONS,
+    TOKENS,
+    execution_refusal,
+)
 from app.models.enums import PlanKey
 from app.repositories.billing import BillingRepository
 from app.services.auth import Clock
 from app.services.errors import QuotaExceededError
 from app.services.plans import Plan, month_period, plan_for
 
-EXECUTIONS = "executions"
-TOKENS = "tokens"
 INTEGRATIONS = "integrations"
-CONCURRENT_EXECUTIONS = "concurrent_executions"
 
 
 @dataclass(frozen=True)
@@ -57,6 +60,7 @@ class QuotaService:
     def __init__(self, session: Session, organization_id: uuid.UUID, clock: Clock) -> None:
         self._org = organization_id
         self._clock = clock
+        self._session = session
         self._repo = BillingRepository(session)
 
     def _period(self) -> tuple[dt.datetime, dt.datetime]:
@@ -88,10 +92,13 @@ class QuotaService:
     def admit_execution(self) -> None:
         """Room for one more run: monthly runs, the token budget and concurrent runs.
 
-        The token budget is checked here, at start, rather than inside the worker: a run that
-        starts under budget may overshoot it (see docs/architecture/billing.md).
+        The decision is ``agentflow_execution.quota.execution_refusal``, the same function the
+        worker calls for scheduled fires (ADR-015). The token budget is checked at start: a run
+        that starts under budget may overshoot it (see docs/architecture/billing.md).
         """
-        self._admit((EXECUTIONS, TOKENS, CONCURRENT_EXECUTIONS))
+        refusal = execution_refusal(self._session, self._org, self._clock())
+        if refusal is not None:
+            raise QuotaExceededError(refusal.resource, refusal.limit, refusal.used, refusal.plan)
 
     def admit_integration(self) -> None:
         self._admit((INTEGRATIONS,))

@@ -90,6 +90,7 @@ class RecordedRun(_Message):
     workflow_version_id: uuid.UUID
     status: ExecutionStatus
     run: bool
+    trace_id: str | None = None  # stored on the row by the first attempt; retries read it back
 
 
 class ScheduledRunResult(_Message):

@@ -145,6 +145,11 @@ async def delete_schedule(client: Client, temporal_schedule_id: str) -> None:
             raise
 
 
+async def list_schedule_ids(client: Client, prefix: str) -> list[str]:
+    """Ids of the Temporal schedules whose id starts with ``prefix`` (all of them are scanned)."""
+    return sorted([s.id async for s in await client.list_schedules() if s.id.startswith(prefix)])
+
+
 async def _info(client: Client, description: ScheduleDescription) -> ScheduleInfo:
     action = description.schedule.action
     if not isinstance(action, ScheduleActionStartWorkflow):

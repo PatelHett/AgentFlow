@@ -31,10 +31,15 @@ from agentflow_execution import (
     ErrorType,
     ExecutionStatus,
     ScheduledRunRequest,
+    dst_skipped_execution_id,
+    local_time_anomalies,
+    new_trace_id,
+    previous_run,
     redact,
     redact_text,
     workflow_id_for,
 )
+from agentflow_execution.quota import execution_refusal
 from agentflow_tools.redaction import redact as redact_tool_arguments
 from worker.approvals import ApprovalNeeded, ApprovalSettlement, ApprovalTicket
 from worker.errors import ExecutionNotFoundError, ScheduleTargetError
@@ -718,6 +723,69 @@ class PostgresExecutionStore:
 
     # --- scheduled fires (ADR-015) -----------------------------------------------------------
 
+    def _exists(self, conn: Connection, org: uuid.UUID, execution_id: uuid.UUID) -> bool:
+        e = self._executions.c
+        return (
+            conn.execute(select(e.id).where(e.id == execution_id, e.organization_id == org)).first()
+            is not None
+        )
+
+    def _record_dst_skips(
+        self,
+        conn: Connection,
+        request: ScheduledRunRequest,
+        scheduled_for: dt.datetime,
+        version_id: uuid.UUID,
+        now: dt.datetime,
+    ) -> None:
+        """Temporal never fires a local time that daylight saving removed, so nothing would say
+        the run was skipped. The next fire looks back to the previous real occurrence and records
+        each gap time in between as a CANCELLED ``DstSkipped`` row (once: the id is derived), so
+        it shows up in the schedule's history. Gaps from before the schedule existed are ignored.
+        """
+        previous = previous_run(request.cron, request.timezone, before=scheduled_for)
+        if previous is None:
+            return
+        created = conn.execute(
+            text(
+                "SELECT created_at FROM workflow_schedules "
+                "WHERE id = :id AND organization_id = :org"
+            ),
+            {"id": request.schedule_id, "org": request.organization_id},
+        ).scalar_one_or_none()
+        for gap in local_time_anomalies(
+            request.cron, request.timezone, after=previous, until=scheduled_for
+        ):
+            if gap.kind != "skipped" or (created is not None and gap.instant <= created):
+                continue
+            skipped_id = dst_skipped_execution_id(request.schedule_id, gap.instant)
+            conn.execute(
+                insert(self._executions)
+                .values(
+                    id=skipped_id,
+                    organization_id=request.organization_id,
+                    workflow_id=request.workflow_id,
+                    workflow_version_id=version_id,
+                    trigger_type="schedule",
+                    temporal_workflow_id=workflow_id_for(skipped_id),
+                    input=request.trigger_input,
+                    schedule_id=request.schedule_id,
+                    scheduled_for=gap.instant,
+                    status=ExecutionStatus.CANCELLED.value,
+                    error={
+                        "type": ErrorType.DST_SKIPPED.value,
+                        "message": (
+                            f"{gap.local:%Y-%m-%d %H:%M} does not exist in {request.timezone} "
+                            "(the clocks moved forward); the run was skipped"
+                        ),
+                    },
+                    started_at=now,
+                    finished_at=now,
+                    trace_id=new_trace_id(),
+                )
+                .on_conflict_do_nothing()
+            )
+
     def record_scheduled_execution(
         self,
         request: ScheduledRunRequest,
@@ -725,6 +793,7 @@ class PostgresExecutionStore:
         scheduled_for: dt.datetime,
         now: dt.datetime,
         dropped: dict[str, Any] | None,
+        trace_id: str | None = None,
     ) -> RecordedScheduledRun:
         w, v, e = self._workflows.c, self._versions.c, self._executions.c
         org = request.organization_id
@@ -751,6 +820,20 @@ class PostgresExecutionStore:
                     "type": ErrorType.WORKFLOW_ARCHIVED.value,
                     "message": "the scheduled workflow is archived",
                 }
+            if dropped is None and not self._exists(conn, org, execution_id):
+                # The same admission the API applies to manual runs (ADR-017). The subscription
+                # row stays locked until this transaction commits the row below, so concurrent
+                # fires cannot overshoot the plan. A retry finds its row and is not re-admitted.
+                refusal = execution_refusal(conn, org, dt.datetime.now(dt.UTC))
+                if refusal is not None:
+                    dropped = {
+                        "type": ErrorType.QUOTA_EXCEEDED.value,
+                        "message": refusal.message,
+                        "resource": refusal.resource,
+                        "limit": refusal.limit,
+                        "used": refusal.used,
+                        "plan": refusal.plan,
+                    }
             values: dict[str, Any] = {
                 "id": execution_id,
                 "organization_id": org,
@@ -762,6 +845,7 @@ class PostgresExecutionStore:
                 "schedule_id": request.schedule_id,
                 "scheduled_for": scheduled_for,
                 "status": ExecutionStatus.PENDING.value,
+                "trace_id": trace_id,
             }
             if dropped is not None:
                 values.update(
@@ -771,11 +855,12 @@ class PostgresExecutionStore:
                     finished_at=now,
                 )
             conn.execute(insert(self._executions).values(**values).on_conflict_do_nothing())
+            self._record_dst_skips(conn, request, scheduled_for, version_id, now)
             row = conn.execute(
-                select(e.status, e.workflow_version_id).where(
+                select(e.status, e.workflow_version_id, e.trace_id).where(
                     e.id == execution_id, e.organization_id == org
                 )
             ).one()
         return RecordedScheduledRun(
-            execution_id, row.workflow_version_id, ExecutionStatus(row.status)
+            execution_id, row.workflow_version_id, ExecutionStatus(row.status), row.trace_id
         )

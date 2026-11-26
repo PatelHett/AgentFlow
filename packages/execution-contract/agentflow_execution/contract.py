@@ -58,6 +58,8 @@ class ErrorType(StrEnum):
     DISPATCH_FAILED = "DispatchFailed"
     WORKFLOW_ARCHIVED = "WorkflowArchived"  # ADR-015: a scheduled run of an archived workflow
     MISSED_SCHEDULE = "MissedSchedule"  # ADR-015: a late scheduled run that was dropped
+    QUOTA_EXCEEDED = "QuotaExceeded"  # ADR-015/017: a scheduled fire the plan had no room for
+    DST_SKIPPED = "DstSkipped"  # ADR-015: a local time that does not exist (spring forward)
     APPROVAL_REJECTED = "ApprovalRejected"  # ADR-014: a person rejected the guarded operation
     APPROVAL_EXPIRED = "ApprovalExpired"  # ADR-014: nobody decided in time
     EXECUTION_TERMINATED = "ExecutionTerminated"  # reconciled: Temporal terminated the workflow
