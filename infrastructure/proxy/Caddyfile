@@ -26,9 +26,10 @@
 		-Server
 	}
 
-	# Larger bodies never reach the application (the API enforces its own limit as well).
+	# Larger bodies never reach the application. Same size as the API's own limit on purpose: the
+	# proxy answers 413 itself instead of racing the API, which closes the connection early.
 	request_body {
-		max_size 2MB
+		max_size 1MB
 	}
 
 	# Callbacks from outside systems that go straight to the API: the billing provider's webhook

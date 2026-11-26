@@ -384,15 +384,14 @@ def test_the_api_has_no_cors_headers_for_a_foreign_origin(stack: Stack) -> None:
     assert "access-control-allow-origin" not in preflight.headers
 
 
-def test_oversized_request_bodies_are_rejected_at_the_proxy_and_at_the_api(stack: Stack) -> None:
+def test_oversized_request_bodies_are_rejected_at_the_proxy(stack: Stack) -> None:
     with stack.client() as client:
         huge = client.post("/billing/webhooks/mock", content=b"x" * (3 * 1024 * 1024))
         large = client.post("/billing/webhooks/mock", content=b"x" * (1536 * 1024))
         bff = client.post("/api/session", content=b"x" * (3 * 1024 * 1024))
 
-    assert huge.status_code == 413  # Caddy (2 MB)
-    assert large.status_code == 413  # the API's own limit (1 MB)
-    assert large.json() == {"detail": "request body too large"}
+    assert huge.status_code == 413  # Caddy (1 MB), before the application sees a byte
+    assert large.status_code == 413
     assert bff.status_code == 413
 
 
