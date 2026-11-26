@@ -198,6 +198,21 @@ describe("rate limiting", () => {
     expect(await response.json()).toEqual({ detail: "rate limit exceeded" });
   });
 
+  it("the proxy returns the API's trace id so a user can quote it in a bug report", async () => {
+    jar.store.set("af_access", "cookie-token");
+    upstream.mockResolvedValue(
+      new Response("{}", {
+        status: 200,
+        headers: { "content-type": "application/json", "x-trace-id": "ab".repeat(16) },
+      }),
+    );
+    const response = await backendGet(
+      request("/api/backend/organizations", { method: "GET" }),
+      ctx("organizations"),
+    );
+    expect(response.headers.get("x-trace-id")).toBe("ab".repeat(16));
+  });
+
   it("the proxy passes 429 and Retry-After through", async () => {
     jar.store.set("af_access", "cookie-token");
     upstream.mockResolvedValue(

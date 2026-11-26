@@ -85,6 +85,8 @@ async function handle(request: NextRequest, { params }: Context): Promise<Respon
   const headers: Record<string, string> = {
     "content-type": upstream.headers.get("content-type") ?? "application/json",
   };
+  const traceId = upstream.headers.get("x-trace-id");
+  if (traceId !== null) headers["x-trace-id"] = traceId;
   const retryAfter = upstream.headers.get("retry-after");
   if (upstream.status === 429 && retryAfter !== null) headers["retry-after"] = retryAfter;
   return new Response(upstream.status === 204 ? null : await upstream.text(), {

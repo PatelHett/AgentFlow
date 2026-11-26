@@ -10,10 +10,12 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import time
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -72,16 +74,19 @@ class Stack:
     def client(self) -> httpx.Client:
         """A browser-like client: verifies the proxy's certificate against Caddy's local CA."""
         return httpx.Client(
-            base_url=f"https://localhost:{HTTPS_PORT}", verify=str(self.ca), timeout=60
+            base_url=f"https://localhost:{HTTPS_PORT}",
+            verify=ssl.create_default_context(cafile=str(self.ca)),
+            timeout=60,
         )
 
-    def login(self) -> httpx.Client:
-        client = self.client()
-        response = client.post(
-            "/api/session", json={"email": self.admin_email, "password": self.admin_password}
-        )
-        assert response.status_code == 200, response.text
-        return client
+    @contextmanager
+    def login(self) -> Iterator[httpx.Client]:
+        with self.client() as client:
+            response = client.post(
+                "/api/session", json={"email": self.admin_email, "password": self.admin_password}
+            )
+            assert response.status_code == 200, response.text
+            yield client
 
 
 @pytest.fixture(scope="module")

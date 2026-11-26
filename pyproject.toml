@@ -49,7 +49,8 @@ known-first-party = ["app", "worker", "workflow_schema", "workflow_validation", 
 # ops scripts print long operator messages and build SQL only from validated identifiers
 "infrastructure/aws/*.py" = ["E501", "S608"]
 "infrastructure/ops/*.py" = ["E501"]
-"infrastructure/tests/test_prod_stack.py" = ["E501"]
+"infrastructure/tests/test_prod_stack.py" = ["E501", "S608"]
+"infrastructure/tests/test_prod_compose.py" = ["S108"]
 # test modules import shared pytest fixtures by name (see apps/worker/tests/pg_fixtures.py)
 "apps/worker/tests/**" = ["F811"]
 
