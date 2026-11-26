@@ -205,12 +205,14 @@ function Editor({
   const save = async (): Promise<boolean> => {
     const graph = serialize();
     if (!graph) return false;
+    // The canvas stays editable while the request is in flight: only what was sent counts as saved.
+    const sent = state.document.graph;
     setBusy(true);
     setProblem([]);
     try {
       const saved = await saveVersion(organizationId, workflowId, graph);
       setVersion(saved.version_number);
-      setState((current) => markSaved(current));
+      setState((current) => markSaved(current, sent));
       setNotice(`Saved as version ${String(saved.version_number)}`);
       return true;
     } catch (error) {
