@@ -18,6 +18,7 @@ from agentflow_llm.models import (
     StructuredResponse,
     Usage,
 )
+from agentflow_llm.openai_compatible import OpenAICompatibleConfig, OpenAICompatibleProvider
 from agentflow_llm.openai_provider import OpenAIProvider
 from agentflow_llm.provider import LLMProvider
 from agentflow_llm.settings import OpenAISettings
@@ -39,6 +40,8 @@ __all__ = [
     "LLMResponse",
     "Message",
     "MockProvider",
+    "OpenAICompatibleConfig",
+    "OpenAICompatibleProvider",
     "OpenAIProvider",
     "OpenAISettings",
     "Usage",
