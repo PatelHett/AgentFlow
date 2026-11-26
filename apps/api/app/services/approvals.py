@@ -176,7 +176,8 @@ class ApprovalService:
     def _db_now(self) -> dt.datetime:
         """The database clock. The worker settles expiry with ``clock_timestamp()``; deciding with
         the application clock too would answer differently at the boundary when the clocks skew."""
-        return self._db.execute(select(func.clock_timestamp())).scalar_one()
+        now: dt.datetime = self._db.execute(select(func.clock_timestamp())).scalar_one()
+        return now
 
     def _response(self, row: ApprovalRequest, now: dt.datetime) -> ApprovalResponse:
         # the approver must see the complete arguments the grant binds: bodies are NOT dropped here
