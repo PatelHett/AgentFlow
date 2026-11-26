@@ -1,9 +1,11 @@
 """Individual validation rules. Each rule is a pure function returning issues."""
 
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, ValidationError
 
 from workflow_schema.models import (
@@ -18,7 +20,7 @@ from workflow_schema.models import (
 )
 from workflow_schema.validation_report import IssueCode, Severity, ValidationIssue
 from workflow_validation.context import ToolInfo, ValidationContext
-from workflow_validation.cron import is_valid_cron, is_valid_timezone
+from workflow_validation.cron import is_valid_cron, is_valid_timezone, never_fires
 
 CONFIG_MODELS: dict[str, type[BaseModel]] = {
     "trigger.manual": ManualTriggerConfig,
@@ -68,8 +70,59 @@ def _node_ids(definition: Mapping[str, Any]) -> set[str]:
     return {n["id"] for n in _nodes(definition) if isinstance(n.get("id"), str)}
 
 
+def _is_registered_trigger(node: Mapping[str, Any]) -> bool:
+    node_type = node.get("type")
+    return (
+        isinstance(node_type, str)
+        and node_type in CONFIG_MODELS
+        and node_type.startswith("trigger.")
+    )
+
+
+def check_structure(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    """Entries the other rules cannot interpret are reported here instead of being dropped."""
+    issues: list[ValidationIssue] = []
+    for key, required in (("nodes", ("id",)), ("edges", ("id", "source", "target"))):
+        raw = definition.get(key)
+        if not isinstance(raw, list):
+            issues.append(
+                _issue(
+                    IssueCode.MALFORMED_ENTRY,
+                    Severity.ERROR,
+                    f"{key!r} must be a list, got {type(raw).__name__}.",
+                    f"Provide {key!r} as a list of objects.",
+                )
+            )
+            continue
+        for index, entry in enumerate(raw):
+            if not isinstance(entry, Mapping):
+                issues.append(
+                    _issue(
+                        IssueCode.MALFORMED_ENTRY,
+                        Severity.ERROR,
+                        f"{key}[{index}] must be an object, got {type(entry).__name__}.",
+                        f"Replace {key}[{index}] with an object or remove it.",
+                    )
+                )
+                continue
+            for field in required:
+                if not isinstance(entry.get(field), str) or not entry.get(field):
+                    ident = entry.get("id") if isinstance(entry.get("id"), str) else None
+                    issues.append(
+                        _issue(
+                            IssueCode.MISSING_REQUIRED_FIELD,
+                            Severity.ERROR,
+                            f"{key}[{index}] is missing required field {field!r}.",
+                            f"Provide a non-empty string {field!r}.",
+                            node_id=ident if key == "nodes" else None,
+                            edge_id=ident if key == "edges" else None,
+                        )
+                    )
+    return issues
+
+
 def check_trigger_present(definition: Mapping[str, Any]) -> list[ValidationIssue]:
-    if any(str(n.get("type", "")).startswith("trigger.") for n in _nodes(definition)):
+    if any(_is_registered_trigger(n) for n in _nodes(definition)):
         return []
     return [
         _issue(
@@ -120,7 +173,7 @@ def check_reachability(definition: Mapping[str, Any]) -> list[ValidationIssue]:
     triggers = [
         n["id"]
         for n in _nodes(definition)
-        if isinstance(n.get("id"), str) and str(n.get("type", "")).startswith("trigger.")
+        if isinstance(n.get("id"), str) and _is_registered_trigger(n)
     ]
     if not triggers:
         return []  # MISSING_TRIGGER already explains why nothing is reachable
@@ -318,6 +371,17 @@ def check_trigger_configs(definition: Mapping[str, Any]) -> list[ValidationIssue
                     node_id=_str_id(node),
                 )
             )
+        elif isinstance(cron, str) and never_fires(cron):
+            issues.append(
+                _issue(
+                    IssueCode.INVALID_TRIGGER_CONFIG,
+                    Severity.WARNING,
+                    f"Schedule trigger {_str_id(node)!r} cron {cron!r} names a date that never "
+                    "occurs, so it will never fire.",
+                    "Pick a day-of-month that exists in the selected months.",
+                    node_id=_str_id(node),
+                )
+            )
         if isinstance(timezone, str) and timezone and not is_valid_timezone(timezone):
             issues.append(
                 _issue(
@@ -366,7 +430,15 @@ def _types_compatible(produced: str, expected: str) -> bool:
 
 def check_edge_types(definition: Mapping[str, Any]) -> list[ValidationIssue]:
     """Match ports by name along each edge; a target input is fed if any incoming edge matches."""
-    by_id = {n["id"]: n for n in _nodes(definition) if isinstance(n.get("id"), str)}
+    # Ambiguous (duplicate) ids are reported by DUPLICATE_ID; their ports are not compared, so
+    # the result never depends on which duplicate comes last in the array.
+    counts = Counter(n["id"] for n in _nodes(definition) if isinstance(n.get("id"), str))
+    ambiguous = {i for i, count in counts.items() if count > 1}
+    by_id = {
+        n["id"]: n
+        for n in _nodes(definition)
+        if isinstance(n.get("id"), str) and n["id"] not in ambiguous
+    }
     issues: list[ValidationIssue] = []
     fed: dict[str, set[str]] = {}
     for edge in _edges(definition):
@@ -417,10 +489,22 @@ def check_integrations(
         config, node_type = node.get("config"), node.get("type")
         if not isinstance(config, Mapping) or node_type not in REQUIRED_PERMISSION:
             continue
+        providers = context.node_connection_providers.get(str(node_type), ())
         connection_id = config.get("connection_id")
-        if not isinstance(connection_id, str):
-            continue
         node_id = _str_id(node)
+        if not isinstance(connection_id, str):
+            if providers:
+                issues.append(
+                    _issue(
+                        IssueCode.MISSING_CREDENTIALS,
+                        Severity.ERROR,
+                        f"Node {node_id!r} of type {node_type!r} needs a connection "
+                        f"({', '.join(providers)}), but none is selected.",
+                        "Connect the integration in settings and select it on the node.",
+                        node_id=node_id,
+                    )
+                )
+            continue
         connection = connections.get(connection_id)
         if connection is None:
             issues.append(
@@ -430,6 +514,19 @@ def check_integrations(
                     f"Node {node_id!r} references connection {connection_id!r}, which is not "
                     "available.",
                     "Connect the integration in settings, or select another connection.",
+                    node_id=node_id,
+                )
+            )
+            continue
+        if providers and connection.provider not in providers:
+            issues.append(
+                _issue(
+                    IssueCode.MISSING_CREDENTIALS,
+                    Severity.ERROR,
+                    f"Connection {connection_id!r} used by node {node_id!r} is a "
+                    f"{connection.provider!r} connection; this node needs one of: "
+                    f"{', '.join(providers)}.",
+                    "Select a connection from a supported provider.",
                     node_id=node_id,
                 )
             )
@@ -513,8 +610,27 @@ def check_tool_nodes(
                     node_id=node_id,
                 )
             )
+        schema_ok = True
+        try:
+            Draft202012Validator.check_schema(tool.input_schema)
+        except SchemaError:
+            schema_ok = False
+            issues.append(
+                _issue(
+                    IssueCode.INVALID_TOOL_SCHEMA,
+                    Severity.ERROR,
+                    f"Tool {name!r} used by node {node_id!r} has an invalid input schema in the "
+                    "registry, so its arguments cannot be checked.",
+                    "Report this to the platform team; the tool registration must be fixed.",
+                    node_id=node_id,
+                )
+            )
         arguments = config.get("arguments")
-        for problem in _argument_errors(tool, arguments if isinstance(arguments, Mapping) else {}):
+        for problem in (
+            _argument_errors(tool, arguments if isinstance(arguments, Mapping) else {})
+            if schema_ok
+            else []
+        ):
             issues.append(
                 _issue(
                     IssueCode.INVALID_TOOL_ARGUMENTS,

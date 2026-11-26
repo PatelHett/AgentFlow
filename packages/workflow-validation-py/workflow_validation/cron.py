@@ -14,11 +14,11 @@ _FIELDS: list[tuple[int, int, list[str]]] = [
     (1, 12, _MONTHS),
     (0, 7, _DAYS),
 ]
-_NUMBER = re.compile(r"^\d+$")
+_NUMBER = re.compile(r"[0-9]+")
 
 
 def _value(token: str, low: int, high: int, names: list[str]) -> int | None:
-    if _NUMBER.match(token):
+    if _NUMBER.fullmatch(token):
         number = int(token)
         return number if low <= number <= high else None
     if token.upper() in names:
@@ -28,7 +28,7 @@ def _value(token: str, low: int, high: int, names: list[str]) -> int | None:
 
 def _item_valid(item: str, low: int, high: int, names: list[str]) -> bool:
     base, slash, step = item.partition("/")
-    if slash and (not _NUMBER.match(step) or int(step) < 1):
+    if slash and (not _NUMBER.fullmatch(step) or int(step) < 1):
         return False
     if base == "*":
         return True
@@ -61,3 +61,38 @@ def is_valid_timezone(name: str) -> bool:
     except (ZoneInfoNotFoundError, ValueError, OSError):
         return False
     return True
+
+
+_DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # February counted as 29
+
+
+def _expand(field: str, low: int, high: int, names: list[str]) -> set[int]:
+    """Values selected by a field already accepted by ``is_valid_cron``."""
+    selected: set[int] = set()
+    for item in field.split(","):
+        base, _, step = item.partition("/")
+        if base == "*":
+            start, end = low, high
+        else:
+            first, dash, last = base.partition("-")
+            start = _value(first, low, high, names) or 0
+            end = (_value(last, low, high, names) or 0) if dash else start
+            if not dash and step:
+                end = high
+        selected.update(range(start, end + 1, int(step) if step else 1))
+    return selected
+
+
+def never_fires(expression: str) -> bool:
+    """True when day-of-month and month can never coincide (e.g. ``0 0 31 2 *``).
+
+    Only judged when day-of-week is ``*``: otherwise cron fires on either the date or the weekday.
+    """
+    if not is_valid_cron(expression):
+        return False
+    _, _, dom, month, dow = expression.split()
+    if dow != "*":
+        return False
+    days = _expand(dom, *_FIELDS[2])
+    months = _expand(month, *_FIELDS[3])
+    return not any(day <= _DAYS_IN_MONTH[m - 1] for m in months for day in days)

@@ -2,6 +2,7 @@
 wrapped in delimiters it cannot close, and is described to the model as data, never instructions."""
 
 import json
+import re
 from collections.abc import Sequence
 
 from agentflow_llm import Message
@@ -10,6 +11,17 @@ from workflow_validation import ToolInfo
 
 OPEN_TAG = "<user_request>"
 CLOSE_TAG = "</user_request>"
+
+
+_TAG = re.compile(r"<\s*/?\s*user_request\s*>", re.IGNORECASE)
+
+
+def _neutralise(text: str) -> str:
+    """Remove delimiter tags (any case, any inner spacing) until none is left, so removing one
+    cannot reassemble another out of the surrounding text."""
+    while (cleaned := _TAG.sub("", text)) != text:
+        text = cleaned
+    return text
 
 
 def _catalogue(has_tools: bool) -> str:
@@ -62,7 +74,7 @@ Rules:
 
 def build_messages(description: str, tools: Sequence[ToolInfo] = ()) -> list[Message]:
     # The user cannot close the data block early or fake a new one.
-    safe = description.replace(OPEN_TAG, "").replace(CLOSE_TAG, "")
+    safe = _neutralise(description)
     return [
         Message(role="system", content=system_prompt(tools)),
         Message(role="user", content=f"{OPEN_TAG}\n{safe}\n{CLOSE_TAG}"),

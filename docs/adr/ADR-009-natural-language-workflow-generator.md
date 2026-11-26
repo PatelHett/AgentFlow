@@ -52,7 +52,7 @@ Users describe automations in plain English; AI output is untrusted and must be 
   `agentflow_llm`, `workflow_schema`, `workflow_validation`; import-linter forbids it from
   importing `app`/`worker`. Design and trust model: `docs/architecture/generator.md`.
 - `WorkflowGenerator.generate(description)` makes one `complete_structured` call against a strict
-  schema (`ModelOutput`, unknown fields forbidden, node type a `Literal` of the 7 registered
+  schema (`ModelOutput`, unknown fields forbidden, node type a `Literal` of the 8 registered
   types), validates each node config with the ADR-005 config models, rejects `connection_id` and
   `model` in configs, assembles the canonical graph itself (category, ports, layout, edge ids) and
   attaches the ADR-007 report. Warnings come from the model plus a keyword backstop for known
@@ -86,8 +86,8 @@ Actual runs on this branch (Postgres on localhost:5433, no network/model calls):
 - Prompt injection is contained (strict schema, allow-list, no execution path), not detected: an
   injected request can still steer the model toward a different but schema-valid proposal, which
   is why the user must review before saving.
-- The unsupported-integration backstop is keyword based: it can false-positive (e.g. "email" used
-  as a data field name) and misses integrations not in the list. Warnings are advisory.
+- The unsupported-integration backstop is keyword based (whole-word matching; an integration with a granted tool namespace such as `email.search` is not flagged): it can still false-positive (e.g. "email" used as a data field name) and misses integrations not in the list. Warnings are advisory.
+- The delimiter tag is neutralised by repeated case-insensitive removal; other encodings of `<`/`>` are not canonicalised, which is acceptable because the block is data and the output is schema-constrained. Completion size is capped (`MAX_COMPLETION_TOKENS`), so a very large valid proposal can be cut off and rejected.
 - Generated nodes have generic `payload` ports; connections/credentials and models are never
   chosen (users set them in the editor), so http/LLM nodes may need them before running.
 - No rate limiting, token budget or audit log for generation calls yet; a single attempt is made

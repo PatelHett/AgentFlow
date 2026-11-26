@@ -22,19 +22,21 @@ credentials: it only holds an `LLMProvider`.
 
 User text and model output are both untrusted.
 
-| Threat                                | Control                                                                                                                                                 |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model invents node types or tools     | `ModelNode.type` is a `Literal` of the registered types; unknown fields (`tool`, `tools`...) are forbidden                                              |
-| Model output claims permissions/roles | `ModelOutput` forbids unknown keys, so `permissions`, `role`, `organization_id`, `execute`, ... reject                                                  |
-| Model picks credentials or models     | `connection_id` and `model` in a node config reject; people choose them later                                                                           |
-| Malformed or oversized output         | strict pydantic schema, node/edge/warning caps; any failure is `InvalidModelOutputError`, nothing used                                                  |
-| Prompt injection in the description   | constant system prompt; text only in the user message inside `<user_request>` tags it cannot close; the delimiter strings are stripped from it          |
-| Model vouches for its own graph       | the validation report is computed by ADR-007 from the assembled graph, never read from the model                                                        |
-| Auto-execution                        | the generator and endpoint have no execution path; the response is data only                                                                            |
-| Authorization                         | the endpoint requires the `workflow:write` permission (Editor and above) from the membership row; checked before the provider configuration is revealed |
+| Threat                                | Control                                                                                                                                                                                             |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model invents node types or tools     | `ModelNode.type` is a `Literal` of the registered types; unknown fields (`tool`, `tools`...) are forbidden                                                                                          |
+| Model output claims permissions/roles | `ModelOutput` forbids unknown keys, so `permissions`, `role`, `organization_id`, `execute`, ... reject                                                                                              |
+| Model picks credentials or models     | `connection_id` and `model` in a node config reject; people choose them later                                                                                                                       |
+| Malformed or oversized output         | strict pydantic schema, node/edge/warning caps; any failure is `InvalidModelOutputError`, nothing used                                                                                              |
+| Prompt injection in the description   | constant system prompt; text only in the user message inside `<user_request>` tags it cannot close; the delimiter tags are removed repeatedly and case-insensitively, so they cannot be reassembled |
+| Model vouches for its own graph       | the validation report is computed by ADR-007 from the assembled graph, never read from the model                                                                                                    |
+| Auto-execution                        | the generator and endpoint have no execution path; the response is data only                                                                                                                        |
+| Authorization                         | the endpoint requires the `workflow:write` permission (Editor and above) from the membership row; checked before the provider configuration is revealed                                             |
 
 Prompt injection cannot be "detected"; it is contained: whatever the model says, only schema-valid
 proposals over registered types come out, and a proposal has no effect until a person saves it.
+
+The completion request is capped at `MAX_COMPLETION_TOKENS` (4096). The unsupported-integration backstop matches whole words only and skips an integration when the organization has a granted tool in that namespace (`email.search` covers "email").
 
 ## Tools (ADR-012)
 

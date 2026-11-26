@@ -78,3 +78,21 @@ def test_issues_are_ordered_errors_first_then_by_code_node_and_edge() -> None:
 
     keys = [(i.severity != "error", i.code, i.node_id or "", i.edge_id or "") for i in issues]
     assert keys == sorted(keys)
+
+
+def test_duplicate_ids_do_not_make_the_output_depend_on_array_order() -> None:
+    def build() -> dict[str, Any]:
+        definition = _broken_workflow()
+        clash = _node("a", "action.transform", "action", {"expression": "1"})
+        clash["inputs"] = [{"name": "v", "type": "number", "required": True}]
+        definition["nodes"].append(clash)
+        return definition
+
+    baseline = validate(build(), CONTEXT).model_dump_json()
+    rng = random.Random(11)  # noqa: S311 - deterministic shuffling in a test, not security
+
+    for _ in range(25):
+        shuffled = build()
+        rng.shuffle(shuffled["nodes"])
+        rng.shuffle(shuffled["edges"])
+        assert validate(shuffled, CONTEXT).model_dump_json() == baseline

@@ -1,6 +1,7 @@
 from agentflow_agents.errors import (
     AgentError,
     AgentInputError,
+    AgentInternalError,
     AgentInvalidOutputError,
     AgentMaxIterationsError,
     AgentProviderError,
@@ -27,6 +28,7 @@ __all__ = [
     "AgentConfig",
     "AgentError",
     "AgentInputError",
+    "AgentInternalError",
     "AgentInvalidOutputError",
     "AgentMaxIterationsError",
     "AgentProviderError",

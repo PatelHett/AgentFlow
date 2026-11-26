@@ -37,3 +37,6 @@ class ValidationContext(BaseModel):
 
     connections: tuple[IntegrationConnection, ...] = ()
     tools: tuple[ToolInfo, ...] = ()
+    # Node types that require a connection, mapped to the providers it may come from. Types
+    # absent here need no connection (a connection_id given on them is still checked).
+    node_connection_providers: dict[str, tuple[str, ...]] = {}
