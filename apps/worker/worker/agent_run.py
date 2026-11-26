@@ -727,9 +727,9 @@ class AgentVersionExecutor:
             )
         except AgentToolError as exc:
             if gateway.pending_approval is not None:
-                needed = gateway.pending_approval.model_copy(
-                    update={"delegation_chain": chain_names if level.depth else []}
-                )
+                needed = gateway.pending_approval
+                if level.depth > 0 and not needed.delegation_chain:  # set where it arose
+                    needed = needed.model_copy(update={"delegation_chain": chain_names})
                 if level.depth == 0:
                     needed = needed.model_copy(update={"context": request.upstream})
                 raise ApprovalNeededError(needed) from exc

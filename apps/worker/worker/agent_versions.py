@@ -38,11 +38,16 @@ class InMemoryAgentVersionLoader:
         self._rows: dict[tuple[uuid.UUID, uuid.UUID], AgentVersionRecord] = {}
 
     def add(
-        self, organization_id: uuid.UUID, config: dict[str, Any], *, archived: bool = False
+        self,
+        organization_id: uuid.UUID,
+        config: dict[str, Any],
+        *,
+        archived: bool = False,
+        agent_id: uuid.UUID | None = None,
     ) -> uuid.UUID:
         version_id = uuid.uuid4()
         self._rows[(organization_id, version_id)] = AgentVersionRecord(
-            version_id, uuid.uuid4(), 1, dict(config), archived
+            version_id, agent_id or uuid.uuid4(), 1, dict(config), archived
         )
         return version_id
 
