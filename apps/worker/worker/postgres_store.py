@@ -652,6 +652,8 @@ class PostgresExecutionStore:
         )
         action["arguments_digest"] = needed.arguments_digest
         action["arguments_size_bytes"] = needed.arguments_size_bytes
+        if needed.delegation_chain:  # ADR-025: the approver sees which Agent asks, and via whom
+            action["delegation_chain"] = redact(needed.delegation_chain, email_bodies=True)
         params: dict[str, Any] = {
             "org": organization_id,
             "execution": execution_id,

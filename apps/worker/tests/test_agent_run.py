@@ -164,6 +164,7 @@ async def test_the_step_records_the_agent_version_and_the_resolved_settings(rig:
             "max_retries": 1,
             "timeout_seconds": 30,
             "delegation_depth": 1,
+            "token_budget": 50000,
         },
         "execution_mode": "approval",
         "effective_tools": ["data.lookup"],  # Agent list intersected with organization Grants

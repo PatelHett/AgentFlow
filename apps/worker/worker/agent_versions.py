@@ -20,6 +20,7 @@ class AgentVersionRecord:
     agent_id: uuid.UUID
     version: int
     config: dict[str, Any]  # validated by the executor against AgentSettings
+    archived: bool = False  # the Agent is archived: a Delegation refuses it (ADR-025)
 
 
 class AgentVersionLoader(Protocol):
@@ -36,10 +37,12 @@ class InMemoryAgentVersionLoader:
     def __init__(self) -> None:
         self._rows: dict[tuple[uuid.UUID, uuid.UUID], AgentVersionRecord] = {}
 
-    def add(self, organization_id: uuid.UUID, config: dict[str, Any]) -> uuid.UUID:
+    def add(
+        self, organization_id: uuid.UUID, config: dict[str, Any], *, archived: bool = False
+    ) -> uuid.UUID:
         version_id = uuid.uuid4()
         self._rows[(organization_id, version_id)] = AgentVersionRecord(
-            version_id, uuid.uuid4(), 1, dict(config)
+            version_id, uuid.uuid4(), 1, dict(config), archived
         )
         return version_id
 
@@ -57,18 +60,25 @@ class PostgresAgentVersionLoader:
     def _versions(self) -> Table:
         return Table("agent_versions", MetaData(), autoload_with=self._engine)
 
+    @cached_property
+    def _agents(self) -> Table:
+        return Table("agent_definitions", MetaData(), autoload_with=self._engine)
+
     def _load(self, organization_id: uuid.UUID, version_id: uuid.UUID) -> AgentVersionRecord | None:
         v = self._versions.c
+        a = self._agents.c
         with self._engine.connect() as conn:
             row = conn.execute(
-                select(v.id, v.agent_id, v.version, v.config).where(
-                    v.id == version_id, v.organization_id == organization_id
-                )
+                select(v.id, v.agent_id, v.version, v.config, a.status)
+                .join(self._agents, a.id == v.agent_id)
+                .where(v.id == version_id, v.organization_id == organization_id)
             ).first()
         return (
             None
             if row is None
-            else AgentVersionRecord(row.id, row.agent_id, row.version, row.config)
+            else AgentVersionRecord(
+                row.id, row.agent_id, row.version, row.config, row.status == "archived"
+            )
         )
 
     async def load(
