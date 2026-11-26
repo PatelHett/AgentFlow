@@ -44,7 +44,10 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
     const detail = typeof body?.detail === "string" ? body.detail : "";
-    throw new MemoryApiError(response.status, detail || `Request failed (${String(response.status)})`);
+    throw new MemoryApiError(
+      response.status,
+      detail || `Request failed (${String(response.status)})`,
+    );
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }

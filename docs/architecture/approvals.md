@@ -123,3 +123,7 @@ Execution is cancelled. Pending requests expire at the TTL, which frees the slot
   isolation, duplicates, late decision (database clock), requester rule, untrusted content, complete
   arguments, audit, immutability. `test_approval_concurrency.py`: simultaneous decisions on separate
   connections, exactly one wins.
+
+## Memory writes (ADR-026)
+
+Persistent `memory.write` and `memory.delete` are Sensitive (owner decision, ADR-026): they pause the Step like any Sensitive Tool call and the approver sees `scope`, `namespace`, `entry_key` and the value. Session memory writes need no Approval. The approval grant is bound to the digest of the full arguments as for every Tool, so an approved note cannot be swapped for another.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
@@ -29,22 +29,23 @@ export function MemoryScreen({ organizationId, role, userId, api = memoryApi }: 
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    try {
-      const [page, settings] = await Promise.all([
-        api.list(organizationId),
-        api.settings(organizationId),
-      ]);
-      setEntries(page.items);
-      setEnabled(settings.memory_enabled);
-    } catch (caught) {
-      setError(describe(caught));
-    }
-  }, [api, organizationId]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    const live = { cancelled: false };
+    void (async () => {
+      try {
+        const page = await api.list(organizationId);
+        const settings = await api.settings(organizationId);
+        if (live.cancelled) return;
+        setEntries(page.items);
+        setEnabled(settings.memory_enabled);
+      } catch (caught) {
+        if (!live.cancelled) setError(describe(caught));
+      }
+    })();
+    return () => {
+      live.cancelled = true;
+    };
+  }, [api, organizationId]);
 
   async function toggle(next: boolean) {
     setError("");
@@ -71,8 +72,8 @@ export function MemoryScreen({ organizationId, role, userId, api = memoryApi }: 
   return (
     <section className="space-y-6">
       <p className="text-sm text-muted-foreground">
-        Agents can keep short notes between runs. Notes are untrusted data: they are shown to a model
-        only as labelled content, and you can delete any note you can see.
+        Agents can keep short notes between runs. Notes are untrusted data: they are shown to a
+        model only as labelled content, and you can delete any note you can see.
       </p>
 
       {enabled !== null &&
