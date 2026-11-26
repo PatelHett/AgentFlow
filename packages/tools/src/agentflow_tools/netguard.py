@@ -31,7 +31,9 @@ class HttpPolicy:
     """Trusted configuration of the HTTP tool. The default allows no destination at all."""
 
     allowed_hosts: frozenset[str] = frozenset()  # exact names or "*.suffix" wildcards
-    allow_any_public_host: bool = False  # web.fetch (ADR-022): any host, every address still checked
+    allow_any_public_host: bool = (
+        False  # web.fetch (ADR-022): any host, every address still checked
+    )
     allowed_schemes: frozenset[str] = frozenset({"https"})
     allowed_ports: frozenset[int] = frozenset({80, 443})
     max_redirects: int = 3

@@ -1,4 +1,4 @@
-"""ADR-022 acceptance tests: safe public web fetching. No real network: fake DNS + mock transport."""
+"""ADR-022 acceptance tests: safe public web fetching (fake DNS, mock transport, no internet)."""
 
 import asyncio
 import gzip
@@ -157,7 +157,7 @@ async def test_only_get_without_caller_controlled_request_parts() -> None:
         "fe80::1",
         "::ffff:127.0.0.1",
         "::ffff:10.0.0.1",
-        "0.0.0.0",
+        "0.0.0.0",  # noqa: S104  (an address under test, not a bind)
         "224.0.0.1",
     ],
 )
@@ -379,7 +379,9 @@ async def test_a_decompression_bomb_is_rejected_at_the_decompressed_cap() -> Non
 
 @pytest.mark.parametrize("encoding", ["gzip", "deflate"])
 async def test_gzip_and_deflate_bodies_are_decoded(encoding: str) -> None:
-    packed = {"gzip": gzip.compress, "deflate": zlib.compress}[encoding](b"<p>zipped</p>")
+    packed = (
+        gzip.compress(b"<p>zipped</p>") if encoding == "gzip" else zlib.compress(b"<p>zipped</p>")
+    )
     wire = Wire(lambda r: reply(packed, headers={**HTML, "content-encoding": encoding}))
 
     assert (await fetch(rig_for(wire), "https://a.example.org/"))["text"] == "zipped"
@@ -422,8 +424,12 @@ async def test_allowed_content_types_are_accepted(content_type: str) -> None:
     assert (await fetch(rig_for(wire), "https://a.example.org/"))["status"] == 200
 
 
-@pytest.mark.parametrize(("status", "retryable"), [(404, False), (403, False), (500, True), (503, True)])
-async def test_http_errors_are_typed_and_only_5xx_is_retryable(status: int, retryable: bool) -> None:
+@pytest.mark.parametrize(
+    ("status", "retryable"), [(404, False), (403, False), (500, True), (503, True)]
+)
+async def test_http_errors_are_typed_and_only_5xx_is_retryable(
+    status: int, retryable: bool
+) -> None:
     wire = Wire(lambda r: reply("nope", status))
 
     with pytest.raises(FetchHttpError) as error:

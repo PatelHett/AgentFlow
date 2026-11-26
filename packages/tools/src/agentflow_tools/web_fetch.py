@@ -15,7 +15,7 @@ import time
 import zlib
 from collections import OrderedDict, deque
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urljoin
 
@@ -74,7 +74,7 @@ _REDIRECTS = {301, 302, 303, 307, 308}
 # -- errors (ADR-022 failure cases) ---------------------------------------------------------
 
 
-class FetchBlocked(ToolPermissionError):
+class FetchBlocked(ToolPermissionError):  # noqa: N818  (name fixed by ADR-022)
     """Blocked address, port, scheme or userinfo. Never says which address was resolved."""
 
 
@@ -83,16 +83,16 @@ class FetchDnsError(ToolExecutionError):
         super().__init__(message, retryable=True)
 
 
-class FetchTimeout(ToolExecutionError):
+class FetchTimeout(ToolExecutionError):  # noqa: N818  (name fixed by ADR-022)
     def __init__(self, message: str) -> None:
         super().__init__(message, retryable=True)
 
 
-class FetchTooLarge(ToolExecutionError):
+class FetchTooLarge(ToolExecutionError):  # noqa: N818  (name fixed by ADR-022)
     pass
 
 
-class FetchUnsupportedContent(ToolExecutionError):
+class FetchUnsupportedContent(ToolExecutionError):  # noqa: N818  (name fixed by ADR-022)
     pass
 
 
@@ -106,7 +106,7 @@ class FetchHttpError(ToolExecutionError):
         self.status = status
 
 
-class FetchLimitExceeded(ToolExecutionError):
+class FetchLimitExceeded(ToolExecutionError):  # noqa: N818  (name fixed by ADR-022)
     pass
 
 
@@ -332,21 +332,19 @@ async def _fetch(
             try:
                 location = response.headers.get("location")
                 if response.status_code in _REDIRECTS and location:
-                    if hop == policy.max_redirects:
-                        raise FetchRedirectError(
-                            f"more than {policy.max_redirects} redirects were refused"
-                        )
                     previous_scheme = destination.url.scheme
                     url = urljoin(str(destination.url), location)
                     continue
                 return await _read_page(response, destination, policy)
             finally:
                 await response.aclose()
-    raise FetchRedirectError("too many redirects")  # pragma: no cover  (loop always returns)
+    # only reached when the last allowed hop was itself a redirect
+    raise FetchRedirectError(f"more than {policy.max_redirects} redirects were refused")
 
 
 def _media_type(response: httpx.Response) -> str:
-    return response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    value: str = response.headers.get("content-type", "")
+    return value.split(";", 1)[0].strip().lower()
 
 
 async def _read_page(
