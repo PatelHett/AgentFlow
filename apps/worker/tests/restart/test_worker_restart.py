@@ -14,9 +14,10 @@ import sys
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
-from execution_support import linear, node
+from execution_support import edge, graph, linear, node, trigger
 from pg_fixtures import engine, throwaway_database  # noqa: F401
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
@@ -48,8 +49,8 @@ class Procs:
         self.env = env
         self.running: list[subprocess.Popen[bytes]] = []
 
-    def spawn(self) -> subprocess.Popen[bytes]:
-        proc = subprocess.Popen([sys.executable, str(HERE / "slow_worker.py")], env=self.env)  # noqa: S603
+    def spawn(self, script: str = "slow_worker.py") -> subprocess.Popen[bytes]:
+        proc = subprocess.Popen([sys.executable, str(HERE / script)], env=self.env)  # noqa: S603
         self.running.append(proc)
         return proc
 
@@ -94,8 +95,10 @@ async def wait_for(condition: Callable[[], bool], timeout: float = 30.0) -> None
         await asyncio.sleep(0.1)
 
 
-def seed_execution(engine: Engine) -> ExecutionRequest:
-    definition = linear(
+def seed_execution(
+    engine: Engine, definition: dict[str, Any] | None = None, trigger_input: dict[str, Any] | None = None
+) -> ExecutionRequest:
+    definition = definition or linear(
         node("slow", "action.transform", {"expression": "1"}, timeout_seconds=4, max_attempts=3),
         node("after", "action.transform", {"expression": "value + 1"}),
     )
@@ -144,6 +147,7 @@ def seed_execution(engine: Engine) -> ExecutionRequest:
         execution_id=execution,
         workflow_id=workflow,
         workflow_version_id=version,
+        trigger_input=trigger_input or {},
     )
 
 
@@ -196,3 +200,56 @@ async def test_an_execution_survives_a_killed_worker_and_completes_after_restart
         (1, "FAILED"),
         (2, "COMPLETED"),
     ]  # the killed attempt is closed, not left RUNNING
+
+
+async def test_a_for_each_killed_mid_loop_resumes_without_rerunning_completed_items(
+    engine: Engine, procs: Procs, state_dir: Path, task_queue: str, temporal: Client
+) -> None:
+    """ADR-024: completed iterations are replayed from history/storage, never re-run."""
+    loop = node(
+        "loop",
+        "control.for_each",
+        {
+            "items": "{{ payload.items }}",
+            "body": {
+                "nodes": [
+                    node(
+                        "b1",
+                        "action.transform",
+                        {"expression": "1"},
+                        timeout_seconds=4,
+                        max_attempts=3,
+                    )
+                ],
+                "edges": [],
+            },
+        },
+    )
+    definition = graph([trigger(), loop], [edge("start", "loop")])
+    request = seed_execution(engine, definition, {"items": [0, 1, 2, 3]})
+    handle = temporal.get_workflow_handle(
+        workflow_id_for(request.execution_id), result_type=ExecutionResult
+    )
+    first = procs.spawn("foreach_worker.py")
+    try:
+        await start_execution(temporal, request, task_queue=task_queue)
+        await wait_for(lambda: any(state_dir.glob("blocked-*")))
+
+        first.kill()
+        first.wait()
+        (state_dir / "release").touch()
+        procs.spawn("foreach_worker.py")
+
+        result = await asyncio.wait_for(handle.result(), timeout=90)
+    finally:
+        with contextlib.suppress(RPCError):
+            await handle.terminate("test cleanup")
+    assert result.status == ExecutionStatus.COMPLETED
+    assert result.output == {
+        "loop": {"results": [{"n": 0}, {"n": 1}, {"n": 2}, {"n": 3}], "count": 4, "failed": 0}
+    }
+    ran = [int(line.split()[0]) for line in (state_dir / "items.log").read_text().splitlines()]
+    assert ran.count(0) == 1  # completed before the kill: not re-run
+    assert ran.count(1) == 1
+    assert ran.count(3) == 1
+    assert ran.count(2) == 2  # interrupted by the kill, retried once
