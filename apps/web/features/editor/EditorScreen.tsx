@@ -450,6 +450,8 @@ function Editor({
           onDelete={(id) => {
             edit((s) => removeNodes(s, [id]));
           }}
+          onEdit={edit}
+          edges={state.document.graph.edges ?? []}
           {...(agents ? { onUpgrade: (id: string) => void upgrade(id) } : {})}
         />
       </div>

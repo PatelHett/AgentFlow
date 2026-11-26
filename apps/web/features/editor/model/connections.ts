@@ -1,6 +1,6 @@
 import type { DataType, WorkflowGraph } from "@agentflow/workflow-schema";
 
-import { acceptsInput, sourceHandles } from "./catalog";
+import { acceptsInput, branchCases, sourceHandles } from "./catalog";
 
 export interface ConnectionRequest {
   source: string;
@@ -46,10 +46,12 @@ export function checkConnection(graph: WorkflowGraph, request: ConnectionRequest
   if (from.type === "output")
     return "An output node ends the workflow and cannot be connected onward";
 
-  const handles = sourceHandles(from.type);
+  const handles = sourceHandles(from.type, from.config);
   if (!handles.includes(handle)) {
     return from.type === "condition.branch"
-      ? "A condition connects from its true or false handle"
+      ? branchCases(from.config)
+        ? "A Branch connects from one of its case handles or else"
+        : "A condition connects from its true or false handle"
       : "This node has no output handle named " + String(handle);
   }
   if (
