@@ -4,19 +4,18 @@ worker (``agent.run`` executor) share.
 * ``AgentSettings`` is the Draft / Agent Version configuration with the save-time limits.
 * ``is_sensitive`` is the product term "Sensitive Tool" over the trusted ``ToolSpec`` flags.
 * ``effective_tools`` is the Agent's tool list intersected with the organization's Grants.
-* ``ProviderResolver`` is the seam ADR-023 (organization LLM settings) plugs into.
-* ``separation_check`` is the hook ADR-031 (untrusted content) plugs into at publish time.
+* The model provider is resolved by ADR-023's ``LLMProviderResolver`` (a ``RequestedProvider`` from
+  the Agent's provider and model) and the private-data / egress rule is ADR-031's
+  ``check_agent_tool_separation``; the API and the worker call them, nothing is defined here.
 
 Nothing here reads a prompt: permissions come from tool registration and Grants only.
 """
 
-from collections.abc import Callable, Collection, Iterable
-from dataclasses import dataclass
-from typing import Annotated, Literal, Protocol
+from collections.abc import Collection, Iterable
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from agentflow_llm import LLMProvider
 from agentflow_tools.errors import UnknownToolError
 from agentflow_tools.registry import ToolRegistry
 from agentflow_tools.spec import ToolSpec
@@ -55,6 +54,9 @@ class AgentSettings(BaseModel):
     allowed_tools: list[str] = Field(default_factory=list, max_length=MAX_TOOLS_PER_AGENT)
     limits: AgentLimits = Field(default_factory=AgentLimits)
     execution_mode: ExecutionMode = "approval"
+    # ADR-031: an Owner or Admin lets this Agent hold a private-data and an egress Tool together;
+    # every egress call then needs an Approval (the gateway's ``force_egress_approval``).
+    private_egress_override: bool = False
 
     @field_validator("system_prompt")
     @classmethod
@@ -92,56 +94,3 @@ def effective_tools(
         for t in dict.fromkeys(allowed)
         if t in granted and (authorized is None or t in authorized)
     ]
-
-
-@dataclass(frozen=True)
-class ResolvedModel:
-    """What a run actually uses: recorded on the Step for reproducibility."""
-
-    provider: str  # the provider as resolved (ADR-023 may map an alias to a concrete provider)
-    model: str  # the model name as resolved
-    tool_calling: bool
-    structured_output: bool
-    llm: LLMProvider | None  # None when only validating (publish time)
-
-
-class ProviderResolver(Protocol):
-    """ADR-023 integration point: ``resolve`` maps an Agent's provider/model (and the organization's
-    LLM settings, once they exist) to a usable provider. Raise ``ProviderUnavailableError`` when
-    the provider or model does not exist for the organization."""
-
-    def resolve(self, organization_id: object, provider: str, model: str) -> ResolvedModel: ...
-
-
-class ProviderUnavailableError(Exception):
-    """The provider or model does not exist (or is not enabled) for the organization."""
-
-
-class FactoryProviderResolver:
-    """Today's resolver: the one provider factory the process already has (OpenAI in production,
-    the mock in tests). Only the provider names in ``providers`` exist; every model is accepted
-    and assumed to support tool calling and structured output (what the runtime needs)."""
-
-    def __init__(
-        self, factory: Callable[[], LLMProvider] | None, providers: Collection[str] = ("openai",)
-    ) -> None:
-        self._factory = factory
-        self._providers = frozenset(providers)
-
-    def resolve(self, organization_id: object, provider: str, model: str) -> ResolvedModel:
-        if provider not in self._providers or not model:
-            raise ProviderUnavailableError(f"unknown provider or model: {provider}/{model}")
-        llm = self._factory() if self._factory is not None else None
-        return ResolvedModel(provider, model, True, True, llm)
-
-
-class SeparationCheck(Protocol):
-    """ADR-031 integration point: the private-data / egress separation check. Returns the
-    problems (empty: allowed) for the effective tools of an Agent being published."""
-
-    def __call__(self, registry: ToolRegistry, tools: Collection[str]) -> list[str]: ...
-
-
-def permissive_separation_check(registry: ToolRegistry, tools: Collection[str]) -> list[str]:
-    """Placeholder until ADR-031 lands: nothing is rejected."""
-    return []

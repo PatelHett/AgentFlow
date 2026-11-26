@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentflow_llm import Usage
+from agentflow_llm.untrusted import Source
 
 
 class AgentConfig(BaseModel):
@@ -25,6 +26,8 @@ class AgentConfig(BaseModel):
     # ADR-020 Agent limits. None / 0 keep the historical behaviour (no tool-call cap, no retry).
     max_tool_calls: int | None = Field(default=None, ge=0)  # tool calls attempted per run
     max_retries: int = Field(default=0, ge=0)  # malformed output / transient provider errors only
+    # ADR-031 label of the run input in the prompt: "webhook" when a signed request started the run
+    input_source: Source = "tool_output"
 
 
 class AgentUsage(BaseModel):

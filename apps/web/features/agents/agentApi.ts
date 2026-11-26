@@ -20,6 +20,8 @@ export interface AgentSettings {
   allowed_tools: string[];
   limits: AgentLimits;
   execution_mode: ExecutionMode;
+  /** ADR-031: set by an Owner or Admin through the API; the form keeps it when saving. */
+  private_egress_override?: boolean;
 }
 
 export interface AgentDto {

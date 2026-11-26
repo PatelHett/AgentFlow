@@ -47,6 +47,7 @@ from agentflow_llm import (
 from agentflow_llm.untrusted import (
     INSTRUCTION_HIERARCHY,
     RenderedBlock,
+    Source,
     UntrustedContentError,
     check_labelled,
     render_json_block,
@@ -56,6 +57,9 @@ logger = logging.getLogger(__name__)
 
 # Untrusted data (tool results, run input) reaches the model only inside labelled blocks built by
 # the shared ADR-031 mechanism (agentflow_llm.untrusted): sanitised, delimiter-safe and size capped.
+# Tools whose output is third-party web content carry the ``web`` label (ADR-031), every other Tool
+# output the generic ``tool_output`` label.
+TOOL_SOURCES: dict[str, Source] = {"web.search": "web", "web.fetch": "web"}
 MAX_INPUT_CHARS = 50_000
 
 
@@ -133,7 +137,7 @@ class Agent[I: BaseModel, O: BaseModel]:
             f"Final output JSON schema: {json.dumps(self._output_schema.model_json_schema())}"
         )
         block = render_json_block(
-            "tool_output",
+            self._config.input_source,
             agent_input.model_dump(mode="json"),
             item_id="input",
             limit=MAX_INPUT_CHARS,
@@ -343,7 +347,9 @@ class Agent[I: BaseModel, O: BaseModel]:
                 run, AgentToolError(f"Tool {call.tool!r} failed", tool=call.tool)
             ) from exc
         try:
-            block = render_json_block("tool_output", result, item_id=call.tool)
+            block = render_json_block(
+                TOOL_SOURCES.get(call.tool, "tool_output"), result, item_id=call.tool
+            )
             check_labelled(block.text)
         except UntrustedContentError as exc:
             await self._record_quietly(run, call, "failed", "result is not serialisable")

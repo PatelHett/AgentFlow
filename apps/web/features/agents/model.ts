@@ -85,10 +85,12 @@ export function publishMessage(code: string | null, tools: string[], fallback: s
       return `Autonomous mode cannot use a Sensitive Tool (${list}). Switch to Approval mode or remove it.`;
     case "DUPLICATE_TOOL":
       return `A Tool is listed twice: ${list}.`;
-    case "MODEL_UNAVAILABLE":
-      return "The model provider or model does not exist.";
-    case "MODEL_CAPABILITY_MISSING":
+    case "PROVIDER_NOT_CONFIGURED":
+      return "The model provider is not configured. Add it under Settings: LLM providers.";
+    case "MODEL_MISSING_CAPABILITY":
       return "The model lacks tool calling or structured output.";
+    case "SEPARATION_CHECK_FAILED":
+      return "An Agent cannot hold a private-data Tool and an egress Tool together without an Owner or Admin override.";
     default:
       return fallback;
   }

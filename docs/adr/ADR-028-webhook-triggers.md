@@ -354,6 +354,8 @@ Process note: the ADR's acceptance checklist was the agreed set of test seams. E
 
 ## Known limitations
 
+- **Wave 1 integration.** Migration `0012` now follows `0011` (the chain is 0010, 0011, 0012, 0013) and keeps `playground` in the `trigger_type` check. The `trigger.webhook` output carries ADR-031's label as `content_source: "webhook"`.
+
 - The rate limiter is in-process: with several API replicas the effective limit is multiplied, and a restart resets it (ADR-018).
 - A webhook has one signature scheme version (`v1`); a retry after a failed dispatch needs a new signature (or an Idempotency-Key, which returns the failed Execution).
 - Expired `webhook_deliveries` rows are purged lazily, when the same webhook next receives a delivery; there is no background purge, so rows of an idle webhook stay until its next delivery.

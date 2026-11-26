@@ -33,26 +33,35 @@ from agentflow_agents import (
     ToolDecision,
 )
 from agentflow_execution import ErrorType
-from agentflow_llm import LLMError
+from agentflow_llm import (
+    LLMCapabilityError,
+    LLMConfigurationError,
+    LLMError,
+    LLMProviderResolver,
+    RequestedProvider,
+)
 from agentflow_tools import (
     ApprovalGrant,
     ApprovalRequiredError,
     ToolError,
     ToolIdentity,
+    ToolRegistry,
     ToolRequest,
     ToolRunner,
     approval_arguments,
+    check_agent_tool_separation,
 )
-from agentflow_tools.agent_config import (
-    AgentSettings,
-    ProviderResolver,
-    ProviderUnavailableError,
-    effective_tools,
-)
+from agentflow_tools.agent_config import AgentSettings, effective_tools
 from worker.agent_versions import AgentVersionLoader
 from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
-from worker.registry import NodeContext, NodeHandler, NodeResult, _failed_usage, _usage_details
+from worker.registry import (
+    AgentRunRequest,
+    AgentRunResult,
+    AgentVersionUnavailableError,
+    _failed_usage,
+    _usage_details,
+)
 
 DEFAULT_TASK = "Complete the task described in your instructions using the input."
 
@@ -62,6 +71,7 @@ class _AgentInput(BaseModel):
 
     input: dict[str, Any]
     upstream: dict[str, Any]
+    inputs: dict[str, Any] = {}  # the node's References, resolved (ADR-019)
 
 
 class _AgentOutput(BaseModel):
@@ -80,13 +90,18 @@ class AgentRunGateway:
         mode: str,
         connection_id: str | None,
         approval_request_id: uuid.UUID | None,
+        force_egress_approval: bool = False,
     ) -> None:
         self._runner = runner
         self._identity = identity
         self._mode = mode
         self._connection_id = connection_id
         self._approval_request_id = approval_request_id
+        # ADR-031: the Agent holds private-data and egress Tools by Owner/Admin override, so every
+        # egress call needs an approved Approval
+        self._force_egress_approval = force_egress_approval
         self.pending_approval: ApprovalNeeded | None = None
+        self._details: dict[str, dict[str, Any]] = {}  # tool -> details of its last invoke
 
     def _request(self, agent: str, call: ToolCall) -> ToolRequest:
         identity = dataclasses.replace(self._identity, actor="agent", node_id=agent)
@@ -95,6 +110,7 @@ class AgentRunGateway:
             arguments=dict(call.arguments),
             identity=identity,
             connection_id=self._connection_id,
+            force_egress_approval=self._force_egress_approval,
             # the approved request of this step (ADR-014); the verifier checks it is bound to
             # exactly this execution, tool and arguments, and spends it once
             approval=(
@@ -120,7 +136,9 @@ class AgentRunGateway:
     async def invoke(self, agent: str, call: ToolCall) -> dict[str, Any]:
         request = self._request(agent, call)
         try:
-            return await self._runner.run(request, audit=False)
+            run = await self._runner.run_metered(request, audit=False)
+            self._details[call.tool] = run.audit_details
+            return run.output
         except ApprovalRequiredError:
             # the approver sees the complete arguments (secrets redacted); too large -> error
             view = approval_arguments(call.tool, dict(call.arguments))
@@ -135,7 +153,10 @@ class AgentRunGateway:
 
     async def audit(self, agent: str, record: ToolAuditRecord) -> None:
         await self._runner.record(
-            self._request(agent, record.call), record.outcome, reason=record.reason
+            self._request(agent, record.call),
+            record.outcome,
+            reason=record.reason,
+            details=self._details.pop(record.call.tool, None),
         )
 
 
@@ -152,89 +173,127 @@ def _snapshot(
     }
 
 
-def make_agent_run_handler(
-    versions: AgentVersionLoader, resolver: ProviderResolver, runner: ToolRunner
-) -> NodeHandler:
-    async def agent_run_handler(ctx: NodeContext) -> NodeResult:
-        config = ctx.node.config
-        raw_id = config.get("agent_version_id")
+def _tool_call_details(records: list[ToolAuditRecord]) -> list[dict[str, Any]]:
+    """The Tool calls of a run as ADR-032's inspector reads them (``details.tool_calls``)."""
+    return [
+        {
+            "name": r.call.tool,
+            "arguments": dict(r.call.arguments),
+            "error": None if r.outcome == "succeeded" else (r.reason or r.outcome),
+        }
+        for r in records
+    ]
+
+
+class AgentVersionExecutor:
+    """The ``agent.run`` executor (``AgentVersionRunner``, ADR-019). The handler built around it
+    resolves the node's References; this loads the Agent Version by id and runs it."""
+
+    def __init__(
+        self,
+        versions: AgentVersionLoader,
+        resolver: LLMProviderResolver,
+        runner: ToolRunner,
+    ) -> None:
+        self._versions = versions
+        self._resolver = resolver
+        self._runner = runner
+
+    @property
+    def _registry(self) -> ToolRegistry:
+        return self._runner.registry
+
+    async def run(self, request: AgentRunRequest) -> AgentRunResult:
         try:
-            version_id = uuid.UUID(str(raw_id))
+            version_id = uuid.UUID(request.agent_version_id)
         except ValueError:
-            raise NodeExecutionError(
-                ErrorType.AGENT_FAILED, f"node {ctx.node.id!r} names no valid Agent Version"
-            ) from None
-        record = await versions.load(ctx.organization_id, version_id)  # by id, never by name
+            raise AgentVersionUnavailableError(request.agent_version_id) from None
+        record = await self._versions.load(request.organization_id, version_id)  # by id only
         if record is None:
-            raise NodeExecutionError(ErrorType.AGENT_FAILED, "Agent Version not found")
+            raise AgentVersionUnavailableError(request.agent_version_id)
         try:
             settings = AgentSettings.model_validate(record.config)  # limits re-checked at run time
         except ValidationError:
             raise NodeExecutionError(
                 ErrorType.AGENT_FAILED, "Agent Version configuration is not valid"
             ) from None
-        try:
-            resolved = resolver.resolve(ctx.organization_id, settings.provider, settings.model)
-        except ProviderUnavailableError:
+        try:  # ADR-023: the Agent Version's model fields -> RequestedProvider
+            resolved = self._resolver.resolve_llm_provider(
+                request.organization_id,
+                RequestedProvider(provider=settings.provider, model=settings.model),
+            )
+        except (LLMConfigurationError, LLMCapabilityError):
             raise NodeExecutionError(
                 ErrorType.AGENT_FAILED, "the Agent's model provider is not available"
             ) from None
-        if resolved.llm is None:
-            raise NodeExecutionError(ErrorType.AGENT_FAILED, "no LLM provider is configured")
 
-        granted = await runner.permissions.granted_tools(ctx.organization_id)
+        granted = await self._runner.permissions.granted_tools(request.organization_id)
         effective = effective_tools(settings.allowed_tools, granted)
+        separation = check_agent_tool_separation(  # ADR-031, checked again at run time
+            [self._registry.get(name) for name in effective if name in self._registry.names()],
+            settings.private_egress_override,
+        )
+        if not separation.allowed:
+            raise NodeExecutionError(ErrorType.AGENT_FAILED, separation.reason or "tools mixed")
         snapshot = {
             "agent_version_id": str(record.id),
             "agent_id": str(record.agent_id),
             "agent_version": record.version,
-            "settings_snapshot": _snapshot(settings, resolved.provider, resolved.model, effective),
+            "settings_snapshot": _snapshot(
+                settings, resolved.provider_name, resolved.model or settings.model, effective
+            ),
         }
-        connection_id = config.get("connection_id")
         gateway = AgentRunGateway(
-            runner,
+            self._runner,
             ToolIdentity(
-                organization_id=ctx.organization_id,
+                organization_id=request.organization_id,
                 actor="agent",
-                execution_id=ctx.execution_id,
-                node_id=ctx.node.id,
+                execution_id=request.execution_id,
+                node_id=request.node_id,
+                agent_version_id=str(record.id),  # the audit names the exact Agent Version
                 authorized_tools=frozenset(settings.allowed_tools),  # execution authorization
             ),
             mode=settings.execution_mode,
-            connection_id=connection_id if isinstance(connection_id, str) else None,
-            approval_request_id=ctx.approval_request_id,
+            connection_id=request.connection_id,
+            approval_request_id=request.approval_request_id,
+            force_egress_approval=separation.force_egress_approval,
         )
         limits = settings.limits
-        task = config.get("task")
         agent = Agent(
             config=AgentConfig(
-                name=ctx.node.id,
+                name=request.node_id,
                 system_prompt=settings.system_prompt,
-                task_prompt=task if isinstance(task, str) and task else DEFAULT_TASK,
+                task_prompt=request.task or DEFAULT_TASK,
                 allowed_tools=settings.allowed_tools,  # per call, the runner checks live Grants
                 # a tool call is one iteration; one more for the final answer, one so that the
                 # tool-call cap (a typed error of its own) is what stops a looping Agent
                 max_iterations=limits.max_tool_calls + 2,
                 timeout_seconds=float(limits.timeout_seconds),
                 tool_timeout_seconds=float(limits.timeout_seconds),  # the Tool's own timeout rules
-                model=resolved.model,
+                model=resolved.model or settings.model,
                 temperature=settings.temperature,
                 max_tool_calls=limits.max_tool_calls,
                 max_retries=limits.max_retries,
+                input_source=request.input_source,
             ),
-            provider=resolved.llm,
+            provider=resolved.provider,
             gateway=gateway,
             input_schema=_AgentInput,
             output_schema=_AgentOutput,
         )
         try:
             result = await agent.run(
-                {"input": ctx.trigger_input, "upstream": ctx.upstream}, trace_id=ctx.trace_id
+                {
+                    "input": request.trigger_input,
+                    "upstream": request.upstream,
+                    "inputs": request.inputs,
+                },
+                trace_id=request.trace_id,
             )
         except AgentToolError as exc:
             if gateway.pending_approval is not None:
                 raise ApprovalNeededError(
-                    gateway.pending_approval.model_copy(update={"context": ctx.upstream})
+                    gateway.pending_approval.model_copy(update={"context": request.upstream})
                 ) from exc
             cause = exc.__cause__
             if isinstance(cause, ToolError) and cause.outcome == "denied":
@@ -274,12 +333,15 @@ def make_agent_run_handler(
             ) from exc
         except (AgentError, LLMError) as exc:
             raise _failure(ErrorType.AGENT_FAILED, str(exc), "AgentError", snapshot, exc) from exc
-        return NodeResult(
+        return AgentRunResult(
             output=result.output.model_dump(),
-            details={**snapshot, **_usage_details(result.usage)},
+            details={
+                **snapshot,
+                **_usage_details(result.usage),
+                "model": resolved.model or settings.model,
+                "tool_calls": _tool_call_details(result.tool_calls),
+            },
         )
-
-    return agent_run_handler
 
 
 def _failure(
@@ -291,5 +353,7 @@ def _failure(
     *,
     retryable: bool = False,
 ) -> NodeExecutionError:
-    details = {**snapshot, "error_code": code, **(_failed_usage(exc) or {})}
+    state = getattr(exc, "state", None)
+    calls = _tool_call_details(state.tool_calls) if state is not None else []
+    details = {**snapshot, "error_code": code, "tool_calls": calls, **(_failed_usage(exc) or {})}
     return NodeExecutionError(error_type, message, retryable=retryable, details=details)

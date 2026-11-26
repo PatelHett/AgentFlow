@@ -150,4 +150,5 @@ def web_search_tool(deps: WebSearchDependencies) -> ToolSpec:
         handler=handler,
         timeout_seconds=10,
         side_effects="read",
+        egress=True,  # the query leaves the platform to a Search Provider (ADR-031)
     )

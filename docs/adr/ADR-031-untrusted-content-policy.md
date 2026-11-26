@@ -370,6 +370,8 @@ Mocked model only; no real network or credentials.
 
 ## Known limitations
 
+- **Wave 1 integration.** `web.search` and `web.fetch` declare `egress=True`, `mailbox.read` declares `private_data=True` (the other mailbox and calendar Tools already did). The Agent runtime labels the output of `web.search` and `web.fetch` as `<untrusted source="web">` (all other Tool output stays `tool_output`); the page text is not wrapped a second time inside the Tool. The `trigger.webhook` output now also carries `content_source: "webhook"` next to `content_trust: "untrusted"`; the `agent.run` executor passes it on as `AgentConfig.input_source`, so the run input reaches the model in an `<untrusted source="webhook">` block (16,000 characters). ADR-020's publish path calls `check_agent_tool_separation` and the gateway's `force_egress_approval` comes from the Agent Version's `private_egress_override`. A test publishes an Agent with `mailbox.read` and `web.search` (refused) and runs a workflow wiring a mailbox output into `web.search` (rejected by the validator and by the worker's plan validation).
+
 - Prompt injection is contained, not prevented. A model can still follow injected text; summaries and choices can be wrong. See "What is NOT protected" and `docs/architecture/security.md`.
 - 3 of 5 corpus surfaces are tested; `web.fetch` and memory reads have the hook and library functions only.
 - The validator takes data flow from edges and over-blocks (everything downstream of a private source or of an Agent holding a private Tool is private); it cannot see what one Agent composes at run time, which is why one Agent may not hold both kinds. The Agent node config names are placeholders.

@@ -24,7 +24,13 @@ from agentflow_agents import (
     ToolDecision,
 )
 from agentflow_execution import ErrorType
-from agentflow_llm import LLMError, LLMProvider, LLMProviderResolver, RequestedProvider
+from agentflow_llm import (
+    FactoryProviderResolver,
+    LLMError,
+    LLMProvider,
+    LLMProviderResolver,
+    RequestedProvider,
+)
 from agentflow_tools import (
     ApprovalGrant,
     ToolError,
@@ -99,6 +105,8 @@ NodeHandler = Callable[[NodeContext], Awaitable[NodeResult]]
 @dataclass
 class NodeRegistry:
     _handlers: dict[str, NodeHandler] = field(default_factory=dict)
+    # ADR-020: where plan validation looks up the Agent Versions that ``agent.run`` nodes name
+    agent_versions: AgentVersionLoader | None = None
 
     def register(self, node_type: str, handler: NodeHandler) -> None:
         self._handlers[node_type] = handler
@@ -138,7 +146,13 @@ async def trigger_handler(ctx: NodeContext) -> NodeResult:
 async def webhook_trigger_handler(ctx: NodeContext) -> NodeResult:
     """ADR-028: the verified request body is the ``payload`` output, labelled Untrusted Content
     (ADR-031) so everything downstream treats it as data, never as instructions."""
-    return NodeResult(output={"payload": dict(ctx.trigger_input), "content_trust": "untrusted"})
+    return NodeResult(
+        output={
+            "payload": dict(ctx.trigger_input),
+            "content_trust": "untrusted",
+            "content_source": "webhook",  # the ADR-031 label an Agent prompt block carries
+        }
+    )
 
 
 async def transform_handler(ctx: NodeContext) -> NodeResult:
@@ -388,6 +402,13 @@ class AgentRunRequest:
     inputs: dict[str, Any]
     evaluator: dict[str, Any] | None = None  # ADR-027
     trace_id: str | None = None
+    # what the executor needs beyond the resolved inputs (ADR-020)
+    trigger_input: dict[str, Any] = field(default_factory=dict)
+    upstream: dict[str, dict[str, Any]] = field(default_factory=dict)
+    task: str | None = None
+    connection_id: str | None = None
+    approval_request_id: uuid.UUID | None = None
+    input_source: str = "tool_output"  # ADR-031 label of the run input ("webhook" for a webhook)
 
 
 @dataclass(frozen=True)
@@ -401,6 +422,15 @@ class AgentVersionRunner(Protocol):
     any model call when the version cannot be run, and may raise ``NodeExecutionError``."""
 
     async def run(self, request: AgentRunRequest) -> AgentRunResult: ...
+
+
+def _input_source(ctx: NodeContext) -> str:
+    """The ADR-031 label of the data an Agent receives: ``webhook`` when a verified webhook request
+    started the Execution (its trigger output carries ``content_source``), else ``tool_output``."""
+    outputs = [*ctx.upstream.values(), *ctx.referenced.values()]
+    return (
+        "webhook" if any(o.get("content_source") == "webhook" for o in outputs) else "tool_output"
+    )
 
 
 def make_agent_run_handler(runner: AgentVersionRunner) -> NodeHandler:
@@ -420,6 +450,7 @@ def make_agent_run_handler(runner: AgentVersionRunner) -> NodeHandler:
             for name, value in (raw_inputs if isinstance(raw_inputs, dict) else {}).items()
         }
         evaluator = config.get("evaluator")
+        task, connection_id = config.get("task"), config.get("connection_id")
         try:
             result = await runner.run(
                 AgentRunRequest(
@@ -430,6 +461,12 @@ def make_agent_run_handler(runner: AgentVersionRunner) -> NodeHandler:
                     inputs=inputs,
                     evaluator=evaluator if isinstance(evaluator, dict) else None,
                     trace_id=ctx.trace_id,
+                    trigger_input=ctx.trigger_input,
+                    upstream=ctx.upstream,
+                    task=task if isinstance(task, str) and task else None,
+                    connection_id=connection_id if isinstance(connection_id, str) else None,
+                    approval_request_id=ctx.approval_request_id,
+                    input_source=_input_source(ctx),
                 )
             )
         except AgentVersionUnavailableError:
@@ -449,7 +486,7 @@ def default_registry(
     agent_versions: AgentVersionLoader | None = None,
     resolver: LLMProviderResolver | None = None,
 ) -> NodeRegistry:
-    registry = NodeRegistry()
+    registry = NodeRegistry(agent_versions=agent_versions)
     registry.register("trigger.manual", trigger_handler)
     registry.register("trigger.schedule", trigger_handler)
     registry.register("trigger.webhook", webhook_trigger_handler)
@@ -461,14 +498,12 @@ def default_registry(
     if tools is not None:
         registry.register("action.tool", make_tool_handler(tools))
     if tools is not None and agent_versions is not None:
-        # ADR-020; imported here because the executor builds on this module's NodeContext
-        from agentflow_tools.agent_config import FactoryProviderResolver
-        from worker.agent_run import make_agent_run_handler
+        # ADR-020's executor behind ADR-019's handler (References resolved here, the Agent Version
+        # by id there); imported here because the executor builds on this module's types
+        from worker.agent_run import AgentVersionExecutor
 
-        registry.register(
-            "agent.run",
-            make_agent_run_handler(
-                agent_versions, FactoryProviderResolver(provider_factory), tools
-            ),
+        executor = AgentVersionExecutor(
+            agent_versions, resolver or FactoryProviderResolver(provider_factory), tools
         )
+        registry.register("agent.run", make_agent_run_handler(executor))
     return registry

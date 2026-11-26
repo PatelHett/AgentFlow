@@ -8,6 +8,7 @@ import asyncio
 import logging
 import time
 import uuid
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
@@ -42,7 +43,13 @@ from worker.plan import ExecutionPlan, build_plan
 from worker.reconcile import reconcile_open_executions
 from worker.registry import NodeContext, NodeRegistry
 from worker.store import StepStatus, WorkerStore
-from workflow_validation import IntegrationConnection, ValidationContext, validate
+from workflow_validation import (
+    AgentVersionInfo,
+    IntegrationConnection,
+    ValidationContext,
+    agent_version_ids,
+    validate,
+)
 
 node_log = logging.getLogger("agentflow.worker.node")
 
@@ -121,7 +128,9 @@ class ExecutionActivities:
             )
         report = validate(
             version.definition,
-            await self._validation_context(request.organization_id, version.connections),
+            await self._validation_context(
+                request.organization_id, version.connections, version.definition
+            ),
         )
         if not report.valid:
             codes = sorted(
@@ -143,17 +152,40 @@ class ExecutionActivities:
         return plan
 
     async def _validation_context(
-        self, organization_id: uuid.UUID, connections: tuple[IntegrationConnection, ...]
+        self,
+        organization_id: uuid.UUID,
+        connections: tuple[IntegrationConnection, ...],
+        definition: Mapping[str, Any],
     ) -> ValidationContext:
         """Connections plus, when this worker runs tools, the registered tools and the grants of
-        the execution's organization: a workflow using a tool the organization has not enabled is
-        refused before anything runs."""
+        the execution's organization (a workflow using a tool the organization has not enabled is
+        refused before anything runs), plus the Agent Versions of the organization that the
+        ``agent.run`` nodes name (ADR-019/020)."""
+        agent_versions = await self._agent_versions(organization_id, definition)
         if self._tools is None:
-            return ValidationContext(connections=connections)
+            return ValidationContext(connections=connections, agent_versions=agent_versions)
         granted = await self._tools.permissions.granted_tools(organization_id)
         return ValidationContext(
-            connections=connections, tools=tool_infos(self._tools.registry, granted)
+            connections=connections,
+            tools=tool_infos(self._tools.registry, granted),
+            agent_versions=agent_versions,
         )
+
+    async def _agent_versions(
+        self, organization_id: uuid.UUID, definition: Mapping[str, Any]
+    ) -> tuple[AgentVersionInfo, ...] | None:
+        loader = self._registry.agent_versions
+        if loader is None:
+            return None  # this worker cannot look them up: the existence rules are skipped
+        found: list[AgentVersionInfo] = []
+        for raw in agent_version_ids(definition):
+            try:
+                version_id = uuid.UUID(raw)
+            except ValueError:
+                continue  # reported as unknown
+            if await loader.load(organization_id, version_id) is not None:  # same organization
+                found.append(AgentVersionInfo(id=raw))
+        return tuple(found)
 
     @activity.defn(name=EXECUTE_NODE)
     async def execute_node(self, data: NodeRunInput) -> NodeOutcome:

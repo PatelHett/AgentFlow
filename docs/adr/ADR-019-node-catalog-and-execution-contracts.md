@@ -183,6 +183,8 @@ Run on branch `adr/019-node-catalog` (shared Postgres :5433, Temporal time-skipp
 
 ## Known limitations
 
+- **Wave 1 integration.** The real `agent.run` executor is ADR-020's `AgentVersionExecutor`, registered behind this ADR's handler (`default_registry(..., agent_versions=...)`). `ValidationContext.agent_versions` is supplied by the validate endpoint (`ToolService.validation_context(definition)`) and by the worker's plan validation (`NodeRegistry.agent_versions`); `workflow_validation.agent_version_ids(definition)` lists the ids to look up. The editor's `AgentGateway` is `features/agents/editorGateway.ts` (built-in Summarizer and Filter Agents are copied and published on first use; an `agent.llm` prompt can be upgraded), connected by `EditorRoute`. The end-to-end scenarios are in `apps/worker/tests/test_agent_platform_scenarios.py`.
+
 - `agent.run` has no executor: ADR-020 must implement `AgentVersionRunner`, call `registry.register("agent.run", make_agent_run_handler(runner))` and supply `ValidationContext.agent_versions`. Until then a workflow with that node fails at `load_plan` with `UnsupportedNodeType`; the acceptance item on the live Agent is verified only against a fake runner.
 - `item` can never be valid yet: there is no For-Each node (ADR-024). `check_references(for_each_body=...)` and `NodeContext.item` are the extension points.
 - The `evaluator` field is accepted and passed to the runner untouched; ADR-027 defines it.

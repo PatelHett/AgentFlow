@@ -148,6 +148,8 @@ Run in this worktree (Postgres localhost:5433, dev Temporal 7233, no live creden
 
 ## Known limitations
 
+- **Wave 1 integration.** `web.fetch` now declares `egress=True` (the earlier note that `ToolSpec` has no such field is obsolete) and its output reaches an Agent in an `<untrusted source="web">` block; the separation rule therefore covers it.
+
 - Per-Execution counts, per-domain windows and the concurrency limit live in worker process memory. Several worker processes each enforce their own counters, and a restart resets them (a Postgres or Redis counter would be needed for a global limit).
 - "Registered domain" is the last two labels (three for common `co.uk`-style suffixes), not a Public Suffix List, so some hosts under unusual suffixes share one rate-limit bucket.
 - Brotli (`br`) responses are refused (no decoder installed); sites that insist on `br` are unreachable, but the request advertises only `gzip, deflate`.

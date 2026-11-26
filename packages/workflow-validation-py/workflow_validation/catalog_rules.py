@@ -66,6 +66,19 @@ def check_deprecated_nodes(definition: Mapping[str, Any]) -> list[ValidationIssu
     ]
 
 
+def agent_version_ids(definition: Mapping[str, Any]) -> list[str]:
+    """The Agent Version ids the ``agent.run`` nodes of a definition name (the caller looks them up
+    and passes the ones it found as ``ValidationContext.agent_versions``)."""
+    found: list[str] = []
+    for node in _nodes(definition):
+        config = node.get("config")
+        if node.get("type") == "agent.run" and isinstance(config, Mapping):
+            version_id = config.get("agent_version_id")
+            if isinstance(version_id, str) and version_id not in found:
+                found.append(version_id)
+    return found
+
+
 def check_agent_run_nodes(
     definition: Mapping[str, Any], context: ValidationContext
 ) -> list[ValidationIssue]:

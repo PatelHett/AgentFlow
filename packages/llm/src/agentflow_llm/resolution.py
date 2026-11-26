@@ -9,7 +9,7 @@ stored key themselves).
 from __future__ import annotations
 
 import uuid
-from collections.abc import AsyncIterator, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal, Protocol
@@ -243,3 +243,35 @@ class _ModelPinned:
 
     def stream(self, request: LLMRequest) -> AsyncIterator[StreamChunk]:
         return self._inner.stream(self._pin(request))
+
+
+class FactoryProviderResolver:
+    """A resolver over one provider factory (the process's own provider, or a mock in tests): it
+    ignores the organization and accepts every model of the one provider name it knows, which it
+    assumes can do everything. Used where no organization settings exist (tests, a worker started
+    without a database layer)."""
+
+    def __init__(self, factory: Callable[[], LLMProvider] | None, *, name: str = "openai") -> None:
+        self._factory = factory
+        self._name = name
+
+    def resolve_llm_provider(
+        self,
+        organization_id: uuid.UUID,
+        requested: RequestedProvider | None = None,
+        *,
+        needs: Iterable[Capability] = (),
+    ) -> ResolvedProvider:
+        if self._factory is None:
+            raise LLMConfigurationError("No LLM provider is configured")
+        requested = requested or RequestedProvider()
+        if requested.provider and requested.provider.casefold() != self._name:
+            raise LLMConfigurationError(f"Provider {requested.provider!r} is not configured")
+        return ResolvedProvider(
+            provider=self._factory(),
+            provider_type=ProviderType.OPENAI,
+            provider_name=self._name,
+            model=requested.model,
+            capabilities=ModelCapabilities(tool_calling=True, json_output=True, schema_output=True),
+            source="environment",
+        )

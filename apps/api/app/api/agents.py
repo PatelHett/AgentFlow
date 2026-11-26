@@ -4,19 +4,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Response, status
 from sqlalchemy.orm import Session
 
-from agentflow_llm import LLMProvider
+from agentflow_llm import LLMProviderResolver
 from agentflow_tools import ToolRegistry
-from agentflow_tools.agent_config import (
-    AgentSettings,
-    FactoryProviderResolver,
-    ProviderResolver,
-    SeparationCheck,
-    permissive_separation_check,
-)
+from agentflow_tools.agent_config import AgentSettings
 from app.api.dependencies import (
     get_clock,
     get_db_session,
-    get_llm_provider,
+    get_llm_resolver,
     get_org_scope,
     get_trace_id,
 )
@@ -42,27 +36,19 @@ def get_tool_registry() -> ToolRegistry:
 
 
 def get_provider_resolver(
-    provider: Annotated[LLMProvider | None, Depends(get_llm_provider)],
-) -> ProviderResolver:
-    """ADR-023 integration point: replace this dependency with the organization-settings-aware
-    resolver. Today: the process's one provider factory (OpenAI when a key is configured)."""
-    return FactoryProviderResolver((lambda: provider) if provider is not None else None)
-
-
-def get_separation_check() -> SeparationCheck:
-    """ADR-031 integration point: the private-data / egress separation check. Permissive until
-    ADR-031 provides the real function."""
-    return permissive_separation_check
+    resolver: Annotated[LLMProviderResolver, Depends(get_llm_resolver)],
+) -> LLMProviderResolver:
+    """ADR-023's organization-aware resolver (Agent config, organization default, environment)."""
+    return resolver
 
 
 def get_agent_service(
     scope: Annotated[OrgScope, Depends(get_org_scope)],
     session: Annotated[Session, Depends(get_db_session)],
     registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
-    resolver: Annotated[ProviderResolver, Depends(get_provider_resolver)],
-    separation: Annotated[SeparationCheck, Depends(get_separation_check)],
+    resolver: Annotated[LLMProviderResolver, Depends(get_provider_resolver)],
 ) -> AgentService:
-    return AgentService(session, scope, registry, resolver, separation)
+    return AgentService(session, scope, registry, resolver)
 
 
 ServiceDep = Annotated[AgentService, Depends(get_agent_service)]
@@ -155,7 +141,7 @@ def get_playground_service(
     session: Annotated[Session, Depends(get_db_session)],
     clock: Annotated[Clock, Depends(get_clock)],
     registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
-    resolver: Annotated[ProviderResolver, Depends(get_provider_resolver)],
+    resolver: Annotated[LLMProviderResolver, Depends(get_provider_resolver)],
 ) -> PlaygroundService:
     return PlaygroundService(session, scope, clock, registry, resolver)
 

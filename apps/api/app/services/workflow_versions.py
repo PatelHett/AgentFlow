@@ -80,7 +80,8 @@ class WorkflowVersionService:
         """Runs the ADR-007 engine with the organization's tools, grants and connections."""
         require(self._scope, Permission.WORKFLOW_READ)
         self._require_workflow(workflow_id)
-        return validate(body.definition, ToolService(self._db, self._scope).validation_context())
+        context = ToolService(self._db, self._scope).validation_context(body.definition)
+        return validate(body.definition, context)
 
 
 def _summary(row: WorkflowVersion) -> VersionSummary:

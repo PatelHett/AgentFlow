@@ -1,13 +1,17 @@
 """Organization-level tool grants (ADR-012) and the tool catalogue the validator and the
 generator see. Registration itself is trusted code (`agentflow_tools.default_tool_registry`)."""
 
+import uuid
+from collections.abc import Mapping
 from functools import lru_cache
+from typing import Any
 
 from sqlalchemy.orm import Session
 
 from agentflow_tools import ToolDescriptor, ToolRegistry, UnknownToolError, default_tool_registry
 from agentflow_tools.validation import tool_infos
 from app.models.enums import ConnectionStatus
+from app.repositories.agents import AgentVersionRepository
 from app.repositories.scoped import (
     AuditLogRepository,
     IntegrationConnectionRepository,
@@ -17,7 +21,12 @@ from app.repositories.scoped import (
 from app.schemas.tools import ToolResponse
 from app.services.authorization import Permission, require
 from app.services.errors import NotFoundError
-from workflow_validation import IntegrationConnection, ValidationContext
+from workflow_validation import (
+    AgentVersionInfo,
+    IntegrationConnection,
+    ValidationContext,
+    agent_version_ids,
+)
 
 
 @lru_cache
@@ -81,9 +90,21 @@ class ToolService:
             self._audit.record("tool.disabled", "tool", details={"tool": name})
             self._db.commit()
 
-    def validation_context(self) -> ValidationContext:
+    def validation_context(self, definition: Mapping[str, Any] | None = None) -> ValidationContext:
         """What the ADR-007 validator and the ADR-009 generator may know: the registered tools,
-        which of them this organization enabled, and the organization's active connections."""
+        which of them this organization enabled, and the organization's active connections. With a
+        ``definition``, also the Agent Versions of this organization its ``agent.run`` nodes name
+        (ADR-019/020); an id of another organization is reported as unknown, never confirmed."""
+        agent_versions: tuple[AgentVersionInfo, ...] | None = None
+        if definition is not None:
+            ids: list[uuid.UUID] = []
+            for raw in agent_version_ids(definition):
+                try:
+                    ids.append(uuid.UUID(raw))
+                except ValueError:
+                    continue
+            known = AgentVersionRepository(self._db, self._scope).existing_ids(ids)
+            agent_versions = tuple(AgentVersionInfo(id=str(i)) for i in ids if i in known)
         connections = IntegrationConnectionRepository(self._db, self._scope).list(limit=1000)
         return ValidationContext(
             connections=tuple(
@@ -94,4 +115,5 @@ class ToolService:
                 if row.status == ConnectionStatus.ACTIVE.value
             ),
             tools=tool_infos(self._registry, self._grants.names()),
+            agent_versions=agent_versions,
         )

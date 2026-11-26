@@ -30,6 +30,7 @@ class Permission(StrEnum):
     AGENT_READ = "agent:read"  # Agents, Agent Versions, history (ADR-020)
     AGENT_WRITE = "agent:write"  # create, edit the Draft, publish, restore, archive, Playground
     AGENT_DELETE = "agent:delete"  # delete an unreferenced Agent (admins and owners only)
+    AGENT_SEPARATION_OVERRIDE = "agent:separation_override"  # ADR-031 override (admins, owners)
     LLM_PROVIDERS_READ = "llm_providers:read"  # list providers (never their keys)
     LLM_PROVIDERS_MANAGE = "llm_providers:manage"  # create, edit, delete, test (admins, owners)
     WEBHOOKS_READ = "webhooks:read"  # see webhooks, never their secret (every role)
@@ -64,6 +65,7 @@ _ADMIN = _WRITE | {
     Permission.TOOLS_MANAGE,
     Permission.APPROVAL_DECIDE,
     Permission.AGENT_DELETE,
+    Permission.AGENT_SEPARATION_OVERRIDE,
     Permission.LLM_PROVIDERS_MANAGE,
     Permission.WEBHOOKS_MANAGE,
 }

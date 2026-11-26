@@ -44,7 +44,7 @@ Limits are validated at save time (API), at publish time (the Draft is re-read) 
 
 Another organization's Agent is a 404 on every route. Create, publish, restore, archive, delete and playground runs are audit-logged with actor and version.
 
-Publish refusal codes: `TOOL_NOT_GRANTED`, `SENSITIVE_TOOL_IN_AUTONOMOUS_MODE`, `DUPLICATE_TOOL`, `MODEL_UNAVAILABLE`, `MODEL_CAPABILITY_MISSING`, `SEPARATION_CHECK_FAILED` (each with the offending tool names; never prompt content).
+Publish refusal codes: `TOOL_NOT_GRANTED`, `SENSITIVE_TOOL_IN_AUTONOMOUS_MODE`, `DUPLICATE_TOOL`, `PROVIDER_NOT_CONFIGURED`, `MODEL_MISSING_CAPABILITY`, `SEPARATION_CHECK_FAILED` (each with the offending tool names; never prompt content).
 
 `GET /organizations/{org}/tools` gained `sensitive` (the backend's definition: `requires_approval` or a per-input `approval_predicate`, e.g. `http.request`), which the UI shows as the per-Tool indicator.
 
@@ -72,12 +72,12 @@ Runtime additions (`packages/agent-runtime`): `AgentConfig.max_tool_calls`, `max
 
 `POST /agents/{id}/playground {input}` runs the **Draft** inside the API process (interactive, bounded by the Agent's limits). It admits the run against the quotas (ADR-017) and creates a normal `workflow_executions` row with `trigger_type = playground`, `agent_id` and no workflow, plus one step carrying the token usage, so it counts toward the same quotas and appears in Execution history. Read-only Tools run for real through `ToolRunner`. A Sensitive Tool is **never** executed: `PlaygroundGateway` records `would_have_called` (tool and arguments), returns a synthetic `not_executed` result to the model and audits the attempt as denied. No Approval is created and there is no route from a schedule or webhook (the schema forbids a `playground` row with a workflow).
 
-## Integration points for sibling ADRs
+## Integration with sibling ADRs (wave 1)
 
-- **ADR-019** owns the `agent.run` node type in the schema and the validator. This ADR fixes the config key `agent_version_id`; the validator must check the version exists in the same organization. Until the type is in the schema the workflow validator rejects it (`UNKNOWN_NODE_TYPE`), so the executor is tested by driving the handler directly.
-- **ADR-023** (organization LLM settings): replace `get_provider_resolver` (API, `apps/api/app/api/agents.py`) and the `FactoryProviderResolver` in `worker.registry.default_registry` with a resolver that implements `ProviderResolver.resolve(organization_id, provider, model) -> ResolvedModel` (provider and model as resolved, capability flags, provider instance).
-- **ADR-031** (untrusted content): replace `get_separation_check` (API) with the real private-data / egress separation check implementing `SeparationCheck(registry, effective_tools) -> list[str]`; any returned problem refuses publish with `SEPARATION_CHECK_FAILED`.
-- **ADR-032**: playground executions have `trigger_type = playground`, `workflow_id = NULL`, `agent_id` set; `ExecutionResponse.workflow_id` is now nullable and carries `agent_id`.
+- **ADR-019**: `agent.run` carries `agent_version_id` and `inputs` (References). `worker.agent_run.AgentVersionExecutor` is ADR-019's `AgentVersionRunner`; the validate endpoint and the worker's plan validation give the validator the organization's Agent Versions (`UNKNOWN_AGENT_VERSION`).
+- **ADR-023**: the model is resolved with `LLMProviderResolver` from a `RequestedProvider(provider, model)`; publish refuses with `PROVIDER_NOT_CONFIGURED` or `MODEL_MISSING_CAPABILITY`.
+- **ADR-031**: publish calls `check_agent_tool_separation` (`SEPARATION_CHECK_FAILED`); `private_egress_override` (Owner/Admin, permission `agent:separation_override`) lets one Agent hold both kinds of Tool and forces an Approval on every egress call; the executor re-checks at run time.
+- **ADR-032**: playground executions have `trigger_type = playground`, `workflow_id = NULL`, `agent_id` set; the Step details carry `agent_version_id`, `settings_snapshot`, `model` and `tool_calls`.
 
 ## UI
 

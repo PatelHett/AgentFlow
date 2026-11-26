@@ -265,6 +265,7 @@ def web_fetch_tool(
         timeout_seconds=policy.total_timeout_seconds + 5.0,
         idempotent=False,
         side_effects="read",
+        egress=True,  # the URL (and the request itself) leaves the platform (ADR-031)
     )
 
 

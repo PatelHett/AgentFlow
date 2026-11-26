@@ -149,6 +149,8 @@ Run on 2026-11-26 in an isolated worktree against the shared dev Postgres (5433)
 
 ## Known limitations
 
+- **Wave 1 integration.** `ToolIdentity.agent_version_id` is now set by ADR-020's `agent.run` executor, so the audit record of a search made by an Agent names the Agent Version. `web.search` declares `egress=True` and its output reaches an Agent in an `<untrusted source="web">` block (ADR-031).
+
 - **Untrusted Content delimiting is not done.** The agent runtime still adds Tool results to the prompt as plain text (ADR-031 owns the delimiters, the neutralising of delimiter text and the injection corpus). `web.search` only labels its output `content_trust: "untrusted"`, caps lengths and strips control characters. `web.search` is also not yet marked as an Egress Tool in the registry (ADR-031 proposes the label).
 - No automated container test with a stub engine; SearXNG is covered by the fake-transport adapter tests and one manual live smoke query. The smoke shows the adapter works today; upstream engines may block or change without notice.
 - The Agent Version is audited only when `ToolIdentity.agent_version_id` is set; ADR-020 must set it. Editor presets are ADR-019's.

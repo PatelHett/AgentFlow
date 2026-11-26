@@ -25,6 +25,7 @@ from agentflow_llm import (
     LayeredProviderResolver,
     LLMConfigurationError,
     LLMProvider,
+    LLMProviderResolver,
     OpenAISettings,
 )
 from app.core.config import Settings, load_settings
@@ -147,19 +148,27 @@ def get_llm_http_client() -> httpx.AsyncClient | None:
     return None
 
 
-def get_llm_provider(
+def get_llm_resolver(
     scope: Annotated[OrgScope, Depends(get_org_scope)],
     session: Annotated[Session, Depends(get_db_session)],
     cipher: Annotated[CredentialCipher | None, Depends(get_cipher)],
     settings: Annotated[OpenAISettings, Depends(get_llm_settings)],
     http: Annotated[httpx.AsyncClient | None, Depends(get_llm_http_client)],
+) -> LLMProviderResolver:
+    """ADR-023's layered resolver for this organization (Agent config, organization default,
+    environment). The Agent publish path and the Playground (ADR-020) depend on it."""
+    return LayeredProviderResolver(
+        DatabaseOrganizationProviderSource(session, scope, cipher), settings, http_client=http
+    )
+
+
+def get_llm_provider(
+    scope: Annotated[OrgScope, Depends(get_org_scope)],
+    resolver: Annotated[LLMProviderResolver, Depends(get_llm_resolver)],
 ) -> LLMProvider | None:
     """The provider for this organization: Agent config (none for the generator), then the
     organization default, then the environment (ADR-023). None when nothing is configured; the
     service answers 503 after authorizing the caller."""
-    resolver = LayeredProviderResolver(
-        DatabaseOrganizationProviderSource(session, scope, cipher), settings, http_client=http
-    )
     try:
         return resolver.resolve_llm_provider(scope.organization_id).provider
     except LLMConfigurationError:

@@ -85,6 +85,16 @@ class AgentVersionRepository(AppendOnlyRepository[AgentVersion]):
         )
         return self.session.scalars(query).all()
 
+    def existing_ids(self, ids: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+        """Which of these Agent Versions exist in this organization (others are not revealed)."""
+        if not ids:
+            return set()
+        return set(
+            self.session.scalars(
+                self._scoped().where(AgentVersion.id.in_(ids)).with_only_columns(AgentVersion.id)
+            )
+        )
+
     def count(self, agent_id: uuid.UUID) -> int:
         return (
             self.session.scalar(

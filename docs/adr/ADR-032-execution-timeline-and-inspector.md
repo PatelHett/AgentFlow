@@ -244,6 +244,8 @@ Actual runs on the implementation branch (Postgres on localhost:5433, throwaway 
 
 ## Known limitations
 
+- **Wave 1 integration.** The `playground` trigger type exists (ADR-020 migration `0011`); the API test and the e2e fixture insert real Playground-shaped rows (Agent, no Workflow) instead of lifting the check. The `agent.run` executor writes `tool_calls`, `agent_version_id`, `settings_snapshot` and `model` into Step details. `tool_calls` carry no `result` or `duration_ms` yet (the runtime's audit record has neither).
+
 - Join rendering (policy and incoming-path outcomes) and indenting skipped rows under their Branch are not built: no Step records that data yet (ADR-024). Parallel grouping is by overlapping time spans, a heuristic until the worker records groups.
 - The For-Each rendering is verified only against fixtures of the future shape; no real For-Each Execution exists.
 - Tool-call records are not written by the worker yet (Agents have no Tools until ADR-019/020), so the Tool calls tab is verified against fixtures only. The provider name is not recorded anywhere, the Usage tab says "Not recorded".

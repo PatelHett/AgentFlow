@@ -32,6 +32,7 @@ from agentflow_llm.openai_compatible import OpenAICompatibleConfig, OpenAICompat
 from agentflow_llm.openai_provider import OpenAIProvider
 from agentflow_llm.provider import LLMProvider
 from agentflow_llm.resolution import (
+    FactoryProviderResolver,
     LayeredProviderResolver,
     LLMProviderResolver,
     OrganizationProviderSource,
@@ -46,6 +47,7 @@ from agentflow_llm.settings import OpenAISettings
 __all__ = [
     "Capability",
     "DEFAULT_MODEL_REGISTRY",
+    "FactoryProviderResolver",
     "LLMProviderResolver",
     "LayeredProviderResolver",
     "ModelCapabilities",

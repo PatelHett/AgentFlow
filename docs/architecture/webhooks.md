@@ -4,16 +4,16 @@ An outside system starts a Workflow by sending a signed JSON request to an ungue
 
 ## Pieces
 
-| Piece               | Where                                                                                                                |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Node type           | `trigger.webhook` (`workflow_schema.models.WebhookTriggerNode`): no inputs, one output port `payload` (object)       |
-| Tables              | `webhooks`, `webhook_deliveries`, `workflow_executions.webhook_id` (migration `0012`)                                |
-| Signing and payload | `app/services/webhook_signing.py` (pure functions)                                                                   |
-| Management          | `app/services/webhooks.py`, `app/api/webhooks.py` (`/organizations/{org}/webhooks`)                                  |
-| Delivery            | `app/services/webhook_delivery.py`, `POST /hooks/{public_id}` in `app/api/webhooks.py`                               |
-| Start               | `ExecutionService.launch(webhook_id=..., before_commit=...)`: trigger type `webhook`, no creator, system audit actor |
-| Worker              | `trigger.webhook` handler: output `{"payload": <body>, "content_trust": "untrusted"}`                                |
-| Local helper        | `scripts/send-webhook.sh`, `make webhook-send`                                                                       |
+| Piece               | Where                                                                                                                                                                                                    |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node type           | `trigger.webhook` (`workflow_schema.models.WebhookTriggerNode`): no inputs, one output port `payload` (object)                                                                                           |
+| Tables              | `webhooks`, `webhook_deliveries`, `workflow_executions.webhook_id` (migration `0012`)                                                                                                                    |
+| Signing and payload | `app/services/webhook_signing.py` (pure functions)                                                                                                                                                       |
+| Management          | `app/services/webhooks.py`, `app/api/webhooks.py` (`/organizations/{org}/webhooks`)                                                                                                                      |
+| Delivery            | `app/services/webhook_delivery.py`, `POST /hooks/{public_id}` in `app/api/webhooks.py`                                                                                                                   |
+| Start               | `ExecutionService.launch(webhook_id=..., before_commit=...)`: trigger type `webhook`, no creator, system audit actor                                                                                     |
+| Worker              | `trigger.webhook` handler: output `{"payload": <body>, "content_trust": "untrusted", "content_source": "webhook"}`; an Agent that receives it gets it in an ADR-031 `<untrusted source="webhook">` block |
+| Local helper        | `scripts/send-webhook.sh`, `make webhook-send`                                                                                                                                                           |
 
 ## Request processing
 

@@ -12,14 +12,18 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from agentflow_tools import ToolRegistry
+from agentflow_llm import (
+    Capability,
+    LLMCapabilityError,
+    LLMConfigurationError,
+    LLMProviderResolver,
+    RequestedProvider,
+)
+from agentflow_tools import ToolRegistry, check_agent_tool_separation
 from agentflow_tools.agent_config import (
     MAX_AGENTS_PER_ORGANIZATION,
     AgentLimits,
     AgentSettings,
-    ProviderResolver,
-    ProviderUnavailableError,
-    SeparationCheck,
     effective_tools,
     sensitive_tools,
 )
@@ -71,6 +75,7 @@ def _for_display(row: AgentDefinition) -> AgentSettings:
             allowed_tools=[],
             limits=AgentLimits(),
             execution_mode="approval",
+            private_egress_override=False,
         )
 
 
@@ -87,14 +92,12 @@ class AgentService:
         session: Session,
         scope: OrgScope,
         registry: ToolRegistry,
-        resolver: ProviderResolver,
-        separation_check: SeparationCheck,
+        resolver: LLMProviderResolver,
     ) -> None:
         self._db = session
         self._scope = scope
         self._registry = registry
         self._resolver = resolver
-        self._separation = separation_check
         self._agents = AgentRepository(session, scope)
         self._versions = AgentVersionRepository(session, scope)
         self._grants = ToolGrantRepository(session, scope)
@@ -176,7 +179,9 @@ class AgentService:
         version = self._versions.by_number(agent_id, number)
         if version is None:
             raise NotFoundError("agent version")
-        self._write_draft(row, _version_settings(version.config))
+        restored = _version_settings(version.config)
+        self._check_override(restored)
+        self._write_draft(row, restored)
         self._audit.record(
             "agent.restored", "agent", resource_id=row.id, details={"version": number}
         )
@@ -232,21 +237,27 @@ class AgentService:
                     "Autonomous mode cannot use a Sensitive Tool: switch mode or remove it",
                     risky,
                 )
-        try:
-            resolved = self._resolver.resolve(
-                self._scope.organization_id, settings.provider, settings.model
+        needs = [Capability.JSON_OUTPUT, *([Capability.TOOL_CALLING] if tools else [])]
+        try:  # ADR-023: Agent Version model fields -> RequestedProvider
+            self._resolver.resolve_llm_provider(
+                self._scope.organization_id,
+                RequestedProvider(provider=settings.provider, model=settings.model),
+                needs=needs,
             )
-        except ProviderUnavailableError:
+        except LLMCapabilityError as exc:
             raise AgentPublishError(
-                "MODEL_UNAVAILABLE", "the model provider or model does not exist"
+                "MODEL_MISSING_CAPABILITY",
+                f"the model lacks a required capability: {', '.join(exc.missing)}",
             ) from None
-        if not resolved.structured_output or (tools and not resolved.tool_calling):
+        except LLMConfigurationError:
             raise AgentPublishError(
-                "MODEL_CAPABILITY_MISSING", "the model lacks tool calling or structured output"
-            )
-        problems = self._separation(self._registry, effective)  # ADR-031 hook
-        if problems:
-            raise AgentPublishError("SEPARATION_CHECK_FAILED", "; ".join(problems), effective)
+                "PROVIDER_NOT_CONFIGURED", "the model provider is not configured"
+            ) from None
+        decision = check_agent_tool_separation(  # ADR-031
+            [self._registry.get(name) for name in effective], settings.private_egress_override
+        )
+        if not decision.allowed:
+            raise AgentPublishError("SEPARATION_CHECK_FAILED", decision.reason or "", effective)
 
     # -- archive and delete -------------------------------------------------------------------
 
@@ -285,7 +296,12 @@ class AgentService:
             raise NotFoundError("agent")
         return row
 
+    def _check_override(self, body: AgentSettings) -> None:
+        if body.private_egress_override:  # ADR-031: only an Owner or Admin may set the override
+            require(self._scope, Permission.AGENT_SEPARATION_OVERRIDE)
+
     def _check_tools_exist(self, body: AgentSettings) -> None:
+        self._check_override(body)
         known = set(self._registry.names())
         unknown = sorted({t for t in body.allowed_tools if t not in known})
         if unknown:

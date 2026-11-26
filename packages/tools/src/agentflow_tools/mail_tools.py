@@ -188,6 +188,7 @@ def mailbox_read_tool() -> ToolSpec:
         timeout_seconds=60,
         connection_kind="mail",
         side_effects="read",
+        private_data=True,  # Mailbox content is Private Data (ADR-031)
     )
 
 

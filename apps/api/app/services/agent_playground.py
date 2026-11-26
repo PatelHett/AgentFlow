@@ -28,6 +28,12 @@ from agentflow_agents import (
     ToolDecision,
 )
 from agentflow_execution import ErrorType
+from agentflow_llm import (
+    LLMCapabilityError,
+    LLMConfigurationError,
+    LLMProviderResolver,
+    RequestedProvider,
+)
 from agentflow_tools import (
     AuditEntry,
     ToolError,
@@ -35,13 +41,9 @@ from agentflow_tools import (
     ToolRegistry,
     ToolRequest,
     ToolRunner,
+    check_agent_tool_separation,
 )
-from agentflow_tools.agent_config import (
-    AgentSettings,
-    ProviderResolver,
-    ProviderUnavailableError,
-    effective_tools,
-)
+from agentflow_tools.agent_config import AgentSettings, effective_tools
 from app.models import AgentDefinition
 from app.models.enums import ActorType, ExecutionStatus, StepStatus, TriggerType
 from app.repositories.agents import AgentRepository
@@ -113,15 +115,25 @@ class PlaygroundGateway:
     """The ``ToolGateway`` of a Playground run. Sensitivity comes from the trusted registration
     (``ToolRunner.needs_approval``), never from the prompt."""
 
-    def __init__(self, runner: ToolRunner, identity: ToolIdentity) -> None:
+    def __init__(
+        self, runner: ToolRunner, identity: ToolIdentity, *, force_egress_approval: bool = False
+    ) -> None:
         self._runner = runner
         self._identity = identity
+        # ADR-031: with the separation override every egress call is a call that needs approval,
+        # so the Playground records it as would-have-called instead of sending anything out
+        self._force_egress_approval = force_egress_approval
         self.would_have_called: list[WouldHaveCalled] = []
         self._skipped: set[int] = set()  # ids of ToolCall objects that were not executed
 
     def _request(self, agent: str, call: ToolCall) -> ToolRequest:
         identity = dataclasses.replace(self._identity, actor="agent", node_id=agent)
-        return ToolRequest(tool=call.tool, arguments=dict(call.arguments), identity=identity)
+        return ToolRequest(
+            tool=call.tool,
+            arguments=dict(call.arguments),
+            identity=identity,
+            force_egress_approval=self._force_egress_approval,
+        )
 
     def executed(self, call: ToolCall) -> bool:
         return id(call) not in self._skipped
@@ -172,7 +184,7 @@ class PlaygroundService:
         scope: OrgScope,
         clock: Clock,
         registry: ToolRegistry,
-        resolver: ProviderResolver,
+        resolver: LLMProviderResolver,
     ) -> None:
         self._db = session
         self._scope = scope
@@ -194,14 +206,22 @@ class PlaygroundService:
         if row is None:
             raise NotFoundError("agent")
         settings = self._settings(row)
-        try:
-            resolved = self._resolver.resolve(
-                self._scope.organization_id, settings.provider, settings.model
+        try:  # ADR-023: the Agent's model fields -> RequestedProvider
+            resolved = self._resolver.resolve_llm_provider(
+                self._scope.organization_id,
+                RequestedProvider(provider=settings.provider, model=settings.model),
             )
-        except ProviderUnavailableError:
-            raise UnprocessableError("the model provider or model does not exist") from None
-        if resolved.llm is None:
-            raise PlaygroundUnavailableError
+        except LLMCapabilityError:
+            raise UnprocessableError("the model lacks a required capability") from None
+        except LLMConfigurationError:
+            raise PlaygroundUnavailableError from None
+        granted = self._grants.names()
+        effective = effective_tools(settings.allowed_tools, granted)
+        separation = check_agent_tool_separation(
+            [self._registry.get(name) for name in effective], settings.private_egress_override
+        )
+        if not separation.allowed:  # the saved Draft is checked again, as at publish
+            raise UnprocessableError(separation.reason or "tools cannot be combined")
         self._quotas.admit_execution()  # the same quotas as any Execution (ADR-017)
 
         started = self._clock()
@@ -217,10 +237,8 @@ class PlaygroundService:
             started_at=started,
             created_by_id=self._scope.user_id,
         )
-        granted = self._grants.names()
-        effective = effective_tools(settings.allowed_tools, granted)
         snapshot: dict[str, Any] = {
-            "provider": resolved.provider,
+            "provider": resolved.provider_name,
             "model": resolved.model,
             "temperature": settings.temperature,
             "limits": settings.limits.model_dump(),
@@ -241,6 +259,7 @@ class PlaygroundService:
                 actor_user_id=self._scope.user_id,
                 authorized_tools=frozenset(settings.allowed_tools),
             ),
+            force_egress_approval=separation.force_egress_approval,
         )
         limits = settings.limits
         agent = Agent(
@@ -257,7 +276,7 @@ class PlaygroundService:
                 max_tool_calls=limits.max_tool_calls,
                 max_retries=limits.max_retries,
             ),
-            provider=resolved.llm,
+            provider=resolved.provider,
             gateway=gateway,
             input_schema=_AgentInput,
             output_schema=_AgentOutput,
