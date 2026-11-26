@@ -7,6 +7,7 @@ from app.services.agent_errors import (
     AgentInUseError,
     AgentPublishError,
     DraftConflictError,
+    PlaygroundUnavailableError,
     PreconditionRequiredError,
 )
 from app.services.errors import (
@@ -147,6 +148,12 @@ async def _agent_publish_refused(request: Request, exc: Exception) -> JSONRespon
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DraftConflictError, _draft_conflict)
     app.add_exception_handler(AgentInUseError, _agent_in_use)
+    app.add_exception_handler(
+        PlaygroundUnavailableError,
+        _fixed_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "the Playground is unavailable: no LLM provider"
+        ),
+    )
     app.add_exception_handler(AgentPublishError, _agent_publish_refused)
     app.add_exception_handler(
         PreconditionRequiredError,

@@ -13,15 +13,25 @@ from agentflow_tools.agent_config import (
     SeparationCheck,
     permissive_separation_check,
 )
-from app.api.dependencies import get_db_session, get_llm_provider, get_org_scope
+from app.api.dependencies import (
+    get_clock,
+    get_db_session,
+    get_llm_provider,
+    get_org_scope,
+    get_trace_id,
+)
 from app.repositories.scoped import OrgScope
 from app.schemas.agents import (
     AgentResponse,
     AgentVersionResponse,
+    PlaygroundRequest,
+    PlaygroundResponse,
     PublishRequest,
 )
 from app.services.agent_errors import PreconditionRequiredError
+from app.services.agent_playground import PlaygroundService
 from app.services.agents import VERSION_PAGE, AgentService
+from app.services.auth import Clock
 from app.services.tools import registered_tools
 
 router = APIRouter(prefix="/organizations/{organization_id}/agents", tags=["agents"])
@@ -138,3 +148,24 @@ def archive_agent(agent_id: uuid.UUID, service: ServiceDep) -> AgentResponse:
 def delete_agent(agent_id: uuid.UUID, service: ServiceDep) -> Response:
     service.delete(agent_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+def get_playground_service(
+    scope: Annotated[OrgScope, Depends(get_org_scope)],
+    session: Annotated[Session, Depends(get_db_session)],
+    clock: Annotated[Clock, Depends(get_clock)],
+    registry: Annotated[ToolRegistry, Depends(get_tool_registry)],
+    resolver: Annotated[ProviderResolver, Depends(get_provider_resolver)],
+) -> PlaygroundService:
+    return PlaygroundService(session, scope, clock, registry, resolver)
+
+
+@router.post("/{agent_id}/playground", response_model=PlaygroundResponse)
+def run_playground(
+    agent_id: uuid.UUID,
+    body: PlaygroundRequest,
+    service: Annotated[PlaygroundService, Depends(get_playground_service)],
+    trace_id: Annotated[str, Depends(get_trace_id)],
+) -> PlaygroundResponse:
+    """Run the Draft against a test input. Sensitive Tools are never executed."""
+    return service.run(agent_id, body.input, trace_id)

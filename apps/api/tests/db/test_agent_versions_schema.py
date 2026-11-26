@@ -13,13 +13,14 @@ CONFIG = '{"system_prompt": "p", "model": "m"}'
 
 
 def _version(session: Session, org: uuid.UUID, agent: uuid.UUID, number: int) -> uuid.UUID:
-    return session.execute(
+    version_id: uuid.UUID = session.execute(
         text(
             "insert into agent_versions (organization_id, agent_id, version, config) "
             "values (:o, :a, :n, cast(:c as jsonb)) returning id"
         ),
         {"o": org, "a": agent, "n": number, "c": CONFIG},
     ).scalar_one()
+    return version_id
 
 
 @pytest.mark.parametrize(

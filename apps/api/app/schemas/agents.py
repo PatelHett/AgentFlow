@@ -59,6 +59,7 @@ class PlaygroundResponse(BaseModel):
     status: str  # COMPLETED | FAILED
     output: dict[str, Any] | None
     error: str | None
+    error_type: str | None = None
     tool_calls: list[PlaygroundToolCall]
     would_have_called: list[WouldHaveCalled]
     settings_snapshot: dict[str, Any]

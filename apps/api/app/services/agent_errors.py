@@ -23,3 +23,7 @@ class AgentPublishError(Exception):
         super().__init__(message)
         self.code = code
         self.tools = tools or []
+
+
+class PlaygroundUnavailableError(Exception):
+    """No LLM provider is configured on this server: HTTP 503."""

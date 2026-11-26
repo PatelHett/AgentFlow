@@ -41,8 +41,9 @@ class StepResponse(BaseModel):
 
 class ExecutionResponse(BaseModel):
     id: uuid.UUID
-    workflow_id: uuid.UUID
-    workflow_version_id: uuid.UUID
+    workflow_id: uuid.UUID | None  # None only for a Playground run (ADR-020)
+    workflow_version_id: uuid.UUID | None
+    agent_id: uuid.UUID | None = None  # set only for a Playground run
     trigger_type: str
     temporal_workflow_id: str
     status: str
