@@ -9,10 +9,10 @@ from sqlalchemy import Engine, create_engine
 
 from agentflow_execution import connect
 from agentflow_execution.json_logging import configure_logging
-from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
 from agentflow_tools import ToolRunner
 from worker.config import WorkerSettings, load_worker_settings
 from worker.connectivity import wait_for_tcp
+from worker.llm_wiring import build_llm_resolver, environment_provider
 from worker.postgres_store import PostgresExecutionStore
 from worker.reconcile import reconcile_forever
 from worker.registry import NodeRegistry, default_registry
@@ -20,10 +20,6 @@ from worker.runtime import build_worker
 from worker.tool_wiring import build_tool_runner
 
 logger = logging.getLogger("agentflow.worker")
-
-
-def openai_provider() -> LLMProvider:
-    return OpenAIProvider(OpenAISettings())
 
 
 async def serve(
@@ -77,8 +73,10 @@ def main() -> None:
         raise SystemExit("AGENTFLOW_DATABASE_URL is not set")
     wait_for_tcp(settings.temporal_address, timeout_seconds=60.0)
     engine = create_engine(settings.database_url, pool_pre_ping=True)
-    tools = build_tool_runner(engine, settings, openai_provider)
-    asyncio.run(serve(settings, default_registry(openai_provider, tools), tools, engine))
+    tools = build_tool_runner(engine, settings, environment_provider)
+    asyncio.run(serve(settings, default_registry(
+            environment_provider, tools, resolver=build_llm_resolver(engine, settings)
+        ), tools, engine))
 
 
 if __name__ == "__main__":

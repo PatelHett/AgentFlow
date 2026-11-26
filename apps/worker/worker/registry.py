@@ -24,7 +24,7 @@ from agentflow_agents import (
     ToolDecision,
 )
 from agentflow_execution import ErrorType
-from agentflow_llm import LLMError, LLMProvider
+from agentflow_llm import LLMError, LLMProvider, LLMProviderResolver, RequestedProvider
 from agentflow_tools import (
     ApprovalGrant,
     ToolError,
@@ -192,7 +192,9 @@ def _failed_usage(exc: Exception) -> dict[str, Any] | None:
     return _usage_details(state.usage) if state is not None and state.usage.llm_calls else None
 
 
-def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandler:
+def make_agent_handler(
+    provider_factory: Callable[[], LLMProvider], resolver: LLMProviderResolver | None = None
+) -> NodeHandler:
     """LLM reasoning (LangGraph via ``agentflow_agents``) runs only inside this handler, which
     only ever runs inside a Temporal activity. Tools arrive with ADR-012: until then the agent
     has none, so the gateway denies everything."""
@@ -200,6 +202,20 @@ def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandl
     async def agent_handler(ctx: NodeContext) -> NodeResult:
         prompt = ctx.node.config.get("prompt")
         model = ctx.node.config.get("model")
+        provider_name = ctx.node.config.get("provider")
+        resolved_details: dict[str, Any] = {}
+        if resolver is None:
+            provider = provider_factory()
+        else:  # Agent config, then organization default, then environment
+            resolved = resolver.resolve_llm_provider(
+                ctx.organization_id,
+                RequestedProvider(
+                    provider=provider_name if isinstance(provider_name, str) else None,
+                    model=model if isinstance(model, str) else None,
+                ),
+            )
+            provider = resolved.provider
+            resolved_details = {"llm_provider": resolved.provider_name, "llm_model": resolved.model}
         agent = Agent(
             config=AgentConfig(
                 name=ctx.node.id,
@@ -208,7 +224,7 @@ def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandl
                 allowed_tools=[],
                 model=model if isinstance(model, str) else None,
             ),
-            provider=provider_factory(),
+            provider=provider,
             gateway=_NoToolsGateway(),
             input_schema=_AgentInput,
             output_schema=_AgentOutput,
@@ -225,7 +241,10 @@ def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandl
             raise NodeExecutionError(
                 ErrorType.AGENT_FAILED, str(exc), details=_failed_usage(exc)
             ) from exc
-        return NodeResult(output=result.output.model_dump(), details=_usage_details(result.usage))
+        return NodeResult(
+            output=result.output.model_dump(),
+            details={**_usage_details(result.usage), **resolved_details},
+        )
 
     return agent_handler
 
@@ -318,14 +337,16 @@ def make_tool_handler(runner: ToolRunner) -> NodeHandler:
 
 
 def default_registry(
-    provider_factory: Callable[[], LLMProvider], tools: ToolRunner | None = None
+    provider_factory: Callable[[], LLMProvider],
+    tools: ToolRunner | None = None,
+    resolver: LLMProviderResolver | None = None,
 ) -> NodeRegistry:
     registry = NodeRegistry()
     registry.register("trigger.manual", trigger_handler)
     registry.register("trigger.schedule", trigger_handler)
     registry.register("action.transform", transform_handler)
     registry.register("condition.branch", branch_handler)
-    registry.register("agent.llm", make_agent_handler(provider_factory))
+    registry.register("agent.llm", make_agent_handler(provider_factory, resolver))
     registry.register("approval.human", approval_handler)
     if tools is not None:
         registry.register("action.tool", make_tool_handler(tools))
