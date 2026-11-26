@@ -117,6 +117,7 @@ class ExecutionStore(Protocol):
         node_id: str,
         attempt: int,
         step_input: dict[str, Any],
+        details: dict[str, Any] | None = None,
     ) -> None: ...
 
     def complete_step(
@@ -158,8 +159,25 @@ class ExecutionStore(Protocol):
         ...
 
     def record_skipped(
-        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_ids: list[str]
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_ids: list[str],
+        reasons: dict[str, str] | None = None,
+        structure: dict[str, Any] | None = None,
     ) -> None: ...
+
+    def step_id(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str
+    ) -> uuid.UUID | None:
+        """The id of a node's latest Step row (ADR-024: ``parent_step_id`` of its body Steps)."""
+        ...
+
+    def load_item(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str, index: int
+    ) -> Any:  # noqa: ANN401
+        """Element ``index`` of the list a For-Each Step stored in its input (ADR-024)."""
+        ...
 
 
 class ApprovalStore(Protocol):

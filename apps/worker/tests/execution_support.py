@@ -125,6 +125,7 @@ class InMemoryExecutionStore:
     finish_calls: int = 0
     approvals: dict[uuid.UUID, ApprovalRow] = field(default_factory=dict)
     created: dict[uuid.UUID, dt.datetime] = field(default_factory=dict)
+    step_ids: dict[tuple[uuid.UUID, str], uuid.UUID] = field(default_factory=dict)
 
     def add_version(
         self,
@@ -194,9 +195,13 @@ class InMemoryExecutionStore:
         node_id: str,
         attempt: int,
         step_input: dict[str, Any],
+        details: dict[str, Any] | None = None,
     ) -> None:
         self._status(execution_id)
-        self.steps[(execution_id, node_id, attempt)] = StepRow(StepStatus.RUNNING, step_input)
+        self.steps[(execution_id, node_id, attempt)] = StepRow(
+            StepStatus.RUNNING, step_input, details=details
+        )
+        self.step_ids.setdefault((execution_id, node_id), uuid.uuid4())
 
     def complete_step(
         self,
@@ -252,10 +257,31 @@ class InMemoryExecutionStore:
                 row.status, row.error = status, error
 
     def record_skipped(
-        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_ids: list[str]
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_ids: list[str],
+        reasons: dict[str, str] | None = None,
+        structure: dict[str, Any] | None = None,
     ) -> None:
         for node_id in node_ids:
-            self.steps.setdefault((execution_id, node_id, 1), StepRow(StepStatus.SKIPPED))
+            reason = (reasons or {}).get(node_id, "branch not taken")
+            self.steps.setdefault(
+                (execution_id, node_id, 1),
+                StepRow(StepStatus.SKIPPED, details={"skip_reason": reason, **(structure or {})}),
+            )
+
+    def step_id(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str
+    ) -> uuid.UUID | None:
+        return self.step_ids.get((execution_id, node_id))
+
+    def load_item(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str, index: int
+    ) -> Any:  # noqa: ANN401
+        attempts = sorted(a for (e, n, a) in self.steps if e == execution_id and n == node_id)
+        row = self.steps[(execution_id, node_id, attempts[-1])]
+        return ((row.input or {}).get("items") or [])[index]
 
     # --- ApprovalStore port (ADR-014) ----------------------------------------------------------
 

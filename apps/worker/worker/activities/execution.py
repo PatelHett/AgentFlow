@@ -31,6 +31,10 @@ from worker.messages import (
     BeginInput,
     CloseStepsInput,
     FinishInput,
+    ForEachFinishInput,
+    ForEachStartInput,
+    ForEachStarted,
+    IterationInfo,
     NodeOutcome,
     NodeRunInput,
     PlanInput,
@@ -41,6 +45,7 @@ from worker.messages import (
 )
 from worker.plan import ExecutionPlan, build_plan
 from worker.reconcile import reconcile_open_executions
+from worker.references import _MISSING, ReferenceScope, resolve_argument
 from worker.registry import NodeContext, NodeRegistry
 from worker.store import StepStatus, WorkerStore
 from workflow_validation import (
@@ -62,11 +67,25 @@ RECORD_SKIPPED = "record_skipped_steps"
 REQUEST_APPROVAL = "request_approval"
 SETTLE_APPROVAL = "settle_approval"
 RECONCILE = "reconcile_executions"
+START_FOR_EACH = "start_for_each"
+FINISH_FOR_EACH = "finish_for_each"
+MAX_ITEM_BYTES = 256 * 1024  # ADR-024: one For-Each element handed to an activity
 DEFAULT_APPROVAL_TTL_SECONDS = 24 * 3600
 
 
 def _error(error_type: ErrorType, message: str) -> dict[str, Any]:
     return {"type": error_type.value, "message": message}
+
+
+def _structure(iteration: IterationInfo | None) -> dict[str, Any]:
+    """The Step ``details`` that place a body Step inside its For-Each (ADR-024)."""
+    if iteration is None:
+        return {}
+    return {
+        "parent_step_id": str(iteration.parent_step_id) if iteration.parent_step_id else None,
+        "iteration_index": iteration.index,
+        "iteration_total": iteration.total,
+    }
 
 
 class ExecutionActivities:
@@ -90,6 +109,8 @@ class ExecutionActivities:
             self.finish_execution,
             self.close_open_steps,
             self.record_skipped_steps,
+            self.start_for_each,
+            self.finish_for_each,
             self.request_approval,
             self.settle_approval,
             self.reconcile_executions,
@@ -197,8 +218,9 @@ class ExecutionActivities:
 
     async def _execute_node(self, data: NodeRunInput) -> NodeOutcome:
         org, execution_id, node = data.ref.organization_id, data.ref.execution_id, data.node
+        key = data.step_key or node.id  # a body Step is `<for_each>[<i>]/<node>` (ADR-024)
         attempt = activity.info().attempt
-        stored = await asyncio.to_thread(self._store.completed_step, org, execution_id, node.id)
+        stored = await asyncio.to_thread(self._store.completed_step, org, execution_id, key)
         if stored is not None:  # result of an earlier delivery was lost: do not run it again
             branch = (stored.details or {}).get("branch")
             return NodeOutcome(output=stored.output, branch=branch)
@@ -209,13 +231,32 @@ class ExecutionActivities:
                 self._store.close_open_steps,
                 org,
                 execution_id,
-                node.id,
+                key,
                 StepStatus.FAILED,
                 abandoned,
             )
-        step_input = {"input": data.trigger_input, "upstream": data.upstream}
+        item: Any = _MISSING
+        upstream = data.upstream
+        structure = _structure(data.iteration)
+        if data.item_ref is not None:
+            item = await asyncio.to_thread(
+                self._store.load_item,
+                org,
+                execution_id,
+                data.item_ref.step_key,
+                data.item_ref.index,
+            )
+            if data.iteration is not None and data.iteration.is_entry:
+                # the body entry receives the element as its upstream data (read from the store)
+                upstream = {
+                    data.iteration.for_each_id: {
+                        "item": item,
+                        "item_index": data.iteration.index,
+                    }
+                }
+        step_input = {"input": data.trigger_input, "upstream": upstream}
         await asyncio.to_thread(
-            self._store.begin_step, org, execution_id, node.id, attempt, step_input
+            self._store.begin_step, org, execution_id, key, attempt, step_input, structure or None
         )
         fields = {
             "execution_id": str(execution_id),
@@ -230,18 +271,21 @@ class ExecutionActivities:
             execution_id=execution_id,
             node=node,
             trigger_input=data.trigger_input,
-            upstream=data.upstream,
+            upstream=upstream,
             referenced=data.referenced,
             attempt=attempt,
             trace_id=data.ref.trace_id,
             approval_request_id=data.approval_request_id,
+            item=item,
+            item_index=data.item_ref.index if data.item_ref is not None else None,
+            join=data.join,
         )
         try:
             result = await self._registry.handler(node.type)(context)
         except ApprovalNeededError as paused:
             node_log.info("node waiting for approval", extra={"fields": fields})
             # Not a failure: the step waits for a person; the workflow takes it from here.
-            await asyncio.to_thread(self._store.wait_step, org, execution_id, node.id, attempt)
+            await asyncio.to_thread(self._store.wait_step, org, execution_id, key, attempt)
             return NodeOutcome(output={}, approval=paused.needed)
         except NodeExecutionError as failure:
             node_log.warning(
@@ -250,10 +294,12 @@ class ExecutionActivities:
             )
             error = _error(failure.error_type, str(failure))
             consumed = {**failure.details} if failure.details else None
+            if structure:
+                consumed = {**(consumed or {}), **structure}
             if consumed is not None and data.ref.trace_id is not None:
                 consumed["trace_id"] = data.ref.trace_id
             await asyncio.to_thread(
-                self._store.fail_step, org, execution_id, node.id, attempt, error, consumed
+                self._store.fail_step, org, execution_id, key, attempt, error, consumed
             )
             raise ApplicationError(
                 str(failure),
@@ -267,7 +313,7 @@ class ExecutionActivities:
             )
             error = _error(ErrorType.ACTIVITY_FAILED, f"{type(exc).__name__}: {exc}")
             await asyncio.to_thread(
-                self._store.fail_step, org, execution_id, node.id, attempt, error
+                self._store.fail_step, org, execution_id, key, attempt, error, structure or None
             )
             raise ApplicationError(
                 error["message"],
@@ -283,12 +329,12 @@ class ExecutionActivities:
                 f"node output is {size} bytes; the limit is {MAX_PAYLOAD_BYTES}",
             )
             await asyncio.to_thread(
-                self._store.fail_step, org, execution_id, node.id, attempt, error
+                self._store.fail_step, org, execution_id, key, attempt, error, structure or None
             )
             raise ApplicationError(
                 error["message"], type=ErrorType.PAYLOAD_TOO_LARGE.value, non_retryable=True
             )
-        details = {**(result.details or {})}
+        details = {**(result.details or {}), **structure}
         if data.ref.trace_id is not None:
             details["trace_id"] = data.ref.trace_id
         if result.branch is not None:
@@ -297,7 +343,7 @@ class ExecutionActivities:
             self._store.complete_step,
             org,
             execution_id,
-            node.id,
+            key,
             attempt,
             result.output,
             details or None,
@@ -336,6 +382,117 @@ class ExecutionActivities:
             data.ref.organization_id,
             data.ref.execution_id,
             data.node_ids,
+            data.reasons or None,
+            _structure(data.iteration) or None,
+        )
+
+    @activity.defn(name=START_FOR_EACH)
+    async def start_for_each(self, data: ForEachStartInput) -> ForEachStarted:
+        """ADR-024: open the For-Each Step, resolve ``items`` and enforce the caps before any
+        item runs. The elements are stored in the Step's input and read back by the body
+        activities, so large item data never enters workflow history."""
+        org, execution_id, node = data.ref.organization_id, data.ref.execution_id, data.node
+        attempt = activity.info().attempt
+        structure = _structure(data.iteration)
+        item: Any = _MISSING
+        if data.item_ref is not None:
+            item = await asyncio.to_thread(
+                self._store.load_item,
+                org,
+                execution_id,
+                data.item_ref.step_key,
+                data.item_ref.index,
+            )
+        scope = ReferenceScope(
+            trigger_input=data.trigger_input,
+            nodes=data.referenced,
+            port_types=node.port_types,
+            item=item,
+        )
+        step_input: dict[str, Any] = {"input": data.trigger_input, "upstream": data.upstream}
+        await asyncio.to_thread(
+            self._store.begin_step,
+            org,
+            execution_id,
+            data.step_key,
+            attempt,
+            step_input,
+            structure or None,
+        )
+        try:
+            items = self._for_each_items(node, scope)
+        except NodeExecutionError as failure:
+            await asyncio.to_thread(
+                self._store.fail_step,
+                org,
+                execution_id,
+                data.step_key,
+                attempt,
+                _error(failure.error_type, str(failure)),
+                structure or None,
+            )
+            raise ApplicationError(
+                str(failure), type=failure.error_type.value, non_retryable=True
+            ) from failure
+        await asyncio.to_thread(
+            self._store.begin_step,
+            org,
+            execution_id,
+            data.step_key,
+            attempt,
+            {**step_input, "items": items},
+            {**structure, "for_each": {"count": len(items)}},
+        )
+        step_id = await asyncio.to_thread(self._store.step_id, org, execution_id, data.step_key)
+        return ForEachStarted(count=len(items), step_id=step_id, attempt=attempt)
+
+    @staticmethod
+    def _for_each_items(node: Any, scope: ReferenceScope) -> list[Any]:  # noqa: ANN401
+        config = node.config
+        resolved = resolve_argument("items", config.get("items"), scope)
+        if not isinstance(resolved, list):
+            raise NodeExecutionError(
+                ErrorType.FOR_EACH_INVALID_ITEMS,
+                f"For-Each {node.id!r}: items resolved to {type(resolved).__name__}, not a list",
+            )
+        limit = int(config.get("max_items", 20))
+        if len(resolved) > limit:
+            raise NodeExecutionError(
+                ErrorType.FOR_EACH_TOO_MANY_ITEMS,
+                f"For-Each {node.id!r}: {len(resolved)} items; max_items is {limit}",
+            )
+        for index, element in enumerate(resolved):
+            if payload_size(element) > MAX_ITEM_BYTES:
+                raise NodeExecutionError(
+                    ErrorType.ITEM_TOO_LARGE,
+                    f"For-Each {node.id!r}: item {index} is over {MAX_ITEM_BYTES} bytes",
+                )
+        return resolved
+
+    @activity.defn(name=FINISH_FOR_EACH)
+    async def finish_for_each(self, data: ForEachFinishInput) -> None:
+        org, execution_id = data.ref.organization_id, data.ref.execution_id
+        structure = _structure(data.iteration)
+        if data.error is not None:
+            await asyncio.to_thread(
+                self._store.fail_step,
+                org,
+                execution_id,
+                data.step_key,
+                data.attempt,
+                data.error,
+                structure or None,
+            )
+            return
+        output = {"results": data.results or [], "count": data.count, "failed": data.failed}
+        await asyncio.to_thread(
+            self._store.complete_step,
+            org,
+            execution_id,
+            data.step_key,
+            data.attempt,
+            output,
+            {**structure, "for_each": {"count": data.count, "failed": data.failed}},
         )
 
     @activity.defn(name=REQUEST_APPROVAL)

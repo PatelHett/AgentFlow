@@ -356,6 +356,7 @@ class PostgresExecutionStore:
         node_id: str,
         attempt: int,
         step_input: dict[str, Any],
+        details: dict[str, Any] | None = None,
     ) -> None:
         insert_step = insert(self._steps).values(
             organization_id=organization_id,
@@ -365,10 +366,15 @@ class PostgresExecutionStore:
             status=StepStatus.RUNNING.value,
             input=step_input,
             started_at=func.now(),
+            **({"details": redact(details)} if details else {}),
         )
         statement: Any = insert_step.on_conflict_do_update(
             index_elements=["execution_id", "node_id", "attempt"],
-            set_={"status": StepStatus.RUNNING.value, "input": step_input},
+            set_={
+                "status": StepStatus.RUNNING.value,
+                "input": step_input,
+                **({"details": redact(details)} if details else {}),
+            },
             where=self._steps.c.status != StepStatus.COMPLETED.value,
         ).returning(literal_column("xmax = 0").label("inserted"))
         with self._engine.begin() as conn:
@@ -550,10 +556,16 @@ class PostgresExecutionStore:
                 )
 
     def record_skipped(
-        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_ids: list[str]
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_ids: list[str],
+        reasons: dict[str, str] | None = None,
+        structure: dict[str, Any] | None = None,
     ) -> None:
         if not node_ids:
             return
+        reasons = reasons or {}
         rows = [
             {
                 "organization_id": organization_id,
@@ -561,7 +573,10 @@ class PostgresExecutionStore:
                 "node_id": node_id,
                 "attempt": 1,
                 "status": StepStatus.SKIPPED.value,
-                "details": {"skip_reason": SKIP_REASON_BRANCH},
+                "details": {
+                    "skip_reason": reasons.get(node_id, SKIP_REASON_BRANCH),
+                    **(structure or {}),
+                },
             }
             for node_id in node_ids
         ]
@@ -573,6 +588,7 @@ class PostgresExecutionStore:
                 .returning(self._steps.c.node_id)
             ).all()
             for row in inserted:
+                reason = reasons.get(row.node_id, SKIP_REASON_BRANCH)
                 self._emit(
                     conn,
                     organization_id,
@@ -580,10 +596,50 @@ class PostgresExecutionStore:
                     "step.status",
                     "info",
                     f"step {row.node_id} skipped",
-                    {"status": StepStatus.SKIPPED.value, "skip_reason": SKIP_REASON_BRANCH},
+                    {"status": StepStatus.SKIPPED.value, "skip_reason": reason},
                     node_id=row.node_id,
                     attempt=1,
                 )
+
+    def step_id(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str
+    ) -> uuid.UUID | None:
+        """The id of the latest Step row of a node (a body Step's ``parent_step_id``)."""
+        s = self._steps.c
+        with self._engine.connect() as conn:
+            found = conn.execute(
+                select(s.id)
+                .where(
+                    s.organization_id == organization_id,
+                    s.execution_id == execution_id,
+                    s.node_id == node_id,
+                )
+                .order_by(s.attempt.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+        return found
+
+    def load_item(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str, index: int
+    ) -> Any:  # noqa: ANN401
+        """Element ``index`` of the list a For-Each Step stored in its input (ADR-024): the
+        element is read here, never carried through workflow history."""
+        s = self._steps.c
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(s.input)
+                .where(
+                    s.organization_id == organization_id,
+                    s.execution_id == execution_id,
+                    s.node_id == node_id,
+                )
+                .order_by(s.attempt.desc())
+                .limit(1)
+            ).one_or_none()
+        items = (row.input or {}).get("items") if row is not None else None
+        if not isinstance(items, list) or not 0 <= index < len(items):
+            raise KeyError(f"no item {index} stored for step {node_id!r}")
+        return items[index]
 
     # --- approvals (ADR-014) -----------------------------------------------------------------
 

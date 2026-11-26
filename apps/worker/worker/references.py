@@ -241,5 +241,12 @@ def nodes_read_by(node_type: str, config: Mapping[str, Any]) -> list[str]:
         return sorted(_reference_nodes(config.get("inputs") or {}))
     if node_type in ("action.transform", "condition.branch"):
         expression = config.get("expression")
-        return sorted(_expression_nodes(expression)) if isinstance(expression, str) else []
+        found = _expression_nodes(expression) if isinstance(expression, str) else set()
+        cases = config.get("cases")  # ADR-024: a Branch with cases
+        for case in cases if isinstance(cases, list) else []:
+            if isinstance(case, Mapping) and isinstance(case.get("expression"), str):
+                found |= _expression_nodes(case["expression"])
+        return sorted(found)
+    if node_type == "control.for_each":  # the body's own reads are added by the planner
+        return sorted(_reference_nodes(config.get("items") or ""))
     return []
