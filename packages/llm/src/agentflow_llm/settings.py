@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -16,3 +18,8 @@ class OpenAISettings(BaseSettings):
     llm_timeout_seconds: float = 30.0
     llm_max_retries: int = 2
     llm_retry_base_delay_seconds: float = 0.5
+    # Environment default provider (ADR-023); an organization default or an Agent overrides it.
+    llm_provider: Literal["openai", "ollama", "mock"] = "openai"
+    ollama_base_url: str = "http://ollama:11434"  # reachable only on the compose network
+    ollama_model: str = "llama3.1:8b"
+    ollama_timeout_seconds: float = 120.0

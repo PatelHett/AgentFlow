@@ -1,3 +1,9 @@
+from agentflow_llm.capabilities import (
+    DEFAULT_MODEL_REGISTRY,
+    Capability,
+    ModelCapabilities,
+    ModelRegistry,
+)
 from agentflow_llm.errors import (
     LLMCapabilityError,
     LLMClientError,
@@ -25,9 +31,31 @@ from agentflow_llm.ollama_provider import OllamaConfig, OllamaProvider
 from agentflow_llm.openai_compatible import OpenAICompatibleConfig, OpenAICompatibleProvider
 from agentflow_llm.openai_provider import OpenAIProvider
 from agentflow_llm.provider import LLMProvider
+from agentflow_llm.resolution import (
+    LayeredProviderResolver,
+    LLMProviderResolver,
+    OrganizationProviderSource,
+    ProviderSpec,
+    ProviderType,
+    RequestedProvider,
+    ResolvedProvider,
+    build_provider,
+)
 from agentflow_llm.settings import OpenAISettings
 
 __all__ = [
+    "Capability",
+    "DEFAULT_MODEL_REGISTRY",
+    "LLMProviderResolver",
+    "LayeredProviderResolver",
+    "ModelCapabilities",
+    "ModelRegistry",
+    "OrganizationProviderSource",
+    "ProviderSpec",
+    "ProviderType",
+    "RequestedProvider",
+    "ResolvedProvider",
+    "build_provider",
     "LLMCapabilityError",
     "LLMClientError",
     "LLMConfigurationError",
