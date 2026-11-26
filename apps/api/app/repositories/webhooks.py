@@ -33,7 +33,9 @@ class WebhookRepository(ScopedRepository[Webhook]):
         """Live webhooks including disabled ones; deleted ones do not count."""
         return int(
             self.session.scalar(
-                select(func.count()).select_from(Webhook).where(
+                select(func.count())
+                .select_from(Webhook)
+                .where(
                     Webhook.organization_id == self.scope.organization_id,
                     Webhook.deleted_at.is_(None),
                 )

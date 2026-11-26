@@ -37,6 +37,7 @@ PUBLIC_ROUTES: dict[tuple[str, str], str] = {
     ("POST", "/auth/login"): "how a token is obtained (provider credential)",
     ("POST", "/auth/refresh"): "how a token is renewed (refresh token)",
     ("POST", "/billing/webhooks/{provider}"): "authenticated by the provider's HMAC signature",
+    ("POST", "/hooks/{public_id}"): "authenticated by the webhook's request signature (ADR-028)",
     ("GET", "/integrations/{provider}/callback"): "authenticated by the single-use OAuth state",
 }
 METHODS = ("get", "post", "put", "patch", "delete")

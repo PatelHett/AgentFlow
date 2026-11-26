@@ -127,7 +127,9 @@ class WebhookDeliveryService:
             raise unauthorized()
         # A request whose signature was already used is refused here, before it can count against
         # the rate limit: a captured request must not be a way to exhaust the real caller's budget.
-        replay_key = sha256_hex((timestamp_header or "").encode(), (signature_header or "").encode())
+        replay_key = sha256_hex(
+            (timestamp_header or "").encode(), (signature_header or "").encode()
+        )
         if DeliveryRepository(self._db, webhook).replay_seen(replay_key, now):
             raise unauthorized()
 
@@ -225,11 +227,11 @@ class WebhookDeliveryService:
             if original is None or original.execution_id is None:
                 raise unauthorized()  # cannot happen in practice; never guess
             if original.request_hash != request_hash:
-                raise DeliveryRefused(
-                    409, "idempotency_conflict", "idempotency conflict"
-                )
+                raise DeliveryRefused(409, "idempotency_conflict", "idempotency conflict")
             status = self._db.scalar(
-                select(WorkflowExecution.status).where(WorkflowExecution.id == original.execution_id)
+                select(WorkflowExecution.status).where(
+                    WorkflowExecution.id == original.execution_id
+                )
             )
             return Accepted(original.execution_id, status or "PENDING", replayed=True)
         finally:
@@ -242,7 +244,9 @@ class WebhookDeliveryService:
         return OrgScope(webhook.organization_id, NO_USER, Role.EDITOR)
 
     def _latest_version(self, webhook: Webhook, scope: OrgScope) -> uuid.UUID:
-        version = WorkflowVersionRepository(self._db, scope).latest_for_workflow(webhook.workflow_id)
+        version = WorkflowVersionRepository(self._db, scope).latest_for_workflow(
+            webhook.workflow_id
+        )
         if version is None:
             raise not_found()
         return version.id

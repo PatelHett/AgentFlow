@@ -2,14 +2,15 @@
 
 import base64
 
+from db_support import Builder
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from webhook_helpers import HookOrg, create_webhook, hook_dispatcher, hooks, make_hook_org  # noqa: F401
+from webhook_helpers import HookOrg, create_webhook, make_hook_org
 
+from agentflow_integrations import SealedCredentials
 from app.api.dependencies import get_cipher
 from app.core.config import Settings
-from agentflow_integrations import SealedCredentials
 
 
 def test_admin_and_owner_create_and_the_secret_is_shown_once(
@@ -73,14 +74,20 @@ def test_the_secret_is_at_least_32_random_bytes_and_stored_only_as_ciphertext(
 
 
 def test_another_organizations_webhooks_are_not_found_and_cannot_be_targeted(
-    client: TestClient, hooks: HookOrg, build: "Builder"  # noqa: F821
+    client: TestClient,
+    hooks: HookOrg,
+    build: Builder,
 ) -> None:
     other = make_hook_org(client, build, "other")
     mine = create_webhook(client, hooks)
 
     foreign = other.url(f"/{mine['id']}")
-    assert client.get(other.url(f"/{mine['id']}"), headers=other.headers["admin"]).status_code == 404
-    assert client.post(f"{foreign}/rotate", headers=other.headers["admin"], json={}).status_code == 404
+    assert (
+        client.get(other.url(f"/{mine['id']}"), headers=other.headers["admin"]).status_code == 404
+    )
+    assert (
+        client.post(f"{foreign}/rotate", headers=other.headers["admin"], json={}).status_code == 404
+    )
     assert client.post(f"{foreign}/disable", headers=other.headers["admin"]).status_code == 404
     assert client.delete(foreign, headers=other.headers["admin"]).status_code == 404
     start = client.post(

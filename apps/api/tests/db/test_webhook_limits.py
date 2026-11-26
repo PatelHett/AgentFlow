@@ -8,15 +8,13 @@ from db_support import FakeClock
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from webhook_helpers import (  # noqa: F401
+from webhook_helpers import (
     HookOrg,
     RecordingDispatcher,
     count,
     create_webhook,
     deliver,
     finish_runs,
-    hook_dispatcher,
-    hooks,
 )
 
 CAP = 262_144
@@ -163,7 +161,7 @@ def test_the_61st_verified_request_in_a_minute_is_429_and_bad_signatures_do_not_
 ) -> None:
     hook = create_webhook(client, hooks)
 
-    for i in range(100):  # forged requests do not use up the real caller's budget
+    for _ in range(100):  # forged requests do not use up the real caller's budget
         forged = deliver(client, hook, b'{"i":0}', clock=real_time_clock, secret="afwh_" + "y" * 43)
         assert forged.status_code == 401
     accepted = []
@@ -217,8 +215,10 @@ def test_quota_refusals_create_no_row_and_no_dispatch_and_are_audited(
     assert concurrent.json()["resource"] == "concurrent_executions"
     # Finish the open runs, then exhaust the monthly allowance.
     session.execute(
-        text("update workflow_executions set status = 'COMPLETED', started_at = now(), "
-             "finished_at = now() where organization_id = :o"),
+        text(
+            "update workflow_executions set status = 'COMPLETED', started_at = now(), "
+            "finished_at = now() where organization_id = :o"
+        ),
         {"o": hooks.id},
     )
     session.execute(
@@ -240,13 +240,17 @@ def test_quota_refusals_create_no_row_and_no_dispatch_and_are_audited(
     assert monthly.json()["code"] == "quota_exceeded"
     assert monthly.json()["resource"] == "executions"
     assert executions(session) == before and len(hook_dispatcher.started) == started
-    rejected = session.execute(
-        text(
-            "select details from audit_logs where action = 'webhook.delivery_rejected' "
-            "and organization_id = :o order by created_at"
-        ),
-        {"o": hooks.id},
-    ).scalars().all()
+    rejected = (
+        session.execute(
+            text(
+                "select details from audit_logs where action = 'webhook.delivery_rejected' "
+                "and organization_id = :o order by created_at"
+            ),
+            {"o": hooks.id},
+        )
+        .scalars()
+        .all()
+    )
     assert [d["reason"] for d in rejected] == ["quota_exceeded", "quota_exceeded"]
     assert all(d["webhook_id"] == hook["id"] for d in rejected)
     assert count(session, "select count(*) from webhook_deliveries where execution_id is null") == 0

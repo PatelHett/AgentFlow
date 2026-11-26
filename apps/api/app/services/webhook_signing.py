@@ -21,7 +21,7 @@ TIMESTAMP_TOLERANCE_SECONDS = 300
 MAX_BODY_BYTES = 262_144  # 256 KiB
 MAX_DEPTH = 32
 MAX_KEYS = 10_000
-SECRET_PREFIX = "afwh_"
+SECRET_PREFIX = "afwh_"  # noqa: S105 - a public prefix, not a secret
 SIGNATURE_PREFIX = "v1="
 MAX_SIGNATURE_HEADER = 256
 MAX_TIMESTAMP_DIGITS = 12
@@ -75,7 +75,11 @@ def verify_signature(
         and len(signature_header) <= MAX_SIGNATURE_HEADER
         and _SIGNATURE.fullmatch(signature_header) is not None
     )
-    supplied = signature_header[len(SIGNATURE_PREFIX) :].encode() if signature_ok else _DUMMY_DIGEST
+    supplied = (
+        signature_header[len(SIGNATURE_PREFIX) :].encode()
+        if signature_ok and signature_header
+        else _DUMMY_DIGEST
+    )
     signed_timestamp = timestamp_header if timestamp_ok and timestamp_header else "0"
 
     slots: list[tuple[bytes, bool]] = [(s.encode(), True) for s in secrets_in_force[:2]]
@@ -83,9 +87,11 @@ def verify_signature(
         slots.append((_DUMMY_KEY, False))
     matched = False
     for key, real in slots:
-        expected = hmac.new(
-            key, f"{signed_timestamp}.".encode() + body, hashlib.sha256
-        ).hexdigest().encode()
+        expected = (
+            hmac.new(key, f"{signed_timestamp}.".encode() + body, hashlib.sha256)
+            .hexdigest()
+            .encode()
+        )
         equal = hmac.compare_digest(expected, supplied)  # equal-length byte strings
         matched = matched or (equal and real)
     return bool(matched & fresh & signature_ok)

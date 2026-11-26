@@ -96,13 +96,20 @@ def hook_dispatcher(client: TestClient) -> RecordingDispatcher:
 
 @pytest.fixture
 def hooks(
-    client: TestClient, build: Builder, hook_dispatcher: RecordingDispatcher, real_time_clock: FakeClock
+    client: TestClient,
+    build: Builder,
+    hook_dispatcher: RecordingDispatcher,
+    real_time_clock: FakeClock,
 ) -> HookOrg:
     return make_hook_org(client, build, "hooks")
 
 
 def create_webhook(
-    client: TestClient, org: HookOrg, name: str = "orders", role: str = "admin", **extra: Any  # noqa: ANN401
+    client: TestClient,
+    org: HookOrg,
+    name: str = "orders",
+    role: str = "admin",
+    **extra: Any,  # noqa: ANN401
 ) -> dict[str, Any]:
     response = client.post(
         org.url(),

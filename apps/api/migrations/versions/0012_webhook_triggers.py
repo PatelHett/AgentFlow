@@ -55,7 +55,9 @@ def upgrade() -> None:
         _timestamp("updated_at"),
         sa.PrimaryKeyConstraint("id", name="pk_webhooks"),
         sa.ForeignKeyConstraint(
-            ["organization_id"], ["organizations.id"], name="fk_webhooks_organization_id_organizations"
+            ["organization_id"],
+            ["organizations.id"],
+            name="fk_webhooks_organization_id_organizations",
         ),
         sa.ForeignKeyConstraint(
             ["workflow_id", "organization_id"],
@@ -160,6 +162,8 @@ def downgrade() -> None:
     op.create_check_constraint(
         CHECK, "workflow_executions", f"trigger_type IN {TRIGGER_TYPES_BEFORE}"
     )
-    op.drop_constraint("fk_workflow_executions_webhook_org", "workflow_executions", type_="foreignkey")
+    op.drop_constraint(
+        "fk_workflow_executions_webhook_org", "workflow_executions", type_="foreignkey"
+    )
     op.drop_column("workflow_executions", "webhook_id")
     op.drop_table("webhooks")

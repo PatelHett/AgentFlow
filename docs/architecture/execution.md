@@ -26,6 +26,8 @@ The worker never imports `app` (import-linter). Decision: the worker writes stat
 
 Payload limits: a node output, the upstream outputs handed to one node and the final execution output are each capped at `MAX_PAYLOAD_BYTES` (500 000 bytes of JSON, below Temporal's 512 KiB warning and 2 MiB failure limits). Over the cap the node fails cleanly with the non-retryable `PayloadTooLarge` error: Step FAILED, Execution FAILED with that reason, instead of a workflow task that fails forever and hangs the run.
 
+Webhook starts (ADR-028): `ExecutionService.launch` takes the trigger type from its caller; a delivery to `POST /hooks/{public_id}` records `trigger_type = webhook`, `webhook_id`, no creator and a system audit actor, and the request body is the trigger input. The `trigger.webhook` handler outputs `{"payload": <body>, "content_trust": "untrusted"}` (Untrusted Content, ADR-031); downstream nodes read it as `payload`. See [webhooks](webhooks.md).
+
 Node data: handlers see `input` (trigger input), `upstream` (output per live predecessor) and the flattened upstream outputs. Transform/condition expressions use a small `ast`-whitelisted evaluator (`worker/expressions.py`): names, key lookup, comparisons, boolean/arithmetic operators, `len/str/int/float/bool/abs/min/max/sum`; no calls to anything else, no attribute access to Python objects. It is also resource-bounded: no `**`, sequence repetition and concatenation are checked before allocating and every intermediate or final string/list is capped at 1 000 000 characters/items, the parsed tree may nest at most 40 levels, and every failure (syntax, nesting, memory, recursion, evaluation) is the typed `ExpressionError`, which fails the node without retries.
 
 ## Reliability

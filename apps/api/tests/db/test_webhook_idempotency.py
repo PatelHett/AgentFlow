@@ -3,15 +3,13 @@
 from db_support import FakeClock
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-from webhook_helpers import (  # noqa: F401
+from webhook_helpers import (
     HookOrg,
     RecordingDispatcher,
     count,
     create_webhook,
     deliver,
     finish_runs,
-    hook_dispatcher,
-    hooks,
 )
 
 BODY = b'{"order_id":"A-1001"}'
@@ -100,7 +98,9 @@ def test_a_key_must_be_1_to_128_characters_of_the_allowed_set(
         response = deliver(client, hook, BODY, clock=real_time_clock, idempotency_key=bad)
         assert response.status_code == 400, repr(bad)
         assert response.json()["code"] == "invalid_idempotency_key"
-    good = deliver(client, hook, BODY, clock=real_time_clock, idempotency_key="a.b_c:d-" + "k" * 120)
+    good = deliver(
+        client, hook, BODY, clock=real_time_clock, idempotency_key="a.b_c:d-" + "k" * 120
+    )
     assert good.status_code == 202
     assert executions(session) == 1
 

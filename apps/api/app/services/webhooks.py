@@ -186,7 +186,9 @@ class WebhookManagementService:
         subscription = BillingRepository(self._db).get_subscription(self._scope.organization_id)
         return plan_for(subscription.plan_key if subscription else "free").key.value
 
-    def _require_webhook_trigger(self, workflow_id: uuid.UUID, version_id: uuid.UUID | None) -> None:
+    def _require_webhook_trigger(
+        self, workflow_id: uuid.UUID, version_id: uuid.UUID | None
+    ) -> None:
         """The target version (pinned, else the latest) must have exactly one webhook trigger."""
         if version_id is not None:
             version = self._versions.get(version_id)

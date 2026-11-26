@@ -831,7 +831,7 @@
     },
     "WebhookTriggerConfig": {
       "additionalProperties": false,
-      "description": "No settings: the webhook itself (URL, secret, limits) is managed through the API (ADR-028).",
+      "description": "No settings: the webhook itself (URL, secret, limits) is managed by the API (ADR-028).",
       "properties": {},
       "title": "WebhookTriggerConfig",
       "type": "object"

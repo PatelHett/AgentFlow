@@ -1,4 +1,4 @@
-"""ADR-028: a webhook-started run hands the body to ``trigger.webhook`` as its ``payload`` output."""
+"""ADR-028: a webhook run hands the body to ``trigger.webhook`` as its ``payload`` output."""
 
 from collections.abc import AsyncIterator
 

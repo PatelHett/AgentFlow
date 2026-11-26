@@ -153,7 +153,7 @@ export interface WebhookTriggerNode {
   type: "trigger.webhook";
 }
 /**
- * No settings: the webhook itself (URL, secret, limits) is managed through the API (ADR-028).
+ * No settings: the webhook itself (URL, secret, limits) is managed by the API (ADR-028).
  *
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "WebhookTriggerConfig".

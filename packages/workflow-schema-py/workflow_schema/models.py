@@ -67,7 +67,7 @@ class ManualTriggerConfig(_Model):
 
 
 class WebhookTriggerConfig(_Model):
-    """No settings: the webhook itself (URL, secret, limits) is managed through the API (ADR-028)."""
+    """No settings: the webhook itself (URL, secret, limits) is managed by the API (ADR-028)."""
 
 
 class ScheduleTriggerConfig(_Model):

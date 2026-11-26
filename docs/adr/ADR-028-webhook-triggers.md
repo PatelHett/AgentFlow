@@ -1,6 +1,6 @@
 # ADR-028: Webhook triggers
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** High
 - **Depends on:** ADR-004, ADR-005, ADR-011, ADR-013, ADR-015, ADR-016, ADR-017
@@ -282,24 +282,26 @@ To see the failures, send a wrong secret (`401`), an old timestamp by editing `T
 
 ## Acceptance tests
 
-- [ ] Create: Admin and Owner can create; the secret is returned once and never again (`GET` has no secret); Editor and Viewer get `403` on create, rotate, disable, delete and `200` on view.
-- [ ] The secret is at least 32 random bytes; the database column holds ADR-013 ciphertext only (no plaintext, checked by the existing plaintext-column test pattern) and a key id.
-- [ ] A correctly signed JSON request returns `202` with an `execution_id`; the Execution has `trigger_type = webhook`, the `webhook_id`, no creator user, and the `trigger.webhook` Node output `payload` equals the body.
-- [ ] The documented worked example vector verifies; a tampered body, a wrong secret, a missing or malformed header, and a wrong `v1` prefix all return the same `401` (identical body and headers).
-- [ ] Timestamp 301 s old and 301 s in the future are refused; 299 s is accepted.
-- [ ] Constant-time comparison: the code path uses `hmac.compare_digest`, and both secrets are always compared during an overlap (unit test with a spy).
-- [ ] Atomic claim: an exact replay is refused with `401`; 8 concurrent identical requests produce exactly one Execution and seven `401`s (real parallel connections, as in the ADR-017 race tests; fails without the unique constraint).
-- [ ] Idempotency: the same key and body within 24 h returns the original `execution_id` and creates no second Execution; the same key and a different body is `409`; a key on another webhook is independent; after 24 h the key is reusable.
-- [ ] Rotation: the new secret works immediately; the old secret works until `previous_valid_until` (24 h default) and then returns `401`; `overlap_seconds = 0` revokes the old one at once; a second rotation drops the oldest secret.
-- [ ] Disabled, deleted, unknown and archived-Workflow webhooks return the identical `404`; re-enabling restores service.
-- [ ] A body of 262,144 bytes is accepted and 262,145 bytes is `413` without reading the rest; non-JSON content type is `415`; invalid JSON, a non-object, depth 33 or over 10,000 keys is `400` with no Execution.
-- [ ] The 61st verified request in a minute is `429` with `Retry-After`; requests with bad signatures do not consume the budget of the real caller.
-- [ ] Quotas: at the monthly limit the response is `402`; at the concurrency limit `429 quota_exceeded`; no row and no dispatch in both cases; the Organization webhook limit (26th webhook) is `402`.
-- [ ] Dispatch failure: the Execution is recorded `FAILED` with `DispatchFailed` and the response is `503`.
+- [x] Create: Admin and Owner can create; the secret is returned once and never again (`GET` has no secret); Editor and Viewer get `403` on create, rotate, disable, delete and `200` on view.
+- [x] The secret is at least 32 random bytes; the database column holds ADR-013 ciphertext only (no plaintext, checked by the existing plaintext-column test pattern) and a key id.
+- [x] A correctly signed JSON request returns `202` with an `execution_id`; the Execution has `trigger_type = webhook`, the `webhook_id`, no creator user, and the `trigger.webhook` Node output `payload` equals the body.
+- [x] The documented worked example vector verifies; a tampered body, a wrong secret, a missing or malformed header, and a wrong `v1` prefix all return the same `401` (identical body and headers).
+- [x] Timestamp 301 s old and 301 s in the future are refused; 299 s is accepted.
+- [x] Constant-time comparison: the code path uses `hmac.compare_digest`, and both secrets are always compared during an overlap (unit test with a spy).
+- [x] Atomic claim: an exact replay is refused with `401`; 8 concurrent identical requests produce exactly one Execution and seven `401`s (real parallel connections, as in the ADR-017 race tests; fails without the unique constraint).
+- [x] Idempotency: the same key and body within 24 h returns the original `execution_id` and creates no second Execution; the same key and a different body is `409`; a key on another webhook is independent; after 24 h the key is reusable.
+- [x] Rotation: the new secret works immediately; the old secret works until `previous_valid_until` (24 h default) and then returns `401`; `overlap_seconds = 0` revokes the old one at once; a second rotation drops the oldest secret.
+- [x] Disabled, deleted, unknown and archived-Workflow webhooks return the identical `404`; re-enabling restores service.
+- [x] A body of 262,144 bytes is accepted and 262,145 bytes is `413` without reading the rest; non-JSON content type is `415`; invalid JSON, a non-object, depth 33 or over 10,000 keys is `400` with no Execution.
+- [x] The 61st verified request in a minute is `429` with `Retry-After`; requests with bad signatures do not consume the budget of the real caller.
+- [x] Quotas: at the monthly limit the response is `402`; at the concurrency limit `429 quota_exceeded`; no row and no dispatch in both cases; the Organization webhook limit (26th webhook) is `402`.
+- [x] Dispatch failure: the Execution is recorded `FAILED` with `DispatchFailed` and the response is `503`.
 - [ ] Observability and audit: accepted deliveries produce `execution.started` with `webhook_id` and `trace_id` and the ADR-016 events; management actions produce the audit entries listed; no audit entry for unauthenticated failures.
-- [ ] Log hygiene: after a run of valid and invalid deliveries, a scan of application logs, audit rows and error bodies finds no secret, no signature header value and no payload content.
-- [ ] Organization isolation: another Organization's webhook management calls are `404`; a webhook cannot start another Organization's Workflow.
+  _Partly met: the audit entries (`execution.started` with `webhook_id` and `trace_id`, the management entries, no entry for unauthenticated failures) and the trace id handed to the workflow are tested. The ADR-016 events themselves are written by the worker's existing path and were not asserted for a webhook-started run._
+- [x] Log hygiene: after a run of valid and invalid deliveries, a scan of application logs, audit rows and error bodies finds no secret, no signature header value and no payload content.
+- [x] Organization isolation: another Organization's webhook management calls are `404`; a webhook cannot start another Organization's Workflow.
 - [ ] The local curl and helper script recipe works end to end against the Docker stack.
+  _Partly met: the helper script and `make webhook-send` were run against a real uvicorn process of this branch, the Docker Postgres and the Docker dev Temporal (202, `Idempotency-Replayed`, 401 for a wrong secret and a stale timestamp). The shared Compose `api` container was not rebuilt, so the recipe was not run against that container._
 
 ## Related ADRs
 
@@ -335,17 +337,33 @@ These were not settled in the design interview and need review:
 
 ## Implementation notes
 
-_To be filled in when the ADR is implemented._
+The design follows the ADR and the owner's approval of every item under "Proposed details". Code map: [webhooks](../architecture/webhooks.md).
+
+- **Schema.** `trigger.webhook` (`WebhookTriggerNode`, empty `WebhookTriggerConfig`), port contract (no input, output `payload` of type `object`), validator config registration, fixture `all-node-types.json`, editor palette entry. JSON Schema and TypeScript types regenerated with `make schema`. The generator's allow-list was deliberately not extended: the generator cannot propose webhook triggers.
+- **Data.** Migration `0012` (down revision `0010`, to be linearized at merge): `webhooks`, `webhook_deliveries`, `workflow_executions.webhook_id` with a composite FK, and the `trigger_type` CHECK now includes `webhook`. Both tables carry `organization_id` with composite FKs. The secret is ADR-013 ciphertext plus key id. The atomic claim is the unique `(webhook_id, replay_key)` insert; the idempotency key has its own unique `(webhook_id, idempotency_key_hash)`.
+- **Delivery.** `POST /hooks/{public_id}` in the order of the ADR. `ExecutionService.launch` gained `webhook_id` and a `before_commit` hook so the claim, quota admission, the Execution row and the audit entry are one transaction. A webhook has no user: the scope uses a nil-UUID user that `launch` never writes (creator empty, audit actor `system`).
+- **Worker.** `trigger.webhook` outputs `{"payload": <body>, "content_trust": "untrusted"}` (the `content_trust` label follows `email.search`; ADR-031 may refine it). The Execution `input` is the raw verified body.
+- **Judgement calls.** (1) The per-webhook limiter is the existing in-process sliding-window `RateLimiter` (ADR-018), not a fixed window; it has the same single-process limitation. (2) A replayed signature is refused by a read-only check before the rate limiter, so a captured request cannot drain the real caller's budget. (3) A coarse per-source limit in front of the endpoint is the existing limiter with a new bucket `rate_limit_hooks` (600 per window), on in production only. (4) An invalid `Idempotency-Key` is `400 invalid_idempotency_key` (the ADR gives no status). (5) NaN, Infinity and NUL characters in a payload are `400` (JSONB cannot store them). (6) `AGENTFLOW_PUBLIC_BASE_URL` builds the shown URL. (7) `rate_limit_per_minute` is a column on `webhooks` (not in the conceptual table). (8) The request log writes `/hooks/{public_id}` instead of the real path. (9) Caddy routes `/hooks/*` to the API.
+- **Shared files touched.** `models/{enums,executions,__init__}.py`, `services/{executions,authorization}.py`, `schemas/executions.py`, `core/{config,request_logging}.py`, `main.py`, worker `registry.py`, schema `models.py` and `ports.py`, validator `rules.py`, editor `catalog.ts`, generated schema and types, `Makefile`, `Caddyfile`, `docker-compose.prod.yml`, `apps/api/tests/db/{conftest,test_authorization_matrix,test_security_attacks}.py`, docs.
 
 ## Test results
 
-_To be filled in when the ADR is implemented._
+Final run on this branch (Postgres on localhost:5433 shared with other agents, dev Temporal): plain `uv run pytest apps/api -q` with a copied .env: 603 passed. Full `uv run pytest`: 1365 passed, 1 xfailed (pre-existing), 3 failed and 38 errors on the first run; the 38 errors were `too many clients` from the shared Postgres, one worker scheduling test timed out under load (it passes alone: 13 passed), the plaintext-column test needed the ciphertext prefix `previous_encrypted_` added to its allow-list (fixed), and the JSON Schema was stale after a docstring edit (`make schema` re-run, schema drift tests pass: 105 Python, 17 TypeScript); on the re-run of the scheduling and persistence directories plus the platform constraints test, 123 passed and 1 scheduling test timed out under load (it passes alone). ruff check and format clean, mypy strict clean (281 + 73 source files), lint-imports 11 kept 0 broken, pnpm lint, typecheck, check:cycles clean, pnpm test 17 + 170 passed. Webhook tests added: 46 (signing unit tests, API test modules test_webhook_*.py, one worker test) covering the acceptance checklist; all 46 pass. Local recipe run against a real uvicorn process, Docker Postgres and Docker Temporal.
+
+Process note: the ADR's acceptance checklist was the agreed set of test seams. Each slice started from a failing test (schema port contract, worker handler, management API, delivery, size and payload rules, rate limit, quotas, dispatch failure, idempotency, log hygiene). The authentication code was written together with the delivery endpoint (it cannot safely exist without it), so the authentication, rotation and disable/delete tests were green on first run; they verify existing behaviour, not new code.
 
 ## Known limitations
 
-_To be filled in when the ADR is implemented._
+- The rate limiter is in-process: with several API replicas the effective limit is multiplied, and a restart resets it (ADR-018).
+- A webhook has one signature scheme version (`v1`); a retry after a failed dispatch needs a new signature (or an Idempotency-Key, which returns the failed Execution).
+- Expired `webhook_deliveries` rows are purged lazily, when the same webhook next receives a delivery; there is no background purge, so rows of an idle webhook stay until its next delivery.
+- The worker side proves the `payload` output with the time-skipping test environment, not with the full API-to-worker path in one test.
+- The ADR-031 labelling beyond the `content_trust` key (prompt delimiting, UI plain-text rendering) belongs to ADR-031.
+- No UI to create webhooks or show their URL yet: management is API-only. The editor palette only offers the node.
+- The `0012` revision must be linearized with the other ADRs' revisions when branches are merged; its downgrade fails while webhook-started executions exist (deliberately).
+- A real deployment behind a proxy must set `AGENTFLOW_PUBLIC_BASE_URL` for the shown URL to be correct.
 
 ## Completion record
 
-- Commit hash: _to be filled in_
-- Result: _to be filled in_
+- Commit hash: see `git log -- docs/adr/ADR-028-webhook-triggers.md` (branch `adr/028-webhooks`)
+- Result: Implemented (pending approval). 16 of 18 acceptance criteria met; 2 partly met (see above).

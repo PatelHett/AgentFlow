@@ -6,7 +6,6 @@ from typing import Any
 
 import pytest
 
-from app.services import webhook_signing
 from app.services.webhook_signing import compute_signature, verify_signature
 
 # The worked example from the ADR. The digest was computed independently with openssl:
@@ -68,7 +67,7 @@ def test_both_secrets_are_always_compared_with_compare_digest(
         calls.append((a, b))
         return real(a, b)
 
-    monkeypatch.setattr(webhook_signing.hmac, "compare_digest", spy)
+    monkeypatch.setattr(hmac, "compare_digest", spy)  # the module calls hmac.compare_digest
     now = 1764100000.0
     current = compute_signature(SECRET, TIMESTAMP, BODY)
 

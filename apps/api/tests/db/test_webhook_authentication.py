@@ -7,14 +7,12 @@ from db_support import FakeClock
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from webhook_helpers import (  # noqa: F401
+from webhook_helpers import (
     HookOrg,
     RecordingDispatcher,
     count,
     create_webhook,
     deliver,
-    hook_dispatcher,
-    hooks,
     sign,
 )
 

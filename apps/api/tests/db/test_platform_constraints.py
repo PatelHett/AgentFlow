@@ -46,7 +46,7 @@ def test_no_column_can_hold_a_plaintext_credential(session: Session) -> None:
         f"{t}.{c}"
         for t, c in columns
         if any(word in c for word in suspicious)
-        and not c.startswith("encrypted_")
+        and not c.startswith(("encrypted_", "previous_encrypted_"))  # ciphertext (ADR-013, 028)
         and not c.endswith("_hash")  # hashed one-way (ADR-004), never plaintext
     ]
 

@@ -21,7 +21,7 @@ Run `make schema` after changing the models or `workflow_schema/ports.py` (the c
 
 | Node type                                                          | Category  |
 | ------------------------------------------------------------------ | --------- |
-| `trigger.manual`, `trigger.schedule`                               | trigger   |
+| `trigger.manual`, `trigger.schedule`, `trigger.webhook`            | trigger   |
 | `action.http`, `action.tool`, `action.transform`, `approval.human` | action    |
 | `condition.branch`                                                 | condition |
 | `agent.llm`                                                        | agent     |
@@ -37,6 +37,10 @@ Rejected: unknown node types or fields, category not matching type, duplicate no
 - Python (API or worker): `from workflow_schema import WorkflowGraph`; `WorkflowGraph.model_validate_json(text)` / `graph.model_dump_json()`.
 - TypeScript: `import { validateWorkflowGraph, type WorkflowGraph } from "@agentflow/workflow-schema"`.
 - Shared fixtures for all conformance tests: `packages/workflow-schema/fixtures/`.
+
+## Webhook trigger (ADR-028)
+
+`trigger.webhook` has an empty `config` (the URL, secret and limits belong to the `webhooks` table, not to the version), no inputs and one output port `payload` (object). A webhook can be created only for a Workflow Version with exactly one such node. See [webhooks](webhooks.md).
 
 ## Tool node (ADR-012)
 

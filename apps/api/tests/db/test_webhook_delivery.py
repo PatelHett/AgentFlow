@@ -6,13 +6,11 @@ from db_support import FakeClock
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from webhook_helpers import (  # noqa: F401
+from webhook_helpers import (
     HookOrg,
     RecordingDispatcher,
     create_webhook,
     deliver,
-    hook_dispatcher,
-    hooks,
 )
 
 BODY = b'{"order_id":"A-1001","total":42}'

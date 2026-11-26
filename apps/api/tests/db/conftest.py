@@ -22,6 +22,7 @@ from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
+from webhook_helpers import hook_dispatcher, hooks  # noqa: F401
 
 from app.api.dependencies import get_clock, get_db_session, get_http_client, get_settings
 from app.core.config import Settings

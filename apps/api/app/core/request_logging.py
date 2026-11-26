@@ -18,6 +18,12 @@ access_log = logging.getLogger("agentflow.api.access")
 error_log = logging.getLogger("agentflow.api.error")
 
 
+def _loggable_path(path: str) -> str:
+    """The path as it may appear in logs: a webhook's public id (ADR-028) is a locator for a
+    public endpoint, so it is not written down."""
+    return "/hooks/{public_id}" if path.startswith("/hooks/") else path
+
+
 class RequestLogMiddleware:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -68,7 +74,7 @@ class RequestLogMiddleware:
                 extra={
                     "fields": {
                         "method": scope["method"],
-                        "path": scope["path"],
+                        "path": _loggable_path(scope["path"]),
                         "status": status,
                         "duration_ms": round((time.perf_counter() - started) * 1000, 1),
                     }
