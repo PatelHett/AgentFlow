@@ -89,6 +89,7 @@ function placeholder(event: ExecutionEvent, node: string, attempt: number): Step
       iteration_index: null,
       iteration_total: null,
       tool_call_count: 0,
+      would_have_called: false,
     },
     seq: 0,
     baseSeq: 0,

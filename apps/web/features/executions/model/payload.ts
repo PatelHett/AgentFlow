@@ -21,12 +21,30 @@ export function truncateUtf8(text: string, limit: number): { text: string; trunc
   return { text: text.slice(0, end), truncated: true };
 }
 
-// C0/C1 controls except tab and newline, DEL, and the bidirectional formatting characters.
-const UNSAFE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F‎‏‪-‮⁦-⁩]/g;
+/**
+ * Control characters (except tab and newline), DEL, C1 controls and the bidirectional formatting
+ * characters. Code points, not a regex with literal characters: invisible characters must never
+ * appear in this source file.
+ */
+function isUnsafe(code: number): boolean {
+  return (
+    (code <= 0x1f && code !== 0x09 && code !== 0x0a) ||
+    (code >= 0x7f && code <= 0x9f) ||
+    code === 0x200e ||
+    code === 0x200f ||
+    (code >= 0x202a && code <= 0x202e) ||
+    (code >= 0x2066 && code <= 0x2069)
+  );
+}
 
-/** Show control and bidirectional override characters as visible `\uXXXX` escapes. */
+/** Show control and bidirectional override characters as visible backslash-u escapes. */
 export function escapeText(text: string): string {
-  return text.replace(UNSAFE, (c) => `\\u${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}`);
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    out += isUnsafe(code) ? `\\u${code.toString(16).toUpperCase().padStart(4, "0")}` : text[i];
+  }
+  return out;
 }
 
 export function formatBytes(bytes: number): string {
@@ -35,7 +53,24 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
-/** Serialise a payload for display: stable, indented JSON (strings keep their text). */
-export function stringify(value: unknown): string {
-  return JSON.stringify(value, null, 2) ?? "null";
+/**
+ * Serialise a payload for display as indented JSON, expanding at most `depth` levels: deeper
+ * values are shown as compact text on one line.
+ */
+export function stringifyLimited(value: unknown, depth: number = TREE_DEPTH_LIMIT): string {
+  const walk = (v: unknown, level: number): string => {
+    if (typeof v !== "object" || v === null) return JSON.stringify(v) ?? "null";
+    if (level >= depth) return JSON.stringify(v) ?? "null";
+    const pad = "  ".repeat(level + 1);
+    const close = "  ".repeat(level);
+    if (Array.isArray(v)) {
+      if (v.length === 0) return "[]";
+      return `[\n${v.map((x) => pad + walk(x, level + 1)).join(",\n")}\n${close}]`;
+    }
+    const entries = Object.entries(v);
+    if (entries.length === 0) return "{}";
+    const body = entries.map(([k, x]) => `${pad}${JSON.stringify(k)}: ${walk(x, level + 1)}`);
+    return `{\n${body.join(",\n")}\n${close}}`;
+  };
+  return walk(value, 0);
 }

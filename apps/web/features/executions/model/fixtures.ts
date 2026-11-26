@@ -40,6 +40,7 @@ export function rawStep(over: Record<string, unknown> = {}): Record<string, unkn
     iteration_index: null,
     iteration_total: null,
     tool_call_count: 0,
+    would_have_called: false,
     ...over,
   };
 }

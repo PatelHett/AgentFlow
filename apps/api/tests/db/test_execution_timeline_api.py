@@ -109,6 +109,8 @@ def test_execution_detail_is_a_summary_with_payload_sizes_and_step_additions(
     assert first["model"] == "gpt-test"
     assert (first["iteration_index"], first["iteration_total"]) == (2, 20)
     assert first["tool_call_count"] == 1
+    assert first["would_have_called"] is True
+    assert second["would_have_called"] is False
     assert second["skip_reason"] == "branch not taken"
     assert second["parent_step_id"] == str(parent)
     assert second["input_bytes"] is None

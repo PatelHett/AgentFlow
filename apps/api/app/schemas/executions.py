@@ -58,6 +58,7 @@ class StepSummary(BaseModel):
     iteration_index: int | None = None
     iteration_total: int | None = None
     tool_call_count: int = 0
+    would_have_called: bool = False  # some Tool call was recorded but not executed
 
 
 class StepResponse(StepSummary):

@@ -216,12 +216,20 @@ class ExecutionStepRepository(ScopedRepository[ExecutionStep]):
                 literal_column("'[]'::jsonb"),
             )
         ).label("tool_call_count")
+        would = func.coalesce(
+            func.jsonb_path_exists(
+                ExecutionStep.details,
+                literal_column("'$.tool_calls[*] ? (@.would_have_called == true)'::jsonpath"),
+            ),
+            False,
+        ).label("would_have_called")
         query = (
             select(
                 ExecutionStep,
                 func.octet_length(cast(ExecutionStep.input, String)),
                 func.octet_length(cast(ExecutionStep.output, String)),
                 calls,
+                would,
                 *columns,
             )
             .options(
@@ -238,8 +246,9 @@ class ExecutionStepRepository(ScopedRepository[ExecutionStep]):
         )
         rows = []
         for row in self.session.execute(query):
-            lite = {k: v for k, v in zip(keys, row[4:], strict=True) if v is not None}
+            lite = {k: v for k, v in zip(keys, row[5:], strict=True) if v is not None}
             lite["tool_call_count"] = row[3]
+            lite["would_have_called"] = row[4]
             rows.append((row[0], row[1], row[2], lite))
         return rows
 

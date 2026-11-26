@@ -68,6 +68,7 @@ export interface StepInfo {
   iteration_index: number | null;
   iteration_total: number | null;
   tool_call_count: number;
+  would_have_called: boolean;
 }
 
 /** The detail form of a Step: payloads (or a preview when over 64 KiB) and Tool calls. */
@@ -177,6 +178,7 @@ export function parseStepInfo(v: unknown): StepInfo | null {
     iteration_index: int(v["iteration_index"]),
     iteration_total: int(v["iteration_total"]),
     tool_call_count: int(v["tool_call_count"]) ?? 0,
+    would_have_called: v["would_have_called"] === true,
   };
 }
 

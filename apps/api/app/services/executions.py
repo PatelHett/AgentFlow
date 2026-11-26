@@ -552,6 +552,7 @@ def _step_summary(
         iteration_index=_opt_int(lite.get("iteration_index")),
         iteration_total=_opt_int(lite.get("iteration_total")),
         tool_call_count=_opt_int(lite.get("tool_call_count")) or 0,
+        would_have_called=lite.get("would_have_called") is True,
     )
 
 
