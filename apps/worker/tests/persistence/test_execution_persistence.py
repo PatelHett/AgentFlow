@@ -425,7 +425,7 @@ async def test_a_terminated_workflow_is_reconciled_to_failed_in_postgres(
             handle = env.client.get_workflow_handle(workflow_id_for(request.execution_id))
             for _ in range(100):
                 steps = seeded.rows(
-                    "select 1 from execution_steps where execution_id = :e",
+                    "select 1 from execution_steps where execution_id = :e and node_id = 'slow'",
                     e=request.execution_id,
                 )
                 if steps:
@@ -445,7 +445,8 @@ async def test_a_terminated_workflow_is_reconciled_to_failed_in_postgres(
     assert run["error"]["type"] == "ExecutionTerminated"
     assert run["finished_at"] is not None
     step = seeded.row(
-        "select status, error from execution_steps where execution_id = :e", e=request.execution_id
+        "select status, error from execution_steps where execution_id = :e and node_id = 'slow'",
+        e=request.execution_id,
     )
     assert step["status"] == "FAILED"
     events = seeded.rows(
