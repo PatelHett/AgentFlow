@@ -12,7 +12,7 @@ from pathlib import Path
 
 import boto3
 import pytest
-from helpers import REPO_ROOT, compose
+from helpers import BASE, DEV, ENV_FILE, REPO_ROOT, compose
 
 AWS = REPO_ROOT / "docker-compose.aws.yml"
 PROJECT = "agentflow-awstest"
@@ -113,11 +113,34 @@ def test_init_script_creates_the_standard_resources() -> None:
     assert "agentflow-backups" in [b["Name"] for b in client("s3").list_buckets()["Buckets"]]
 
 
-def test_database_backup_is_uploaded_to_local_s3(tmp_path: Path) -> None:
-    # Backs up the (dev) Postgres of a running `make up`/`make db-up` stack into local S3.
+@pytest.fixture
+def dev_postgres() -> Iterator[dict[str, str]]:
+    """A throwaway dev Postgres of its own (own project and port), so the test needs no `make up`
+    stack and never touches a developer's. Returns the environment that selects it."""
+    project = "agentflow-awstest-db"
+    files = (BASE, DEV)
+    env = {"POSTGRES_HOST_PORT": "24433"}
+    compose("up", "-d", "--wait", "postgres", files=files, project=project, env=env)
+    try:
+        yield {
+            "AGENTFLOW_COMPOSE_FILES": f"{BASE}:{DEV}",
+            "AGENTFLOW_COMPOSE_PROJECT": project,
+            "AGENTFLOW_COMPOSE_ENV_FILE": str(ENV_FILE),
+            **env,
+        }
+    finally:
+        compose(
+            "down", "-v", "--remove-orphans", files=files, project=project, env=env, check=False
+        )
+
+
+def test_database_backup_is_uploaded_to_local_s3(
+    tmp_path: Path, dev_postgres: dict[str, str]
+) -> None:
     script = REPO_ROOT / "infrastructure" / "aws" / "backup_db.py"
     env = {
         **os.environ,
+        **dev_postgres,
         "AWS_ENDPOINT_URL": ENDPOINT,
         "AWS_ACCESS_KEY_ID": "test",
         "AWS_SECRET_ACCESS_KEY": "test",

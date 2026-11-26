@@ -171,3 +171,17 @@ _Avoid_: Account, workspace, tenant (in the product language)
 **Approval**:
 A human decision that must be recorded before a sensitive action happens.
 _Avoid_: Confirmation, sign-off
+
+### Operations
+
+**Production Stack**:
+The hardened Docker Compose deployment (`make up-prod`) that runs on one machine behind a TLS reverse proxy. It is the only supported way to run AgentFlow for real use.
+_Avoid_: Prod environment, cluster
+
+**Secret File**:
+A file under `./secrets` that Docker mounts into a container at `/run/secrets`. It is the only way production receives a credential.
+_Avoid_: Env secret, config value
+
+**Backup Manifest**:
+The per-table row counts and checksums stored next to a database backup, used to prove that a restore returned exactly the data that was backed up.
+_Avoid_: Backup log, index

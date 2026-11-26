@@ -2,14 +2,14 @@
 
 ## Files
 
-| File                                 | Purpose                                                                 |
-| ------------------------------------ | ----------------------------------------------------------------------- |
-| `docker-compose.yml`                 | Base: all services, health checks, dependency order, named volumes      |
-| `docker-compose.dev.yml`             | Dev overlay: `dev` build targets, source mounts, localhost-only ports   |
+| File                                 | Purpose                                                                             |
+| ------------------------------------ | ----------------------------------------------------------------------------------- |
+| `docker-compose.yml`                 | Base: all services, health checks, dependency order, named volumes                  |
+| `docker-compose.dev.yml`             | Dev overlay: `dev` build targets, source mounts, localhost-only ports               |
 | `docker-compose.prod.yml`            | Prod overlay (ADR-018): hardened containers, Docker secrets, TLS proxy, migrate job |
-| `infrastructure/docker/*.Dockerfile` | Multi-stage images (`base` / `dev` / `prod`), prod runs as non-root     |
-| `infrastructure/temporal/`           | Temporal config template, start wrapper, schema and namespace setup     |
-| `.env.example`                       | Local dev defaults. Copy to `.env`. Never use these in production       |
+| `infrastructure/docker/*.Dockerfile` | Multi-stage images (`base` / `dev` / `prod`), prod runs as non-root                 |
+| `infrastructure/temporal/`           | Temporal config template, start wrapper, schema and namespace setup                 |
+| `.env.example`                       | Local dev defaults. Copy to `.env`. Never use these in production                   |
 
 ## Services and startup order
 
