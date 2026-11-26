@@ -13,14 +13,14 @@ $C logs --since 15m api worker proxy        # JSON lines: filter by trace_id, le
 
 Every API response carries `X-Trace-Id`; the same id is on the API access line, on the execution (`trace_id`) and on the worker's `node started/completed/failed` lines. Ask the reporter for it (or take it from the failing execution) and `grep` the logs for it.
 
-| Symptom                                           | Likely cause and first action                                                                                                                                   |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| a service restarts in a loop, log says `unsafe production configuration` | a secret or setting is missing, weak or a development default. Fix the named variable (the value is never logged), `make up-prod`.                            |
-| `api`/`worker` never start, `migrate` failed      | read `$C logs migrate`. Do not force the app up. See [deploy-and-rollback](deploy-and-rollback.md) (bad migration).                                              |
-| executions stay `RUNNING`/`PENDING`               | `$C ps worker`: not healthy means no poller. Restart it: `$C restart worker` (SIGKILL is safe: Temporal resumes executions, steps are idempotent).                |
-| many `429` in the access log                      | a client is hitting a rate limit; find the address in the proxy log, decide whether it is abuse (block it at the host firewall) or raise the limit in the settings. |
-| `401` bursts on `/auth/login`                     | password guessing. The per-account and per-address limits already throttle it; rotate the affected user's password.                                              |
-| disk full / out of memory                         | `docker system df`; container limits in `docker-compose.prod.yml` kill the offender, not the host.                                                               |
+| Symptom                                                                  | Likely cause and first action                                                                                                                                       |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a service restarts in a loop, log says `unsafe production configuration` | a secret or setting is missing, weak or a development default. Fix the named variable (the value is never logged), `make up-prod`.                                  |
+| `api`/`worker` never start, `migrate` failed                             | read `$C logs migrate`. Do not force the app up. See [deploy-and-rollback](deploy-and-rollback.md) (bad migration).                                                 |
+| executions stay `RUNNING`/`PENDING`                                      | `$C ps worker`: not healthy means no poller. Restart it: `$C restart worker` (SIGKILL is safe: Temporal resumes executions, steps are idempotent).                  |
+| many `429` in the access log                                             | a client is hitting a rate limit; find the address in the proxy log, decide whether it is abuse (block it at the host firewall) or raise the limit in the settings. |
+| `401` bursts on `/auth/login`                                            | password guessing. The per-account and per-address limits already throttle it; rotate the affected user's password.                                                 |
+| disk full / out of memory                                                | `docker system df`; container limits in `docker-compose.prod.yml` kill the offender, not the host.                                                                  |
 
 ## 2. Contain
 
