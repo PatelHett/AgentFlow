@@ -79,11 +79,16 @@ def test_the_validator_view_of_the_registry_carries_the_labels() -> None:
 def test_builtin_tools_declare_private_data_and_egress() -> None:
     described = {d.name: d for d in builtin_rig().registry.describe_all()}
     assert {n for n, d in described.items() if d.private_data} == {
+        "mailbox.read",
         "email.search",
         "email.summarize",
         "calendar.lookup",
     }
-    assert {n for n, d in described.items() if d.egress} == {"http.request"}
+    assert {n for n, d in described.items() if d.egress} == {
+        "http.request",
+        "web.fetch",
+        "web.search",
+    }
 
 
 # --- the pure agent check ---------------------------------------------------------------------
