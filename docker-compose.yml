@@ -116,6 +116,11 @@ services:
       AGENTFLOW_GOOGLE_CLIENT_SECRET: ${AGENTFLOW_GOOGLE_CLIENT_SECRET:-}
       AGENTFLOW_TEMPORAL_ADDRESS: temporal:7233
       AGENTFLOW_TEMPORAL_NAMESPACE: ${AGENTFLOW_TEMPORAL_NAMESPACE:-default}
+      # LLM provider (ADR-023): environment default; an organization default or an Agent overrides
+      # it. Ollama is only reachable on the compose network (profile `local-llm`).
+      AGENTFLOW_LLM_PROVIDER: ${AGENTFLOW_LLM_PROVIDER:-openai}
+      AGENTFLOW_OLLAMA_BASE_URL: ${AGENTFLOW_OLLAMA_BASE_URL:-http://ollama:11434}
+      AGENTFLOW_OLLAMA_MODEL: ${AGENTFLOW_OLLAMA_MODEL:-llama3.1:8b}
     depends_on: *app-depends
     healthcheck:
       test:
@@ -159,6 +164,11 @@ services:
       AGENTFLOW_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agentflow}
       AGENTFLOW_OPENAI_API_KEY: ${AGENTFLOW_OPENAI_API_KEY:-}
       AGENTFLOW_LLM_MODEL: ${AGENTFLOW_LLM_MODEL:-gpt-4o-mini}
+      # LLM provider (ADR-023): environment default; an organization default or an Agent overrides
+      # it. Ollama is only reachable on the compose network (profile `local-llm`).
+      AGENTFLOW_LLM_PROVIDER: ${AGENTFLOW_LLM_PROVIDER:-openai}
+      AGENTFLOW_OLLAMA_BASE_URL: ${AGENTFLOW_OLLAMA_BASE_URL:-http://ollama:11434}
+      AGENTFLOW_OLLAMA_MODEL: ${AGENTFLOW_OLLAMA_MODEL:-llama3.1:8b}
       # Tools (ADR-012): connection credentials and the http.request allow-list (empty: no host)
       AGENTFLOW_ENCRYPTION_KEYS: ${AGENTFLOW_ENCRYPTION_KEYS:-}
       AGENTFLOW_GOOGLE_CLIENT_ID: ${AGENTFLOW_GOOGLE_CLIENT_ID:-}
@@ -173,6 +183,25 @@ services:
       retries: 5
       start_period: 15s
 
+  # Optional local model server (ADR-023). Off by default: `make up` does not start it;
+  # `make up-local-llm` does. Internal network only and NO published port: Ollama has no
+  # authentication, so network isolation is its only control. The image and any model are only
+  # fetched when YOU start this profile; the application never pulls a model.
+  ollama:
+    image: ollama/ollama:0.6.5
+    profiles: [local-llm]
+    restart: unless-stopped
+    mem_limit: ${AGENTFLOW_OLLAMA_MEM_LIMIT:-8g}
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: [CMD, ollama, list]  # asks the server's own API
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+
 volumes:
   postgres_data:
   redis_data:
+  ollama_models:
