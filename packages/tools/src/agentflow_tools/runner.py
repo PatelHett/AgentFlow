@@ -141,9 +141,9 @@ class ToolRunner:
         result = output.model_dump(mode="json")
         key = request.idempotency_key
         if self.idempotency is not None and spec.idempotent and key is not None:
-            await self.idempotency.put(
-                identity.organization_id, spec.name, key, StoredResult(digest, result)
-            )
+            # Persisted redacted: a replay returns the redacted copy, never a stored secret.
+            stored = StoredResult(digest, redact(result, complete=True))
+            await self.idempotency.put(identity.organization_id, spec.name, key, stored)
         return result, False
 
     async def _authorize(self, request: ToolRequest) -> None:

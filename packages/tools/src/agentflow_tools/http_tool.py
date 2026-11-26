@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agentflow_tools.errors import ToolExecutionError, ToolInputError
 from agentflow_tools.netguard import HttpPolicy, Resolver, system_resolver, validate_destination
+from agentflow_tools.redaction import SAFE_HEADERS
 from agentflow_tools.spec import ToolContext, ToolSpec, narrow
 
 __all__ = ["HttpPolicy", "http_request_tool"]
@@ -24,7 +25,7 @@ _FORBIDDEN_HEADERS = {
     "proxy-connection",
     "te",
 }
-_DROP_ON_NEW_HOST = {"authorization", "cookie"}
+_KEEP_ON_NEW_HOST = SAFE_HEADERS | {"user-agent"}  # anything else may carry a credential
 
 
 class HttpRequestInput(BaseModel):
@@ -87,7 +88,10 @@ async def _fetch(
         for _ in range(policy.max_redirects + 1):
             destination = await validate_destination(url, policy, resolver)
             if previous_host is not None and destination.host != previous_host:
-                headers = {k: v for k, v in headers.items() if k.lower() not in _DROP_ON_NEW_HOST}
+                # another host gets neither the body (307/308 would replay it) nor any header that
+                # is not known to be harmless; the redirect is followed with what is left
+                body = None
+                headers = {k: v for k, v in headers.items() if k.lower() in _KEEP_ON_NEW_HOST}
             sent = {**headers, "Host": destination.host_header}
             request = client.build_request(
                 method,
