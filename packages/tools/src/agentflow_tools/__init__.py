@@ -49,6 +49,12 @@ from agentflow_tools.spec import (
     ToolSpec,
     ToolUsage,
 )
+from agentflow_tools.errors import PrivateDataEgressBlocked
+from agentflow_tools.separation import (
+    SeparationDecision,
+    check_agent_tool_separation,
+    require_separation,
+)
 from agentflow_tools.testing import MockTool, mock_tool
 
 __all__ = [
@@ -75,6 +81,10 @@ __all__ = [
     "InMemoryToolPermissions",
     "InvalidToolNameError",
     "MockTool",
+    "PrivateDataEgressBlocked",
+    "SeparationDecision",
+    "check_agent_tool_separation",
+    "require_separation",
     "RegistryError",
     "RegistryLockedError",
     "RegistryToolGateway",

@@ -85,4 +85,5 @@ def calendar_lookup_tool() -> ToolSpec:
         timeout_seconds=30,
         connection_kind="calendar",
         side_effects="read",
+        private_data=True,  # a person's calendar is Private Data (ADR-031)
     )

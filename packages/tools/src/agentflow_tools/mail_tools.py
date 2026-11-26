@@ -128,6 +128,7 @@ def email_search_tool() -> ToolSpec:
         timeout_seconds=30,
         connection_kind="mail",
         side_effects="read",
+        private_data=True,  # Mailbox content is Private Data (ADR-031)
     )
 
 
@@ -222,4 +223,5 @@ def email_summarize_tool(provider_factory: Callable[[], LLMProvider] | None) -> 
         output_model=EmailSummarizeOutput,
         handler=handler,
         timeout_seconds=120,
+        private_data=True,  # a summary of mail is Private Data (ADR-031)
     )

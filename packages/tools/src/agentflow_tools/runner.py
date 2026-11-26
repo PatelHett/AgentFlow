@@ -15,6 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from agentflow_llm.untrusted import RedactionError
 from agentflow_tools.errors import (
     ApprovalRequiredError,
     ConnectionUnavailableError,
@@ -97,7 +98,12 @@ class ToolRunner:
         Raises like ``run`` for an unknown tool, a missing grant or invalid arguments."""
         spec = self.registry.get(request.tool)
         await self._authorize(request)
-        return spec.needs_approval(self._validate_input(spec, request.arguments))
+        return self._approval_needed(spec, request, self._validate_input(spec, request.arguments))
+
+    @staticmethod
+    def _approval_needed(spec: ToolSpec, request: ToolRequest, data: BaseModel) -> bool:
+        """The tool's own rule, or the ADR-031 override: every egress call needs an approval."""
+        return spec.needs_approval(data) or (request.force_egress_approval and spec.egress)
 
     async def authorize(self, request: ToolRequest) -> None:
         """Raise unless the tool exists and the organization and execution may use it."""
@@ -113,6 +119,14 @@ class ToolRunner:
         reason: str | None = None,
     ) -> None:
         identity = request.identity
+        try:
+            reason_text = redact_text(reason) if reason else None
+            arguments = redact(request.arguments)
+        except RedactionError:
+            # Fail closed (ADR-031): the record is dropped and the call fails.
+            raise ToolExecutionError(
+                "a logging error occurred; the action was not completed", retryable=False
+            ) from None
         entry = AuditEntry(
             organization_id=identity.organization_id,
             tool=request.tool,
@@ -121,8 +135,8 @@ class ToolRunner:
             execution_id=identity.execution_id,
             node_id=identity.node_id,
             actor_user_id=identity.actor_user_id,
-            reason=redact_text(reason) if reason else None,
-            arguments=redact(request.arguments),
+            reason=reason_text,
+            arguments=arguments,
             connection_id=request.connection_id,
             idempotency_key=request.idempotency_key,
             duration_ms=None if started is None else int((time.monotonic() - started) * 1000),
@@ -167,7 +181,7 @@ class ToolRunner:
             raise ToolPermissionError(f"this execution is not authorized to use {request.tool!r}")
 
     async def _check_approval(self, spec: ToolSpec, request: ToolRequest, data: BaseModel) -> None:
-        if not spec.needs_approval(data):
+        if not self._approval_needed(spec, request, data):
             return
         grant = request.approval
         digest = arguments_digest(spec.name, request.arguments)

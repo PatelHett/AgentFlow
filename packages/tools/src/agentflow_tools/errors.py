@@ -46,6 +46,10 @@ class ApprovalArgumentsTooLargeError(ToolPermissionError):
     """The arguments are too large for a person to review in full, so no approval is requested."""
 
 
+class PrivateDataEgressBlocked(ToolPermissionError):
+    """ADR-031: private data would reach an Egress Tool. The message never repeats the data."""
+
+
 class ToolInputError(ToolError):
     pass
 
