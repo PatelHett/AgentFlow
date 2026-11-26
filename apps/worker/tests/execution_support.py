@@ -197,9 +197,10 @@ class InMemoryExecutionStore:
         node_id: str,
         attempt: int,
         error: dict[str, Any],
+        details: dict[str, Any] | None = None,
     ) -> None:
         row = self.steps[(execution_id, node_id, attempt)]
-        row.status, row.error = StepStatus.FAILED, error
+        row.status, row.error, row.details = StepStatus.FAILED, error, details
 
     def completed_step(
         self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str

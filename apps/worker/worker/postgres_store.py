@@ -388,9 +388,11 @@ class PostgresExecutionStore:
         node_id: str,
         attempt: int,
         error: dict[str, Any],
+        details: dict[str, Any] | None = None,
     ) -> None:
         s = self._steps.c
         error = redact(error)
+        details = redact(details) if details is not None else None
         with self._engine.begin() as conn:
             failed = conn.execute(
                 update(self._steps)
@@ -401,11 +403,16 @@ class PostgresExecutionStore:
                 .values(
                     status=StepStatus.FAILED.value,
                     error=error,
+                    **({"details": details} if details is not None else {}),
                     finished_at=func.now(),
                     updated_at=func.now(),
                 )
             ).rowcount
             if failed:
+                data: dict[str, Any] = {"status": StepStatus.FAILED.value, "error": error}
+                usage = {k: details[k] for k in _USAGE_KEYS if details and k in details}
+                if usage:
+                    data["usage"] = usage
                 self._emit(
                     conn,
                     organization_id,
@@ -413,7 +420,7 @@ class PostgresExecutionStore:
                     "step.status",
                     "error",
                     f"step {node_id} failed (attempt {attempt}): {_failure(error)}",
-                    {"status": StepStatus.FAILED.value, "error": error},
+                    data,
                     node_id=node_id,
                     attempt=attempt,
                 )

@@ -1,3 +1,5 @@
+from typing import Any
+
 from agentflow_execution import ErrorType
 
 
@@ -8,10 +10,20 @@ class ExecutionNotFoundError(Exception):
 class NodeExecutionError(Exception):
     """A node handler failed. ``retryable`` tells Temporal whether another attempt can help."""
 
-    def __init__(self, error_type: ErrorType, message: str, *, retryable: bool = False) -> None:
+    def __init__(
+        self,
+        error_type: ErrorType,
+        message: str,
+        *,
+        retryable: bool = False,
+        details: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.error_type = error_type
         self.retryable = retryable
+        # What the failed attempt already consumed (LLM usage): recorded on the failed step so
+        # failed and retried attempts still count toward token and cost totals (ADR-016).
+        self.details = details
 
 
 class ScheduleTargetError(Exception):

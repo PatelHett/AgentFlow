@@ -185,8 +185,11 @@ class ExecutionActivities:
             return NodeOutcome(output={}, approval=paused.needed)
         except NodeExecutionError as failure:
             error = _error(failure.error_type, str(failure))
+            consumed = {**failure.details} if failure.details else None
+            if consumed is not None and data.ref.trace_id is not None:
+                consumed["trace_id"] = data.ref.trace_id
             await asyncio.to_thread(
-                self._store.fail_step, org, execution_id, node.id, attempt, error
+                self._store.fail_step, org, execution_id, node.id, attempt, error, consumed
             )
             raise ApplicationError(
                 str(failure),
