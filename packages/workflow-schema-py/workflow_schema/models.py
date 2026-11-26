@@ -66,6 +66,10 @@ class ManualTriggerConfig(_Model):
     pass
 
 
+class WebhookTriggerConfig(_Model):
+    """No settings: the webhook itself (URL, secret, limits) is managed through the API (ADR-028)."""
+
+
 class ScheduleTriggerConfig(_Model):
     cron: Annotated[str, Field(min_length=1)]
     timezone: Annotated[str, Field(min_length=1)] = "UTC"
@@ -130,6 +134,12 @@ class ScheduleTriggerNode(_NodeBase):
     config: ScheduleTriggerConfig
 
 
+class WebhookTriggerNode(_NodeBase):
+    type: Literal["trigger.webhook"]
+    category: Literal[NodeCategory.TRIGGER]
+    config: WebhookTriggerConfig
+
+
 class HttpActionNode(_NodeBase):
     type: Literal["action.http"]
     category: Literal[NodeCategory.ACTION]
@@ -171,6 +181,7 @@ class HumanApprovalNode(_NodeBase):
 WorkflowNode = Annotated[
     ManualTriggerNode
     | ScheduleTriggerNode
+    | WebhookTriggerNode
     | HttpActionNode
     | ToolActionNode
     | TransformActionNode

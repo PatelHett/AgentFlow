@@ -37,6 +37,12 @@ export const NODE_SPECS: NodeSpec[] = [
     description: "Start the workflow on a cron schedule",
   },
   {
+    type: "trigger.webhook",
+    label: "Webhook trigger",
+    group: "triggers",
+    description: "Start the workflow when a signed request arrives",
+  },
+  {
     type: "agent.llm",
     label: "LLM agent",
     group: "agents",
@@ -118,6 +124,8 @@ export function configFieldsFor(type: NodeType): ConfigField[] {
   switch (type) {
     case "trigger.manual":
       return [];
+    case "trigger.webhook":
+      return [];
     case "trigger.schedule":
       return [
         { key: "cron", label: "Cron expression", kind: "text", required: true, help: "5 fields" },
@@ -161,6 +169,8 @@ export function buildNode(type: NodeType, id: string, position: Position): Workf
   const base = { id, inputs, outputs, metadata };
   switch (type) {
     case "trigger.manual":
+      return { ...base, type, category: "trigger", config: {} };
+    case "trigger.webhook":
       return { ...base, type, category: "trigger", config: {} };
     case "trigger.schedule":
       return { ...base, type, category: "trigger", config: { cron: "0 9 * * *", timezone: "UTC" } };

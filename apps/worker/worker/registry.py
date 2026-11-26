@@ -112,6 +112,12 @@ async def trigger_handler(ctx: NodeContext) -> NodeResult:
     return NodeResult(output=dict(ctx.trigger_input))
 
 
+async def webhook_trigger_handler(ctx: NodeContext) -> NodeResult:
+    """ADR-028: the verified request body is the ``payload`` output, labelled Untrusted Content
+    (ADR-031) so everything downstream treats it as data, never as instructions."""
+    return NodeResult(output={"payload": dict(ctx.trigger_input), "content_trust": "untrusted"})
+
+
 async def transform_handler(ctx: NodeContext) -> NodeResult:
     try:
         value = evaluate(_expression(ctx), ctx.variables)
@@ -323,6 +329,7 @@ def default_registry(
     registry = NodeRegistry()
     registry.register("trigger.manual", trigger_handler)
     registry.register("trigger.schedule", trigger_handler)
+    registry.register("trigger.webhook", webhook_trigger_handler)
     registry.register("action.transform", transform_handler)
     registry.register("condition.branch", branch_handler)
     registry.register("agent.llm", make_agent_handler(provider_factory))

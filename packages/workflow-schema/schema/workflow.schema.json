@@ -829,6 +829,67 @@
       "title": "ValidationReport",
       "type": "object"
     },
+    "WebhookTriggerConfig": {
+      "additionalProperties": false,
+      "description": "No settings: the webhook itself (URL, secret, limits) is managed through the API (ADR-028).",
+      "properties": {},
+      "title": "WebhookTriggerConfig",
+      "type": "object"
+    },
+    "WebhookTriggerNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "trigger",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/WebhookTriggerConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "trigger.webhook",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "WebhookTriggerNode",
+      "type": "object"
+    },
     "WorkflowEdge": {
       "additionalProperties": false,
       "properties": {
@@ -885,7 +946,8 @@
                 "approval.human": "#/$defs/HumanApprovalNode",
                 "condition.branch": "#/$defs/BranchConditionNode",
                 "trigger.manual": "#/$defs/ManualTriggerNode",
-                "trigger.schedule": "#/$defs/ScheduleTriggerNode"
+                "trigger.schedule": "#/$defs/ScheduleTriggerNode",
+                "trigger.webhook": "#/$defs/WebhookTriggerNode"
               },
               "propertyName": "type"
             },
@@ -895,6 +957,9 @@
               },
               {
                 "$ref": "#/$defs/ScheduleTriggerNode"
+              },
+              {
+                "$ref": "#/$defs/WebhookTriggerNode"
               },
               {
                 "$ref": "#/$defs/HttpActionNode"

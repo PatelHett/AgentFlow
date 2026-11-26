@@ -53,6 +53,27 @@
       }
     },
     {
+      "id": "hook",
+      "type": "trigger.webhook",
+      "category": "trigger",
+      "config": {},
+      "inputs": [],
+      "outputs": [],
+      "metadata": {
+        "label": "hook",
+        "description": null,
+        "position": {
+          "x": 0,
+          "y": 200
+        }
+      },
+      "execution": {
+        "timeout_seconds": null,
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0
+      }
+    },
+    {
       "id": "fetch",
       "type": "action.http",
       "category": "action",
@@ -269,6 +290,12 @@
     {
       "id": "e2",
       "source": "cron",
+      "target": "fetch",
+      "source_handle": null
+    },
+    {
+      "id": "e1b",
+      "source": "hook",
       "target": "fetch",
       "source_handle": null
     },
