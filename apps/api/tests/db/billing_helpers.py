@@ -14,7 +14,7 @@ from auth_helpers import login_headers
 from db_support import TEST_WEBHOOK_SECRET, Builder, FakeClock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from integration_helpers import ROLES, enroll
 from sqlalchemy import text
 from sqlalchemy.orm import Session

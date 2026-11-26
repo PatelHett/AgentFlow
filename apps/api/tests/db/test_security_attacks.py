@@ -147,7 +147,7 @@ def valid_claims(tokens: dict[str, Any], clock: FakeClock, **changes: Any) -> di
         options={"verify_exp": False, "verify_aud": False, "verify_iat": False},
     )
     claims.update(changes)
-    return cast(dict[str, Any], claims)
+    return claims
 
 
 def test_forged_and_tampered_tokens_are_rejected(client: TestClient, clock: FakeClock) -> None:
@@ -324,7 +324,7 @@ def test_webhook_abuse_is_rejected_without_state_changes(
     mine, _ = two_orgs
     body = event_body(mine.id, plan="enterprise")
     now = time.time()
-    attacks = {
+    attacks: dict[str, Any] = {
         "no signature": client.post(WEBHOOK_URL, content=body),
         "empty signature": client.post(
             WEBHOOK_URL, content=body, headers={"X-Billing-Signature": ""}

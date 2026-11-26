@@ -9,7 +9,7 @@ from auth_helpers import bearer, login, login_headers
 from db_support import Builder
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 
 from app.api.dependencies import get_principal
 from app.main import create_app
