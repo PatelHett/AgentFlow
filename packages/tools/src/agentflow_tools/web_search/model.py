@@ -1,6 +1,6 @@
 """The Search Provider port and its typed request and response (ADR-021)."""
 
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,7 +31,7 @@ class EngineStatus(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     engine: str
-    error: str | None = None
+    error: Literal["timeout", "blocked", "error"] | None = None
 
 
 class SearchResponse(BaseModel):

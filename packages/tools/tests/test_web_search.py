@@ -4,10 +4,21 @@ import uuid
 
 import pytest
 from search_support import search_rig
-from tool_support import identity
+from tool_support import ORG_A, ORG_B, identity, make_rig
 
-from agentflow_tools import ToolInputError
-from agentflow_tools.web_search import MockSearchProvider, SearchLimitExceeded, SearchResult
+from agentflow_tools import ToolError, ToolInputError
+from agentflow_tools.web_search import (
+    EngineStatus,
+    MockSearchProvider,
+    SearchEngineBlocked,
+    SearchLimitExceeded,
+    SearchProviderError,
+    SearchProviderUnavailable,
+    SearchResult,
+    SearchTimeout,
+    WebSearchDependencies,
+    web_search_tool,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -109,6 +120,137 @@ async def test_the_per_execution_search_cap_is_enforced_before_the_call() -> Non
         identity=identity(execution_id=uuid.UUID(int=0xE2)),
     )
     assert (await rig.rig.runner.run(other_execution))["provider"] == "mock"
+
+
+@pytest.mark.parametrize(
+    ("failure", "retryable"),
+    [
+        (SearchTimeout("timed out"), True),
+        (SearchProviderUnavailable("down"), True),
+        (SearchEngineBlocked("refused"), False),
+        (SearchProviderError("garbled"), False),
+    ],
+)
+async def test_provider_failures_surface_as_the_normalised_errors(
+    failure: ToolError, retryable: bool
+) -> None:
+    rig = search_rig(MockSearchProvider(error=failure))
+
+    with pytest.raises(type(failure)) as caught:
+        await rig.search({"query": "q"})
+
+    assert caught.value.retryable is retryable
+    assert rig.rig.audit.entries[-1].outcome in {"failed", "timed_out"}
+
+
+async def test_some_engines_failing_returns_the_results_as_partial_with_a_warning() -> None:
+    provider = MockSearchProvider(
+        [hit("https://example.com/a", "google")],
+        engines=[
+            EngineStatus(engine="google"),
+            EngineStatus(engine="bing", error="blocked"),
+        ],
+    )
+    rig = search_rig(provider)
+
+    out = await rig.search({"query": "q"})
+
+    assert [r["url"] for r in out["results"]] == ["https://example.com/a"]
+    assert out["partial"] is True
+    assert len(out["warnings"]) == 1
+    assert "bing" in out["warnings"][0]
+
+
+@pytest.mark.parametrize(
+    ("errors", "expected"),
+    [
+        (["timeout", "timeout"], SearchTimeout),
+        (["blocked", "timeout"], SearchEngineBlocked),
+        (["blocked", "blocked"], SearchEngineBlocked),
+        (["error", "error"], SearchProviderUnavailable),
+    ],
+)
+async def test_every_engine_failing_without_results_is_the_normalised_error(
+    errors: list[str], expected: type[ToolError]
+) -> None:
+    engines = [EngineStatus(engine=f"e{i}", error=e) for i, e in enumerate(errors)]  # type: ignore[arg-type]
+    rig = search_rig(MockSearchProvider([], engines=engines))
+
+    with pytest.raises(expected):
+        await rig.search({"query": "q"})
+
+
+async def test_an_unconfigured_provider_reports_the_service_unavailable() -> None:
+    rig = make_rig(web_search_tool(WebSearchDependencies(provider=None)))
+
+    with pytest.raises(SearchProviderUnavailable):
+        await rig.runner.run(rig.request("web.search", {"query": "q"}))
+
+
+async def test_a_repeated_query_is_served_from_the_cache_with_an_unchanged_response() -> None:
+    rig = search_rig()
+
+    first = await rig.search({"query": "Agent  Platforms"})
+    second = await rig.search({"query": "agent platforms"})  # same normalised key
+
+    assert second == first
+    assert len(rig.provider.requests) == 1
+    await rig.search({"query": "agent platforms", "max_results": 6})  # another key
+    await rig.search({"query": "agent platforms", "language": "de"})  # another key
+    assert len(rig.provider.requests) == 3
+
+
+async def test_the_cache_does_not_serve_another_organization() -> None:
+    rig = search_rig()
+    rig.rig.permissions.grant(ORG_B, "web.search")
+
+    await rig.search({"query": "q"})
+    await rig.search({"query": "q"}, org=ORG_B)
+
+    assert len(rig.provider.requests) == 2
+
+
+async def test_cache_hits_count_toward_the_per_execution_cap() -> None:
+    rig = search_rig(max_searches=3)
+
+    for _ in range(3):
+        await rig.search({"query": "same query"})
+    with pytest.raises(SearchLimitExceeded):
+        await rig.search({"query": "same query"})
+
+    assert len(rig.provider.requests) == 1
+
+
+async def test_the_cache_can_be_disabled() -> None:
+    rig = search_rig(cache=False)
+
+    await rig.search({"query": "q"})
+    await rig.search({"query": "q"})
+
+    assert len(rig.provider.requests) == 2
+
+
+async def test_a_failed_search_is_not_cached() -> None:
+    rig = search_rig(MockSearchProvider(error=SearchTimeout("slow")))
+
+    for _ in range(2):
+        with pytest.raises(SearchTimeout):
+            await rig.search({"query": "q"})
+
+    assert len(rig.provider.requests) == 2
+
+
+async def test_a_partial_response_is_not_cached() -> None:
+    provider = MockSearchProvider(
+        [hit("https://example.com/a", "google")],
+        engines=[EngineStatus(engine="google"), EngineStatus(engine="bing", error="blocked")],
+    )
+    rig = search_rig(provider)
+
+    await rig.search({"query": "q"})
+    await rig.search({"query": "q"})
+
+    assert len(provider.requests) == 2
 
 
 async def test_query_is_stripped_and_control_characters_removed() -> None:

@@ -1,5 +1,7 @@
 """The ``web.search`` tool (ADR-021): a read-only Egress Tool that calls a Search Provider."""
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -7,9 +9,20 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agentflow_tools.spec import ToolContext, ToolSpec, narrow
-from agentflow_tools.web_search.errors import SearchLimitExceeded, SearchProviderUnavailable
+from agentflow_tools.errors import ToolError
+from agentflow_tools.web_search.errors import (
+    SearchEngineBlocked,
+    SearchLimitExceeded,
+    SearchProviderUnavailable,
+    SearchTimeout,
+)
 from agentflow_tools.web_search.guard import InMemorySearchBudget, SearchBudget, SearchCache
-from agentflow_tools.web_search.model import SearchProvider, SearchRequest, SearchResult
+from agentflow_tools.web_search.model import (
+    EngineStatus,
+    SearchProvider,
+    SearchRequest,
+    SearchResult,
+)
 from agentflow_tools.web_search.normalize import clean_results
 
 DEFAULT_MAX_RESULTS = 5
@@ -58,6 +71,23 @@ class WebSearchOutput(BaseModel):
     content_trust: Literal["untrusted"] = "untrusted"
 
 
+def cache_key(request: SearchRequest) -> str:
+    """The normalised ``(query, language, max_results)`` of a search."""
+    query = " ".join(request.query.casefold().split())
+    canonical = json.dumps([query, request.language or "", request.max_results])
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _all_engines_failed(failed: list[EngineStatus]) -> ToolError:
+    """No engine returned results: the normalized error that says why."""
+    errors = {e.error for e in failed}
+    if "blocked" in errors:
+        return SearchEngineBlocked("the search engines refused or rate-limited this instance")
+    if errors == {"timeout"}:
+        return SearchTimeout("the search engines timed out")
+    return SearchProviderUnavailable("the search engines are unavailable")
+
+
 def web_search_tool(deps: WebSearchDependencies) -> ToolSpec:
     async def handler(context: ToolContext, data: Any) -> BaseModel:  # noqa: ANN401
         data = narrow(data, WebSearchInput)
@@ -69,12 +99,39 @@ def web_search_tool(deps: WebSearchDependencies) -> ToolSpec:
                 raise SearchLimitExceeded(
                     f"{deps.max_searches_per_execution} searches per Execution"
                 )
-        response = await deps.provider.search(
-            SearchRequest(query=data.query, max_results=data.max_results, language=data.language)
+        request = SearchRequest(
+            query=data.query, max_results=data.max_results, language=data.language
         )
+        key = cache_key(request)
+        cached = (
+            await deps.cache.get(context.organization_id, key) if deps.cache is not None else None
+        )
+        if cached is not None:
+            response = cached
+        else:
+            response = await deps.provider.search(request)
+            if deps.cache is not None and all(e.error is None for e in response.engines):
+                await deps.cache.put(
+                    context.organization_id, key, response, deps.cache_ttl_seconds
+                )
+        failed = [e for e in response.engines if e.error is not None]
+        if failed and not response.results:
+            raise _all_engines_failed(failed)
         cleaned = clean_results(response.results, data.max_results)
+        warnings = (
+            [
+                f"{len(failed)} of {len(response.engines)} engines failed: "
+                + ", ".join(f"{e.engine} ({e.error})" for e in failed)
+            ]
+            if failed
+            else []
+        )
         return WebSearchOutput(
-            results=cleaned.results, provider=response.provider, truncated=cleaned.truncated
+            results=cleaned.results,
+            provider=response.provider,
+            truncated=cleaned.truncated,
+            partial=bool(failed),
+            warnings=warnings,
         )
 
     return ToolSpec(
