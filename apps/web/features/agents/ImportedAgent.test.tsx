@@ -13,6 +13,7 @@ vi.mock("./agentApi", async (importOriginal) => {
     ...actual,
     getAgent: vi.fn(),
     listVersions: vi.fn(),
+    listDelegateOptions: vi.fn(),
     listTools: vi.fn(),
     publishAgent: vi.fn(),
   };
@@ -47,6 +48,7 @@ function imported(unreviewed: boolean): api.AgentDto {
 beforeEach(() => {
   vi.clearAllMocks();
   mocked.listVersions.mockResolvedValue([]);
+  mocked.listDelegateOptions.mockResolvedValue([]);
   mocked.listTools.mockResolvedValue([]);
   mocked.publishAgent.mockResolvedValue({
     id: "v1",
