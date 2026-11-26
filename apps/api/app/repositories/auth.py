@@ -41,9 +41,7 @@ class SessionRepository:
         """The session a refresh token WAS valid for (it has been rotated away since)."""
         query = (
             select(AuthSession)
-            .join(
-                AuthRotatedRefreshToken, AuthRotatedRefreshToken.session_id == AuthSession.id
-            )
+            .join(AuthRotatedRefreshToken, AuthRotatedRefreshToken.session_id == AuthSession.id)
             .where(AuthRotatedRefreshToken.token_hash == refresh_token_hash)
             .with_for_update()
         )
@@ -142,6 +140,7 @@ class OAuthStateRepository:
         encrypted_code_verifier: bytes,
         encryption_key_id: str,
         expires_at: dt.datetime,
+        browser_binding_hash: str | None = None,
     ) -> OAuthState:
         row = OAuthState(
             organization_id=organization_id,
@@ -151,6 +150,7 @@ class OAuthStateRepository:
             encrypted_code_verifier=encrypted_code_verifier,
             encryption_key_id=encryption_key_id,
             expires_at=expires_at,
+            browser_binding_hash=browser_binding_hash,
         )
         self.session.add(row)
         self.session.flush()
@@ -163,12 +163,15 @@ class OAuthStateRepository:
         provider: str,
         now: dt.datetime,
         user_id: uuid.UUID | None = None,
+        browser_binding_hash: str | None = None,
     ) -> OAuthState | None:
         """Atomically mark a live, unused state as used and return it; otherwise None.
 
         A single UPDATE decides, so two concurrent callbacks cannot both succeed. When `user_id`
-        is given (the browser is authenticated) the state must also belong to that user; a
-        mismatch consumes nothing.
+        is given (a bearer token came with the callback) the state must also belong to that user.
+        Otherwise the request must prove it comes from the browser that started the flow: the hash
+        of its binding cookie must match. A mismatch consumes nothing, and with neither proof
+        nothing can be consumed.
         """
         conditions = [
             OAuthState.state_hash == state_hash,
@@ -178,6 +181,10 @@ class OAuthStateRepository:
         ]
         if user_id is not None:
             conditions.append(OAuthState.user_id == user_id)
+        elif browser_binding_hash is not None:
+            conditions.append(OAuthState.browser_binding_hash == browser_binding_hash)
+        else:
+            return None
         query = (
             update(OAuthState)
             .where(*conditions)

@@ -18,6 +18,8 @@ from app.api import (
 )
 from app.api.dependencies import get_settings
 from app.api.errors import register_exception_handlers
+from app.api.headers import no_store_middleware
+from app.core.log_redaction import install_access_log_redaction
 from app.services.oidc import ensure_provider_allowed
 
 
@@ -30,8 +32,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    install_access_log_redaction()  # OAuth code/state and tokens must not reach access logs
     app = FastAPI(title="AgentFlow API", lifespan=lifespan)
     register_exception_handlers(app)
+    app.middleware("http")(no_store_middleware)
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(organizations.router)

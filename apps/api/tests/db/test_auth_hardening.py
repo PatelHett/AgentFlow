@@ -36,7 +36,9 @@ def revoked(session: Session) -> int:
 
 
 def audit_actions(session: Session) -> list[str]:
-    return list(session.execute(text("select action from audit_logs order by created_at")).scalars())
+    return list(
+        session.execute(text("select action from audit_logs order by created_at")).scalars()
+    )
 
 
 def test_reusing_a_rotated_refresh_token_revokes_the_whole_session(
@@ -51,7 +53,10 @@ def test_reusing_a_rotated_refresh_token_revokes_the_whole_session(
     assert replay.status_code == 401
     # The legitimate client (holding the newest token) must now re-authenticate.
     assert client.get("/auth/me", headers=bearer(second)).status_code == 401
-    assert client.post("/auth/refresh", json={"refresh_token": second["refresh_token"]}).status_code == 401
+    assert (
+        client.post("/auth/refresh", json={"refresh_token": second["refresh_token"]}).status_code
+        == 401
+    )
     assert revoked(session) == 1
     assert "auth.refresh_token_reused" in audit_actions(session)
 

@@ -72,9 +72,7 @@ def test_member_changes_follow_the_role_hierarchy(
         assert after[email] == new
 
 
-def test_an_admin_cannot_demote_or_remove_themselves(
-    client: TestClient, build_org: Org
-) -> None:
+def test_an_admin_cannot_demote_or_remove_themselves(client: TestClient, build_org: Org) -> None:
     admin_id = build_org.user_ids["admin"]
     admin = build_org.headers["admin"]
 

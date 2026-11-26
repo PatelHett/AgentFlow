@@ -90,5 +90,7 @@ class OAuthState(IdMixin, TimestampMixin, Base):
     state_hash: Mapped[str] = mapped_column(String(64), unique=True)
     encrypted_code_verifier: Mapped[bytes] = mapped_column(LargeBinary)
     encryption_key_id: Mapped[str] = mapped_column(String(100))
+    # SHA-256 of the nonce in the cookie set by the browser that started the flow (None: legacy).
+    browser_binding_hash: Mapped[str | None] = mapped_column(String(64))
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     consumed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

@@ -11,6 +11,7 @@ import datetime as dt
 import logging
 import uuid
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -46,10 +47,24 @@ from app.services.errors import (
     PermissionDeniedError,
 )
 from app.services.quotas import QuotaService
-from app.services.tokens import hash_token
+from app.services.tokens import hash_token, new_opaque_token
 
 logger = logging.getLogger(__name__)
 ConnectorRegistry = Mapping[str, Connector]
+
+
+@dataclass(frozen=True)
+class StartedAuthorization:
+    """The provider URL plus the secret that binds the flow to the browser that started it."""
+
+    authorization_url: str
+    browser_binding: str  # goes into an HttpOnly cookie named `binding_cookie_name(state)`
+    state_hash: str
+
+
+def binding_cookie_name(state_hash: str) -> str:
+    """One cookie per pending flow, so two tabs connecting at once do not clobber each other."""
+    return f"af_oauth_{state_hash[:16]}"
 
 
 def to_response(row: IntegrationConnection) -> ConnectionResponse:
@@ -98,12 +113,13 @@ class ConnectionService:
         self._repo = IntegrationConnectionRepository(session, scope)
         self._audit = AuditLogRepository(session, scope)
 
-    def start_connect(self, provider: str) -> str:
+    def start_connect(self, provider: str) -> StartedAuthorization:
         require(self._scope, Permission.INTEGRATIONS_MANAGE)
         connector, cipher = _connector_for(self._connectors, self._cipher, provider)
         QuotaService(self._db, self._scope.organization_id, self._clock).admit_integration()
         state, pkce = generate_state(), generate_pkce()
         sealed = cipher.encrypt_text(pkce.verifier)
+        binding = new_opaque_token()
         OAuthStateRepository(self._db).create(
             organization_id=self._scope.organization_id,
             user_id=self._scope.user_id,
@@ -112,9 +128,16 @@ class ConnectionService:
             encrypted_code_verifier=sealed.ciphertext,
             encryption_key_id=sealed.key_id,
             expires_at=self._clock() + self._state_ttl,
+            browser_binding_hash=hash_token(binding),
         )
         self._db.commit()
-        return connector.authorization_url(state=state, code_challenge=pkce.challenge)
+        return StartedAuthorization(
+            authorization_url=connector.authorization_url(
+                state=state, code_challenge=pkce.challenge
+            ),
+            browser_binding=binding,
+            state_hash=hash_token(state),
+        )
 
     def list_connections(self) -> list[ConnectionResponse]:
         require(self._scope, Permission.INTEGRATIONS_READ)
@@ -270,11 +293,16 @@ class OAuthCallbackService:
         code: str | None,
         provider_error: str | None,
         authenticated_user_id: uuid.UUID | None,
+        browser_binding: str | None = None,
     ) -> ConnectionResponse:
         connector, cipher = _connector_for(self._connectors, self._cipher, provider)
         now = self._clock()
         pending = OAuthStateRepository(self._db).consume(
-            hash_token(state), provider=provider, now=now, user_id=authenticated_user_id
+            hash_token(state),
+            provider=provider,
+            now=now,
+            user_id=authenticated_user_id,
+            browser_binding_hash=hash_token(browser_binding) if browser_binding else None,
         )
         # Commit now: the state is burned even if everything below fails (no retries/replays).
         self._db.commit()

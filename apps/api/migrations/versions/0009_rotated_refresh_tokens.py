@@ -1,4 +1,4 @@
-"""Remember rotated refresh tokens so reuse revokes the session (ADR-004).
+"""Remember rotated refresh tokens (ADR-004) and bind OAuth state to a browser (ADR-013).
 
 Revision ID: 0009_rotated_refresh_tokens
 Revises: 0008
@@ -36,6 +36,10 @@ def upgrade() -> None:
         "ix_auth_rotated_refresh_tokens_session_id", "auth_rotated_refresh_tokens", ["session_id"]
     )
 
+    # Hash of the nonce held in an HttpOnly cookie by the browser that started the OAuth flow.
+    op.add_column("oauth_states", sa.Column("browser_binding_hash", sa.String(64)))
+
 
 def downgrade() -> None:
+    op.drop_column("oauth_states", "browser_binding_hash")
     op.drop_table("auth_rotated_refresh_tokens")

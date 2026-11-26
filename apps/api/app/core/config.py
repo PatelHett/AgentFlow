@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,7 +19,7 @@ class Settings(BaseSettings):
 
     @field_validator("environment", mode="before")
     @classmethod
-    def _empty_environment_is_unset(cls, value: Any) -> Any:
+    def _empty_environment_is_unset(cls, value: object) -> object:
         # docker compose passes `${AGENTFLOW_ENVIRONMENT:-}` as "" when the variable is not set.
         return None if value == "" else value
 
