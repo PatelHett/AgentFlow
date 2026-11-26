@@ -69,3 +69,47 @@ describe("saving while the canvas stays editable", () => {
     expect(await screen.findByText("All changes saved")).toBeInTheDocument();
   });
 });
+
+describe("palette Presets from the tool catalogue", () => {
+  const mailboxTool = {
+    name: "mailbox.read",
+    description: "Read the newest messages",
+    enabled: true,
+    requires_approval: false,
+    idempotent: false,
+    side_effects: "read",
+    connection_kind: "mail",
+    input_schema: { type: "object", properties: { limit: { type: "integer", default: 5 } } },
+    output_schema: {
+      type: "object",
+      properties: { messages: { type: "array" }, count: { type: "integer" } },
+    },
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.endsWith("/tools")) return Promise.resolve(json([mailboxTool]));
+        if (url.endsWith("/versions/latest")) return Promise.resolve(json({}, 404));
+        return Promise.resolve(
+          json({ id: "w1", project_id: "p", name: "Flow", description: null }),
+        );
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("adds a preset as a plain tool node with its typed ports", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+
+    await user.click(await screen.findByRole("button", { name: /mailbox reader/i }));
+
+    expect(screen.getByRole("textbox", { name: /^label/i })).toHaveValue("Mailbox Reader");
+    expect(screen.getByRole("list", { name: /outputs/i })).toHaveTextContent("messages");
+    expect(screen.getByRole("list", { name: /outputs/i })).toHaveTextContent("count");
+  });
+});

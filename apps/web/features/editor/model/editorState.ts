@@ -89,10 +89,50 @@ function mapNode(
 
 export function addNode(state: EditorState, type: NodeType, position: Position): EditorState {
   const { graph } = state.document;
-  const prefix = type.split(".")[1] ?? "node";
+  const prefix = type === "agent.run" ? "agent" : (type.split(".")[1] ?? type);
   const id = uniqueId(prefix, new Set(graph.nodes.map((n) => n.id)));
   const next = commit(state, { ...graph, nodes: [...graph.nodes, buildNode(type, id, position)] });
   return { ...next, view: { ...next.view, selectedNodeId: id, selectedEdgeId: null } };
+}
+
+/** Adds an already built node (a Preset) and selects it. */
+export function addBuiltNode(
+  state: EditorState,
+  build: (id: string) => WorkflowNode,
+  prefix: string,
+): EditorState {
+  const { graph } = state.document;
+  const id = uniqueId(prefix, new Set(graph.nodes.map((n) => n.id)));
+  const next = commit(state, { ...graph, nodes: [...graph.nodes, build(id)] });
+  return { ...next, view: { ...next.view, selectedNodeId: id, selectedEdgeId: null } };
+}
+
+/**
+ * One-click upgrade of the deprecated `agent.llm` node (ADR-019): the node becomes an `agent.run`
+ * that runs `agentVersionId` (the Agent the caller created from the inline prompt). Id, position,
+ * label and connections are kept, so downstream References keep working. The old node received the
+ * trigger input and the upstream data implicitly; the new one gets the trigger output as `input`.
+ * It is an ordinary, undoable edit: saving it creates a new Workflow Version and leaves the old
+ * one untouched.
+ */
+export function upgradeLlmNode(
+  state: EditorState,
+  nodeId: string,
+  agentVersionId: string,
+): EditorState {
+  const { graph } = state.document;
+  const old = graph.nodes.find((n) => n.id === nodeId);
+  if (old?.type !== "agent.llm") return state;
+  const upgraded = {
+    ...buildNode("agent.run", old.id, old.metadata.position),
+    metadata: old.metadata,
+    execution: old.execution,
+    config: { agent_version_id: agentVersionId, inputs: { input: "{{ payload }}" } },
+  } as WorkflowNode;
+  return commit(state, {
+    ...graph,
+    nodes: graph.nodes.map((n) => (n.id === nodeId ? upgraded : n)),
+  });
 }
 
 export function removeNodes(state: EditorState, ids: string[]): EditorState {
