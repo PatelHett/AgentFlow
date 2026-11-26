@@ -1,7 +1,7 @@
 import datetime as dt
 import uuid
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol, runtime_checkable
 
@@ -17,7 +17,7 @@ from agentflow_execution import (
     workflow_id_for,
 )
 from app.models import ExecutionEvent, ExecutionStep, WorkflowExecution, WorkflowSchedule
-from app.models.enums import ExecutionStatus, TriggerType
+from app.models.enums import ActorType, ExecutionStatus, TriggerType
 from app.repositories.scoped import (
     AuditLogRepository,
     ExecutionEventRepository,
@@ -140,37 +140,60 @@ class ExecutionService:
         *,
         schedule_id: uuid.UUID | None = None,
         trace_id: str | None = None,
+        webhook_id: uuid.UUID | None = None,
+        before_commit: Callable[[WorkflowExecution], None] | None = None,
     ) -> ExecutionResponse:
+        """Admit, record and dispatch one execution.
+
+        ``webhook_id`` marks a start by an incoming webhook (ADR-028): the trigger type is
+        ``webhook``, there is no creator user and the audit entry names the webhook as the
+        principal. ``before_commit`` runs on the new row inside the same transaction, so a caller
+        can tie its own rows (the webhook delivery claim) to the execution atomically.
+        """
         # Manual and run-now starts are admitted here (this locks the subscription row until the
         # commit below). Scheduled fires do not pass through the API: the worker admits them
         # itself with the same ``quota.execution_refusal`` when it records the fire (ADR-015).
         self._quotas.admit_execution()
         execution_id = uuid.uuid4()
+        trigger_type = TriggerType.WEBHOOK if webhook_id else TriggerType.MANUAL
         row = self._executions.add(
             id=execution_id,
             workflow_id=workflow_id,
             workflow_version_id=version_id,
-            trigger_type=TriggerType.MANUAL.value,
+            trigger_type=trigger_type.value,
             temporal_workflow_id=workflow_id_for(execution_id),
             status=ExecutionStatus.PENDING.value,
             input=trigger_input,
-            created_by_id=self._scope.user_id,
+            created_by_id=None if webhook_id else self._scope.user_id,
             schedule_id=schedule_id,
+            webhook_id=webhook_id,
             trace_id=trace_id,
         )
-        self._audit.record(
-            "execution.started",
-            "workflow_execution",
-            resource_id=row.id,
-            details={"trace_id": trace_id},
-        )
+        if webhook_id is not None:
+            self._audit.add(
+                actor_user_id=None,
+                actor_type=ActorType.SYSTEM.value,
+                action="execution.started",
+                resource_type="workflow_execution",
+                resource_id=row.id,
+                details={"webhook_id": str(webhook_id), "trace_id": trace_id},
+            )
+        else:
+            self._audit.record(
+                "execution.started",
+                "workflow_execution",
+                resource_id=row.id,
+                details={"trace_id": trace_id},
+            )
+        if before_commit is not None:
+            before_commit(row)
         self._db.commit()  # the row exists before the workflow does, so workers always find it
         request = ExecutionRequest(
             organization_id=self._scope.organization_id,
             execution_id=execution_id,
             workflow_id=workflow_id,
             workflow_version_id=version_id,
-            trigger_type=TriggerType.MANUAL.value,
+            trigger_type=trigger_type.value,
             trigger_input=trigger_input,
             timeout_seconds=self._timeout_seconds,
             trace_id=trace_id,
@@ -390,6 +413,7 @@ class ExecutionService:
             usage=usage,
             schedule_id=row.schedule_id,
             scheduled_for=row.scheduled_for,
+            webhook_id=row.webhook_id,
             steps=[_step_response(s) for s in steps],
         )
 

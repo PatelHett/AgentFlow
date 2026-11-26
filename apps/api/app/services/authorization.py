@@ -32,6 +32,8 @@ class Permission(StrEnum):
     AGENT_DELETE = "agent:delete"  # delete an unreferenced Agent (admins and owners only)
     LLM_PROVIDERS_READ = "llm_providers:read"  # list providers (never their keys)
     LLM_PROVIDERS_MANAGE = "llm_providers:manage"  # create, edit, delete, test (admins, owners)
+    WEBHOOKS_READ = "webhooks:read"  # see webhooks, never their secret (every role)
+    WEBHOOKS_MANAGE = "webhooks:manage"  # create, rotate, disable, enable, delete (admins up)
 
 
 _READ = {
@@ -44,6 +46,7 @@ _READ = {
     Permission.TOOLS_READ,
     Permission.AGENT_READ,
     Permission.LLM_PROVIDERS_READ,
+    Permission.WEBHOOKS_READ,
 }
 _WRITE = _READ | {
     Permission.WORKFLOW_WRITE,
@@ -62,6 +65,7 @@ _ADMIN = _WRITE | {
     Permission.APPROVAL_DECIDE,
     Permission.AGENT_DELETE,
     Permission.LLM_PROVIDERS_MANAGE,
+    Permission.WEBHOOKS_MANAGE,
 }
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

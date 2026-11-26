@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     billing_webhook_secret: SecretStr | None = None
     billing_webhook_tolerance_seconds: int = Field(default=300, gt=0)
 
+    # Webhook triggers (ADR-028): the externally reachable base URL of this API, used to build the
+    # webhook URLs shown to admins (behind the proxy this is its public https address).
+    public_base_url: str = "http://localhost:8000"
+
     # HTTP hardening (ADR-018). Empty allow-list = no cross-origin access (the browser only talks
     # to the web app, which calls this API server-side).
     cors_allowed_origins: str = ""
@@ -89,6 +93,7 @@ class Settings(BaseSettings):
     rate_limit_login_per_account: int = Field(default=10, gt=0)
     rate_limit_refresh: int = Field(default=30, gt=0)
     rate_limit_webhook: int = Field(default=120, gt=0)
+    rate_limit_hooks: int = Field(default=600, gt=0)  # ADR-028: per source, before authentication
     rate_limit_oauth_callback: int = Field(default=30, gt=0)
     rate_limit_generation: int = Field(default=10, gt=0)
     rate_limit_execution_start: int = Field(default=30, gt=0)

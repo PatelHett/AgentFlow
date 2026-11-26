@@ -1,6 +1,6 @@
 .PHONY: schema install dev-api dev-web lint format typecheck test build cycles check \
 	env up up-local-llm ollama-pull down reset logs ps up-prod down-prod compose-config test-infra \
-	db-up db-migrate db-downgrade db-seed db-reencrypt test-db \
+	db-up db-migrate db-downgrade db-seed db-reencrypt test-db webhook-send \
 	search-up search-down aws-up aws-down aws-init db-backup db-backups \
 	ci ci-test ci-infra security prod-images prod-env prod-secrets prod-db-backup prod-db-restore-check
 
@@ -155,6 +155,13 @@ db-downgrade:
 
 db-seed:
 	cd apps/api && uv run --env-file ../../.env python -m app.seed
+
+# Sign and send one webhook delivery to your own API (ADR-028; no external service involved):
+#   WEBHOOK_URL=http://localhost:8000/hooks/<public_id> WEBHOOK_SECRET=afwh_... \
+#     make webhook-send BODY='{"order_id":"A-1001"}' [KEY=my-idempotency-key]
+webhook-send:
+	@test -n "$(BODY)" || (echo "usage: WEBHOOK_URL=... WEBHOOK_SECRET=... make webhook-send BODY='{...}' [KEY=...]" && exit 2)
+	@./scripts/send-webhook.sh '$(BODY)' $(KEY)
 
 # After adding a new primary AGENTFLOW_ENCRYPTION_KEYS entry: re-seal all integration credentials
 # so the old key can be removed (ADR-013).

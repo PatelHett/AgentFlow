@@ -56,6 +56,7 @@ export interface WorkflowGraph {
   nodes: (
     | ManualTriggerNode
     | ScheduleTriggerNode
+    | WebhookTriggerNode
     | HttpActionNode
     | ToolActionNode
     | TransformActionNode
@@ -158,12 +159,38 @@ export interface ExecutionConfig1 {
 }
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "WebhookTriggerNode".
+ */
+export interface WebhookTriggerNode {
+  category: "trigger";
+  config: WebhookTriggerConfig;
+  execution?: ExecutionConfig2;
+  id: string;
+  inputs?: PortField[];
+  metadata: NodeMetadata;
+  outputs?: PortField[];
+  type: "trigger.webhook";
+}
+/**
+ * No settings: the webhook itself (URL, secret, limits) is managed by the API (ADR-028).
+ *
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "WebhookTriggerConfig".
+ */
+export interface WebhookTriggerConfig {}
+export interface ExecutionConfig2 {
+  max_attempts?: number;
+  retry_backoff_seconds?: number;
+  timeout_seconds?: number | null;
+}
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "HttpActionNode".
  */
 export interface HttpActionNode {
   category: "action";
   config: HttpActionConfig;
-  execution?: ExecutionConfig2;
+  execution?: ExecutionConfig3;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -179,7 +206,7 @@ export interface HttpActionConfig {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   url: string;
 }
-export interface ExecutionConfig2 {
+export interface ExecutionConfig3 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -191,7 +218,7 @@ export interface ExecutionConfig2 {
 export interface ToolActionNode {
   category: "action";
   config: ToolActionConfig;
-  execution?: ExecutionConfig3;
+  execution?: ExecutionConfig4;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -214,7 +241,7 @@ export interface ToolActionConfig {
   connection_id?: string | null;
   tool: string;
 }
-export interface ExecutionConfig3 {
+export interface ExecutionConfig4 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -226,7 +253,7 @@ export interface ExecutionConfig3 {
 export interface TransformActionNode {
   category: "action";
   config: TransformActionConfig;
-  execution?: ExecutionConfig4;
+  execution?: ExecutionConfig5;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -240,7 +267,7 @@ export interface TransformActionNode {
 export interface TransformActionConfig {
   expression: string;
 }
-export interface ExecutionConfig4 {
+export interface ExecutionConfig5 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -252,7 +279,7 @@ export interface ExecutionConfig4 {
 export interface BranchConditionNode {
   category: "condition";
   config: BranchConditionConfig;
-  execution?: ExecutionConfig5;
+  execution?: ExecutionConfig6;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -266,7 +293,7 @@ export interface BranchConditionNode {
 export interface BranchConditionConfig {
   expression: string;
 }
-export interface ExecutionConfig5 {
+export interface ExecutionConfig6 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -278,7 +305,7 @@ export interface ExecutionConfig5 {
 export interface LlmAgentNode {
   category: "agent";
   config: LlmAgentConfig;
-  execution?: ExecutionConfig6;
+  execution?: ExecutionConfig7;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -294,7 +321,7 @@ export interface LlmAgentConfig {
   model?: string | null;
   prompt: string;
 }
-export interface ExecutionConfig6 {
+export interface ExecutionConfig7 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -308,7 +335,7 @@ export interface ExecutionConfig6 {
 export interface HumanApprovalNode {
   category: "action";
   config: HumanApprovalConfig;
-  execution?: ExecutionConfig7;
+  execution?: ExecutionConfig8;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -322,7 +349,7 @@ export interface HumanApprovalNode {
 export interface HumanApprovalConfig {
   prompt: string;
 }
-export interface ExecutionConfig7 {
+export interface ExecutionConfig8 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -334,7 +361,7 @@ export interface ExecutionConfig7 {
 export interface AgentRunNode {
   category: "agent";
   config: AgentRunConfig;
-  execution?: ExecutionConfig8;
+  execution?: ExecutionConfig9;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -359,7 +386,7 @@ export interface AgentRunConfig {
     [k: string]: unknown;
   };
 }
-export interface ExecutionConfig8 {
+export interface ExecutionConfig9 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -371,7 +398,7 @@ export interface ExecutionConfig8 {
 export interface OutputNode {
   category: "output";
   config: OutputConfig;
-  execution?: ExecutionConfig9;
+  execution?: ExecutionConfig10;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -385,7 +412,7 @@ export interface OutputNode {
  * via the `definition` "OutputConfig".
  */
 export interface OutputConfig {}
-export interface ExecutionConfig9 {
+export interface ExecutionConfig10 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -394,7 +421,7 @@ export interface ExecutionConfig9 {
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "ExecutionConfig".
  */
-export interface ExecutionConfig10 {
+export interface ExecutionConfig11 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -430,6 +457,7 @@ export interface WorkflowGraph1 {
   nodes: (
     | ManualTriggerNode
     | ScheduleTriggerNode
+    | WebhookTriggerNode
     | HttpActionNode
     | ToolActionNode
     | TransformActionNode

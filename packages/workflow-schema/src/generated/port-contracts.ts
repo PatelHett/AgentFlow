@@ -16,6 +16,7 @@ export interface PortContract {
 export const PORT_CONTRACTS = {
   "trigger.manual": { inputs: [], outputs: [{ name: "payload", type: "object", required: true }] },
   "trigger.schedule": { inputs: [], outputs: [{ name: "payload", type: "object", required: true }] },
+  "trigger.webhook": { inputs: [], outputs: [{ name: "payload", type: "object", required: true }] },
   "action.http": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
   "action.tool": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
   "action.transform": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },

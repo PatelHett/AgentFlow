@@ -48,6 +48,7 @@ class TriggerType(StrEnum):
     SCHEDULE = "schedule"
     EVENT = "event"
     PLAYGROUND = "playground"  # ADR-020: an Agent Draft run from the Playground, no Workflow
+    WEBHOOK = "webhook"
 
 
 class MissedPolicy(StrEnum):

@@ -33,6 +33,7 @@ def _node(output: DataType, *, takes_input: bool = True) -> PortContract:
 PORT_CONTRACTS: dict[str, PortContract] = {
     "trigger.manual": _node(DataType.OBJECT, takes_input=False),
     "trigger.schedule": _node(DataType.OBJECT, takes_input=False),
+    "trigger.webhook": _node(DataType.OBJECT, takes_input=False),
     "action.http": _node(DataType.ANY),
     "action.tool": _node(DataType.ANY),
     "action.transform": _node(DataType.ANY),

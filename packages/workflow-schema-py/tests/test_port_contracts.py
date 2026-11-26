@@ -6,6 +6,7 @@ from workflow_schema.ports import PORT_CONTRACTS, port_contract
 NODE_TYPES = {
     "trigger.manual",
     "trigger.schedule",
+    "trigger.webhook",
     "action.http",
     "action.tool",
     "action.transform",
@@ -41,3 +42,10 @@ def test_committed_typescript_contracts_match_python() -> None:
     assert PORT_CONTRACTS_TS_PATH.read_text() == render_port_contracts_ts(), (
         "port-contracts.ts is stale: run `make schema`"
     )
+
+
+def test_the_webhook_trigger_outputs_its_payload_object_and_takes_no_input() -> None:
+    contract = port_contract("trigger.webhook")
+
+    assert contract.inputs == ()
+    assert [(p.name, p.type) for p in contract.outputs] == [("payload", "object")]

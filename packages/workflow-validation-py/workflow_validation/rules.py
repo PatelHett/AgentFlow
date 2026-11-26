@@ -19,6 +19,7 @@ from workflow_schema.models import (
     ScheduleTriggerConfig,
     ToolActionConfig,
     TransformActionConfig,
+    WebhookTriggerConfig,
 )
 from workflow_schema.validation_report import IssueCode, Severity, ValidationIssue
 from workflow_validation.context import ToolInfo, ValidationContext
@@ -27,6 +28,7 @@ from workflow_validation.cron import is_valid_cron, is_valid_timezone, never_fir
 CONFIG_MODELS: dict[str, type[BaseModel]] = {
     "trigger.manual": ManualTriggerConfig,
     "trigger.schedule": ScheduleTriggerConfig,
+    "trigger.webhook": WebhookTriggerConfig,
     "action.http": HttpActionConfig,
     "action.tool": ToolActionConfig,
     "action.transform": TransformActionConfig,

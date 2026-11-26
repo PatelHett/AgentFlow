@@ -19,6 +19,7 @@ from app.api import (
     organizations,
     schedules,
     tools,
+    webhooks,
 )
 from app.api.dependencies import get_settings
 from app.api.errors import register_exception_handlers
@@ -84,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(llm_providers.router)
     app.include_router(approvals.router)
     app.include_router(agents.router)
+    app.include_router(webhooks.org_router)
+    app.include_router(webhooks.hooks_router)
     return app
 
 
