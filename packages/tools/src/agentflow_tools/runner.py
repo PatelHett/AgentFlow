@@ -1,7 +1,8 @@
 """The single enforcement point: every tool call goes through ``ToolRunner.run``.
 
-Order of checks: tool exists, organization grant, execution authorization, input schema, approval
-for sensitive side effects, idempotent replay, connection of the same organization, execution
+Order of checks: tool exists, organization grant, execution authorization, input schema,
+idempotent replay (so a retry after a crash never needs the consumed approval again), approval for
+sensitive side effects, connection of the same organization, execution
 under a timeout, output schema. Every attempt, allowed or not, ends in the audit trail.
 """
 
@@ -125,11 +126,14 @@ class ToolRunner:
         spec = self.registry.get(request.tool)
         await self._authorize(request)
         data = self._validate_input(spec, request.arguments)
-        await self._check_approval(spec, request, data)
         digest = arguments_digest(spec.name, request.arguments)
+        # Replay BEFORE the approval check: the grant is single use and consumed by the first
+        # attempt, so a retry after a crash (side effect done, result stored) must get the stored
+        # result instead of a denial. A stored result exists only for a call that was approved.
         replay = await self._replay(spec, request, digest)
         if replay is not None:
             return replay, True
+        await self._check_approval(spec, request, data)
         connection = await self._resolve_connection(spec, request)
         identity = request.identity
         context = ToolContext(identity.organization_id, identity.execution_id, connection)

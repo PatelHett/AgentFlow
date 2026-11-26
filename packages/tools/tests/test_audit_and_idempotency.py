@@ -302,3 +302,42 @@ class AnyInput(BaseModel):
 
 async def _echo_any(ctx: ToolContext, data: BaseModel) -> BaseModel:
     return EchoOutput(echoed="ok")
+
+
+class _SingleUseVerifier:
+    """Like the Postgres verifier: a successful verify consumes the grant."""
+
+    def __init__(self, token: str, digest: str) -> None:
+        self.token, self.digest, self.used = token, digest, False
+
+    async def verify(
+        self,
+        organization_id: uuid.UUID,
+        grant: ApprovalGrant,
+        tool: str,
+        arguments_digest: str,
+        execution_id: uuid.UUID | None,
+    ) -> bool:
+        if self.used or grant.token != self.token or arguments_digest != self.digest:
+            return False
+        self.used = True
+        return True
+
+
+async def test_a_retry_after_a_crash_replays_the_stored_result_of_an_approved_call() -> None:
+    """The approved write ran and its result was stored, then the worker died before the
+    activity completed. Temporal retries with the same key and the (now consumed) grant: the
+    side effect must not repeat and the node must not fail."""
+    tool = CountingTool(requires_approval=True, idempotent=True)
+    arguments = {"message": "approved text"}
+    verifier = _SingleUseVerifier("tok-1", arguments_digest("test.send", arguments))
+    rig = make_rig(tool.spec, approvals=verifier)
+    request = rig.request(
+        "test.send", arguments, approval=ApprovalGrant("tok-1"), idempotency_key="exec:n1"
+    )
+
+    await rig.runner.run(request)  # the result is lost with the crashed worker
+    retried = await rig.runner.run(request)
+
+    assert retried == {"echoed": "run-1"}
+    assert tool.calls == 1
