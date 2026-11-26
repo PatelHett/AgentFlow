@@ -5,14 +5,14 @@ description = "AgentFlow FastAPI backend"
 requires-python = ">=3.12"
 dependencies = [
   "agentflow-integrations",
-  "fastapi==0.120.0",
+  "fastapi==0.165.0",
   "uvicorn[standard]==0.38.0",
   "pydantic==2.12.3",
   "pydantic-settings==2.11.0",
   "sqlalchemy==2.0.58",
   "alembic==1.20.1",
   "psycopg[binary]==3.3.9",
-  "pyjwt==2.10.1",
+  "pyjwt==2.15.1",
   "agentflow-llm",
   "agentflow-workflow-schema",
   "agentflow-workflow-validation",

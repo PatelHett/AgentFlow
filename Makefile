@@ -1,10 +1,12 @@
 .PHONY: schema install dev-api dev-web lint format typecheck test build cycles check \
 	env up down reset logs ps up-prod down-prod compose-config test-infra \
 	db-up db-migrate db-downgrade db-seed test-db \
-	aws-up aws-down aws-init db-backup db-backups
+	aws-up aws-down aws-init db-backup db-backups \
+	ci ci-test ci-infra security prod-images prod-env prod-secrets prod-db-backup prod-db-restore-check
 
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
-COMPOSE_PROD = docker compose -f docker-compose.yml -f docker-compose.prod.yml
+PROD_ENV ?= .env.prod
+COMPOSE_PROD = docker compose --env-file $(PROD_ENV) -f docker-compose.yml -f docker-compose.prod.yml
 
 install:
 	uv sync --all-packages
@@ -27,7 +29,7 @@ format:
 	pnpm format
 
 typecheck:
-	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests infrastructure/aws apps/api/migrations packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests packages/workflow-validation-py/workflow_validation packages/workflow-validation-py/tests packages/workflow-generator/workflow_generator packages/workflow-generator/tests packages/workflow-generator/scripts packages/execution-contract/agentflow_execution packages/execution-contract/tests
+	uv run mypy apps/api/app apps/api/tests apps/worker/worker apps/worker/tests infrastructure/tests infrastructure/aws apps/api/migrations packages/workflow-schema-py/workflow_schema packages/workflow-schema-py/tests packages/workflow-validation-py/workflow_validation packages/workflow-validation-py/tests packages/workflow-generator/workflow_generator packages/workflow-generator/tests packages/workflow-generator/scripts packages/execution-contract/agentflow_execution packages/execution-contract/tests infrastructure/ops
 	# separate run: both apps/api/tests/db and packages/llm/tests have a top-level conftest.py
 	uv run mypy packages/llm/src packages/llm/tests packages/agent-runtime/src packages/agent-runtime/tests packages/integrations/src packages/integrations/tests packages/tools/src packages/tools/tests
 	pnpm typecheck
@@ -82,14 +84,31 @@ ps:
 	$(COMPOSE_DEV) ps -a
 
 compose-config:
-	$(COMPOSE_DEV) config --quiet
-	$(COMPOSE_PROD) config --quiet
+	docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.dev.yml config --quiet
+	docker compose --env-file .env.prod.example -f docker-compose.yml -f docker-compose.prod.yml config --quiet
 
-up-prod:
+# --- Production stack (ADR-018): everything runs locally under Docker Compose ----------------------
+# One command from scratch: creates .env.prod and ./secrets on first use (random secrets, the
+# administrator password is written to secrets/admin_password.txt), builds, starts, waits for health.
+prod-env:
+	@test -f $(PROD_ENV) || (cp .env.prod.example $(PROD_ENV) && echo "Created $(PROD_ENV) from .env.prod.example")
+
+prod-secrets:
+	@test -f secrets/postgres_password || uv run python infrastructure/ops/gen_secrets.py
+
+up-prod: prod-env prod-secrets
 	$(COMPOSE_PROD) up -d --build --wait
 
 down-prod:
 	$(COMPOSE_PROD) down
+
+# Backup / restore verification against the local S3 emulator (make aws-up first). Never real AWS.
+PROD_OPS_ENV = AGENTFLOW_COMPOSE_FILES=docker-compose.yml:docker-compose.prod.yml AGENTFLOW_COMPOSE_ENV_FILE=$(PROD_ENV) AWS_ENDPOINT_URL=$${AWS_ENDPOINT_URL:-http://localhost:4566} AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
+prod-db-backup:
+	$(PROD_OPS_ENV) uv run python infrastructure/aws/backup_db.py
+
+prod-db-restore-check:
+	$(PROD_OPS_ENV) uv run python infrastructure/aws/restore_db.py --migrate-check
 
 # Config contract + full-stack integration tests (needs Docker; uses its own project and ports).
 test-infra:
@@ -133,3 +152,30 @@ db-backup:
 
 db-backups:
 	set -a && . ./.env && set +a && uv run python -c "import boto3; [print(o['LastModified'], o['Size'], o['Key']) for o in boto3.client('s3').list_objects_v2(Bucket='agentflow-backups').get('Contents', [])]"
+
+# --- Continuous integration (ADR-018): ONE command runs every gate -------------------------------
+# `make ci` is what .github/workflows/ci.yml runs and what a developer runs before merging.
+# Gates: lint, typecheck, import contracts, tests (own Postgres + Temporal on separate ports),
+# web build, security scans, production image build + image scan, and the infrastructure tests.
+ci: lint typecheck cycles ci-test build security prod-images ci-infra
+
+CI_COMPOSE = docker compose -p agentflow-ci --env-file .env.example -f docker-compose.yml -f docker-compose.dev.yml
+CI_ENV = POSTGRES_HOST_PORT=35433 TEMPORAL_HOST_PORT=37233 REDIS_HOST_PORT=36380 TEMPORAL_UI_HOST_PORT=38233
+
+ci-test:
+	@set -e; trap '$(CI_ENV) $(CI_COMPOSE) down -v --remove-orphans' EXIT; \
+	$(CI_ENV) $(CI_COMPOSE) up -d --wait postgres temporal-namespace; \
+	export AGENTFLOW_DATABASE_URL=postgresql+psycopg://agentflow:agentflow_dev_only@localhost:35433/agentflow; \
+	export AGENTFLOW_TEMPORAL_ADDRESS=localhost:37233; \
+	uv run pytest; \
+	pnpm test
+
+ci-infra: test-infra
+
+security:
+	bash infrastructure/ci/security.sh
+
+# Builds the production images (the same build `make up-prod` uses) and scans them.
+prod-images:
+	docker compose -p agentflow-ci --env-file .env.prod.example -f docker-compose.yml -f docker-compose.prod.yml build
+	bash infrastructure/ci/scan_images.sh

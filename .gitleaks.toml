@@ -1,0 +1,13 @@
+title = "AgentFlow secret scan"
+
+[extend]
+useDefault = true
+
+# Fake credentials in tests and documentation examples are allowed; nothing else is.
+[allowlist]
+description = "fake credentials in tests and documentation examples"
+paths = [
+  '''(^|/)tests?/''',
+  '''\.example$''',
+  '''^docs/''',
+]

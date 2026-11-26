@@ -80,21 +80,24 @@ def test_prod_uses_production_build_targets_and_restart_policy() -> None:
         assert services[app]["restart"] == "unless-stopped"
 
 
-def test_prod_refuses_to_render_without_secrets() -> None:
+def test_dev_refuses_to_render_without_a_database_password() -> None:
+    # Production reads the password from a Docker secret file instead (test_prod_compose.py).
     result = compose(
         "config",
         "--quiet",
-        files=(BASE, PROD),
+        files=(BASE, DEV),
         env_file=None,
         check=False,
-        env={"POSTGRES_PASSWORD": ""},
+        env={"POSTGRES_USER": "agentflow", "POSTGRES_PASSWORD": ""},
     )
     assert result.returncode != 0
     assert "POSTGRES_PASSWORD" in result.stderr
 
 
 SECRET_LINE = re.compile(
-    r"^\s*\w*(PASSWORD|SECRET|TOKEN|API_KEY)\w*:\s*(\S.*)$", re.IGNORECASE | re.MULTILINE
+    # `*_FILE` variables hold the path of a Docker secret, not a value
+    r"^\s*\w*(PASSWORD|SECRET|TOKEN|API_KEY)(?!\w*_FILE\b)\w*:\s*(\S.*)$",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 
@@ -102,6 +105,7 @@ SECRET_LINE = re.compile(
 def test_secrets_are_never_literal_values_in_compose_files(path: Path) -> None:
     for key_value in SECRET_LINE.finditer(path.read_text()):
         value = key_value.group(2).strip().strip("\"'")
-        assert value.startswith("${"), (
+        # a reference to an environment variable or to the Docker secrets mount, never a value
+        assert value.startswith(("${", "/run/secrets")), (
             f"{path.name}: literal secret-looking value: {key_value.group(0)}"
         )

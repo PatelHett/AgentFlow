@@ -97,5 +97,5 @@ def configure_logging(
         logger.propagate = True
     logging.getLogger("uvicorn.access").disabled = True
     # httpx logs every outbound request URL at INFO, query string included (OAuth codes).
-    for name in ("httpx", "httpcore"):
+    for name in ("httpx", "httpx2", "httpcore"):
         logging.getLogger(name).setLevel(logging.WARNING)

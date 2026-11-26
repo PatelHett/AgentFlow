@@ -1,0 +1,3 @@
+# pip-audit ignore list. One advisory id per line, then a reason, an owner and an expiry:
+#   PYSEC-0000-0000  reason: <why it is not exploitable here>  owner: <team>  expires: YYYY-MM-DD
+# Policy: docs/runbooks/vulnerability-triage.md. Currently empty: every finding was fixed by upgrading.

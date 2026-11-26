@@ -192,7 +192,10 @@ def test_credentials_in_cookies_or_query_strings_are_not_accepted(client: TestCl
     tokens = login(client)
     token = tokens["access_token"]
 
-    by_cookie = client.get("/auth/me", cookies={"af_access": token, "access_token": token})
+    client.cookies.set("af_access", token)
+    client.cookies.set("access_token", token)
+    by_cookie = client.get("/auth/me")
+    client.cookies.clear()
     by_query = client.get("/auth/me", params={"access_token": token, "token": token})
 
     assert by_cookie.status_code == 401  # the API is bearer-only: no ambient credentials (CSRF)

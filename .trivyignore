@@ -1,0 +1,2 @@
+# Trivy ignore list. One id per line with a comment: reason, owner, expires: YYYY-MM-DD.
+# Policy: docs/runbooks/vulnerability-triage.md
