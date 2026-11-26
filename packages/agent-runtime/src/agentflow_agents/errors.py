@@ -75,6 +75,10 @@ class AgentMaxIterationsError(AgentError):
     """The model did not produce a final output within ``max_iterations`` reasoning steps."""
 
 
+class AgentMaxToolCallsError(AgentError):
+    """The model tried to make more tool calls than the Agent's ``max_tool_calls`` (ADR-020)."""
+
+
 class AgentTimeoutError(AgentError):
     """The run exceeded its overall timeout."""
 

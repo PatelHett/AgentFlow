@@ -10,6 +10,7 @@ from app.models.executions import (
 from app.models.identity import Organization, OrganizationMember, User
 from app.models.platform import (
     AgentDefinition,
+    AgentVersion,
     ApprovalRequest,
     AuditLog,
     IntegrationConnection,
@@ -21,6 +22,7 @@ from app.models.workflows import Project, Workflow, WorkflowVersion
 
 __all__ = [
     "AgentDefinition",
+    "AgentVersion",
     "AuthRotatedRefreshToken",
     "AuthSession",
     "ApprovalRequest",

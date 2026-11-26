@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    Integer,
     LargeBinary,
     String,
     Text,
@@ -30,10 +31,39 @@ class AgentDefinition(IdMixin, TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text)
     config: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    # ADR-020: ``config`` is the one editable Draft; ``revision`` guards it (optimistic concurrency)
+    revision: Mapped[int] = mapped_column(Integer, server_default="1")
+    status: Mapped[str] = mapped_column(String(20), server_default="active")
 
     __table_args__ = (
         UniqueConstraint("organization_id", "name"),
         UniqueConstraint("id", "organization_id"),
+        CheckConstraint("status IN ('active', 'archived')", name="status_valid"),
+        CheckConstraint("revision >= 1", name="revision_positive"),
+    )
+
+
+class AgentVersion(IdMixin, CreatedAtMixin, Base):
+    """Immutable, numbered snapshot of an Agent Draft (ADR-020; database triggers forbid
+    UPDATE, DELETE and TRUNCATE)."""
+
+    __tablename__ = "agent_versions"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    agent_id: Mapped[uuid.UUID]
+    version: Mapped[int] = mapped_column(Integer)
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    published_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    change_note: Mapped[str | None] = mapped_column(String(500))
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["agent_id", "organization_id"],
+            ["agent_definitions.id", "agent_definitions.organization_id"],
+        ),
+        UniqueConstraint("agent_id", "version"),
+        UniqueConstraint("id", "organization_id"),
+        CheckConstraint("version >= 1", name="version_positive"),
     )
 
 

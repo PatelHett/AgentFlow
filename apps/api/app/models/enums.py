@@ -47,6 +47,7 @@ class TriggerType(StrEnum):
     MANUAL = "manual"
     SCHEDULE = "schedule"
     EVENT = "event"
+    PLAYGROUND = "playground"  # ADR-020: an Agent Draft run from the Playground, no Workflow
 
 
 class MissedPolicy(StrEnum):

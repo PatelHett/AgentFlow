@@ -27,6 +27,9 @@ class Permission(StrEnum):
     TOOLS_MANAGE = "tools:manage"
     APPROVAL_READ = "approval:read"  # see pending and past approval requests (editors and up)
     APPROVAL_DECIDE = "approval:decide"  # approve or reject (admins and owners only)
+    AGENT_READ = "agent:read"  # Agents, Agent Versions, history (ADR-020)
+    AGENT_WRITE = "agent:write"  # create, edit the Draft, publish, restore, archive, Playground
+    AGENT_DELETE = "agent:delete"  # delete an unreferenced Agent (admins and owners only)
 
 
 _READ = {
@@ -37,12 +40,14 @@ _READ = {
     Permission.SCHEDULE_READ,
     Permission.USAGE_READ,
     Permission.TOOLS_READ,
+    Permission.AGENT_READ,
 }
 _WRITE = _READ | {
     Permission.WORKFLOW_WRITE,
     Permission.EXECUTION_RUN,
     Permission.SCHEDULE_WRITE,
     Permission.APPROVAL_READ,
+    Permission.AGENT_WRITE,
 }
 _ADMIN = _WRITE | {
     Permission.MEMBERS_MANAGE,
@@ -52,6 +57,7 @@ _ADMIN = _WRITE | {
     Permission.BILLING_READ,
     Permission.TOOLS_MANAGE,
     Permission.APPROVAL_DECIDE,
+    Permission.AGENT_DELETE,
 }
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

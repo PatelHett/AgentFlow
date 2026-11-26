@@ -27,8 +27,9 @@ class WorkflowExecution(IdMixin, TimestampMixin, Base):
     __tablename__ = "workflow_executions"
 
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
-    workflow_id: Mapped[uuid.UUID]
-    workflow_version_id: Mapped[uuid.UUID]
+    workflow_id: Mapped[uuid.UUID | None]  # None only for a Playground run (ADR-020)
+    workflow_version_id: Mapped[uuid.UUID | None]
+    agent_id: Mapped[uuid.UUID | None]  # set only for a Playground run
     trigger_type: Mapped[str] = mapped_column(String(20))
     temporal_workflow_id: Mapped[str] = mapped_column(String(255))
     temporal_run_id: Mapped[str | None] = mapped_column(String(255))
@@ -63,8 +64,20 @@ class WorkflowExecution(IdMixin, TimestampMixin, Base):
             ],
             name="fk_workflow_executions_version_workflow_org",
         ),
+        ForeignKeyConstraint(
+            ["agent_id", "organization_id"],
+            ["agent_definitions.id", "agent_definitions.organization_id"],
+            name="fk_workflow_executions_agent_org",
+        ),
         UniqueConstraint("organization_id", "temporal_workflow_id"),
         UniqueConstraint("id", "organization_id"),
+        CheckConstraint(
+            "(trigger_type = 'playground' AND workflow_id IS NULL "
+            "AND workflow_version_id IS NULL AND agent_id IS NOT NULL) "
+            "OR (trigger_type <> 'playground' AND workflow_id IS NOT NULL "
+            "AND workflow_version_id IS NOT NULL AND agent_id IS NULL)",
+            name="playground_shape",
+        ),
         CheckConstraint(f"status IN {sql_in(ExecutionStatus)}", name="status_valid"),
         CheckConstraint(f"trigger_type IN {sql_in(TriggerType)}", name="trigger_type_valid"),
         CheckConstraint(
