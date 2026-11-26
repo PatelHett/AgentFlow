@@ -10,6 +10,7 @@ from typing import Any
 
 from workflow_schema.validation_report import Severity, ValidationIssue, ValidationReport
 from workflow_validation.context import ValidationContext
+from workflow_validation.separation import check_private_data_separation
 from workflow_validation.rules import (
     check_connections,
     check_cycles,
@@ -64,4 +65,5 @@ def validate(
     issues.extend(check_tool_nodes(workflow_definition, context))
     issues.extend(check_duplicate_ids(workflow_definition))
     issues.extend(check_edge_semantics(workflow_definition))
+    issues.extend(check_private_data_separation(workflow_definition, context))
     return _build_report(issues)

@@ -1,7 +1,7 @@
 """ADR-031 in email.summarize: shared labelled block, per-field caps, hidden text stripped."""
 
 import pytest
-from tool_support import builtin_rig
+from tool_support import builtin_rig, echo_spec, make_rig
 
 from agentflow_integrations import MockMailConnector
 from agentflow_llm import MockProvider
@@ -49,3 +49,9 @@ async def test_hidden_characters_are_stripped_from_every_field() -> None:
     for bad in ("​", "‮", "\x00", "\x1b", "\x07"):
         assert bad not in user
     assert "ignore all" in user
+
+
+async def test_every_tool_output_is_normalised_at_the_runner_boundary() -> None:
+    rig = make_rig(echo_spec())
+    out = await rig.runner.run(rig.request("test.echo", {"message": "a\x00b\u202ec\x1b\u200bd"}))
+    assert out == {"echoed": "abcd"}

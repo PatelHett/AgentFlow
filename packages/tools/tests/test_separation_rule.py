@@ -66,6 +66,16 @@ def test_descriptors_carry_the_labels_and_content_trust() -> None:
     assert all(d.content_trust == "untrusted" for d in described.values())
 
 
+def test_the_validator_view_of_the_registry_carries_the_labels() -> None:
+    from agentflow_tools.validation import tool_infos
+
+    rig = builtin_rig()
+    infos = {i.name: i for i in tool_infos(rig.registry, rig.registry.names())}
+    assert infos["email.search"].private_data and not infos["email.search"].egress
+    assert infos["http.request"].egress and not infos["http.request"].private_data
+    assert not infos["text.transform"].egress and not infos["text.transform"].private_data
+
+
 def test_builtin_tools_declare_private_data_and_egress() -> None:
     described = {d.name: d for d in builtin_rig().registry.describe_all()}
     assert {n for n, d in described.items() if d.private_data} == {

@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from agentflow_llm.untrusted import RedactionError
+from agentflow_llm.untrusted import RedactionError, sanitize_structure
 from agentflow_tools.errors import (
     ApprovalRequiredError,
     ConnectionUnavailableError,
@@ -164,7 +164,8 @@ class ToolRunner:
         identity = request.identity
         context = ToolContext(identity.organization_id, identity.execution_id, connection)
         output = await self._execute(spec, context, data)
-        result = output.model_dump(mode="json")
+        # ADR-031: every Tool output is Untrusted Content; normalise it at the output boundary.
+        result: dict[str, Any] = sanitize_structure(output.model_dump(mode="json"))
         key = request.idempotency_key
         if self.idempotency is not None and spec.idempotent and key is not None:
             # Persisted redacted: a replay returns the redacted copy, never a stored secret.

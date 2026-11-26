@@ -30,6 +30,8 @@ class ToolInfo(BaseModel):
     input_schema: dict[str, Any]  # JSON Schema of the tool's arguments
     granted: bool = True  # whether the organization has enabled the tool
     connection_providers: tuple[str, ...] = ()  # non-empty: needs a connection of one of these
+    private_data: bool = False  # ADR-031: output is Private Data (mailbox, memory)
+    egress: bool = False  # ADR-031: input leaves the platform (web, http, send)
 
 
 class ValidationContext(BaseModel):
