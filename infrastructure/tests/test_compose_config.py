@@ -96,7 +96,7 @@ def test_dev_refuses_to_render_without_a_database_password() -> None:
 
 SECRET_LINE = re.compile(
     # `*_FILE` variables hold the path of a Docker secret, not a value
-    r"^\s*(?!secrets:)\w*(PASSWORD|SECRET|TOKEN|API_KEY)(?!\w*_FILE\b)\w*:\s*(\S.*)$",
+    r"^\s*(?!secrets:)\w*(PASSWORD|SECRET|TOKEN|API_KEY)(?!\w*_FILE\b)\w*:[ \t]*(\S.*)$",
     re.IGNORECASE | re.MULTILINE,
 )
 
