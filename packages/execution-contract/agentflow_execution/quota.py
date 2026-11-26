@@ -158,9 +158,7 @@ class Refusal:
         )
 
 
-def execution_refusal(
-    db: Executor, organization_id: uuid.UUID, now: dt.datetime
-) -> Refusal | None:
+def execution_refusal(db: Executor, organization_id: uuid.UUID, now: dt.datetime) -> Refusal | None:
     """None if the plan has room for one more run, else the first limit that is reached.
 
     Checks the monthly runs, the token budget and the concurrent runs, in that order. Locks the

@@ -696,9 +696,7 @@ class PostgresExecutionStore:
     def _exists(self, conn: Connection, org: uuid.UUID, execution_id: uuid.UUID) -> bool:
         e = self._executions.c
         return (
-            conn.execute(
-                select(e.id).where(e.id == execution_id, e.organization_id == org)
-            ).first()
+            conn.execute(select(e.id).where(e.id == execution_id, e.organization_id == org)).first()
             is not None
         )
 

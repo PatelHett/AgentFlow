@@ -8,8 +8,8 @@ import asyncio
 import datetime as dt
 import threading
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from collections.abc import AsyncIterator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -17,8 +17,8 @@ from fastapi.testclient import TestClient
 from pg_fixtures import engine, store, throwaway_database  # noqa: F401
 from scheduled_support import TERMINAL, World, make_api
 from sqlalchemy import Engine, text
-from temporalio.client import WorkflowHandle
 from sqlalchemy.orm import Session
+from temporalio.client import WorkflowHandle
 
 from agentflow_execution import (
     ExecutionStatus,
@@ -224,7 +224,9 @@ def _gated_registry(gate: Gate) -> NodeRegistry:
     return registry
 
 
-async def _scheduled_run_handle(world: World, definition: ScheduleDefinition) -> WorkflowHandle[Any, Any]:
+async def _scheduled_run_handle(
+    world: World, definition: ScheduleDefinition
+) -> WorkflowHandle[Any, Any]:
     """The workflow of the (single) fire of this schedule."""
     runs = [
         w
@@ -323,9 +325,7 @@ async def test_a_backlogged_worker_still_runs_fires_within_the_configured_grace(
     world: World,
 ) -> None:
     # Policy skip drops late runs; "late" is measured against the schedule's grace.
-    definition = await world.schedule(
-        MissedPolicy.SKIP, late_grace_seconds=2 * 3600 + 1800
-    )
+    definition = await world.schedule(MissedPolicy.SKIP, late_grace_seconds=2 * 3600 + 1800)
     await world.fire_hours_ago(definition, 1, 4)  # queued 1-2 hours ago and 4-5 hours ago
 
     async with world.worker():

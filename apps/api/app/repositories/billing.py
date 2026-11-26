@@ -23,7 +23,6 @@ from app.models import (
 from app.models.enums import ConnectionStatus, PlanKey
 
 
-
 class BillingRepository:
     """Every method takes the organization explicitly and filters by it."""
 

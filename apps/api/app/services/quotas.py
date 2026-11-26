@@ -98,9 +98,7 @@ class QuotaService:
         """
         refusal = execution_refusal(self._session, self._org, self._clock())
         if refusal is not None:
-            raise QuotaExceededError(
-                refusal.resource, refusal.limit, refusal.used, refusal.plan
-            )
+            raise QuotaExceededError(refusal.resource, refusal.limit, refusal.used, refusal.plan)
 
     def admit_integration(self) -> None:
         self._admit((INTEGRATIONS,))

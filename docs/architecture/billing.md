@@ -17,11 +17,12 @@ Usage is derived from those tables on demand (no counters that could drift). Run
 
 ## Enforcement
 
-| Where                                              | Checks                                       |
-| -------------------------------------------------- | -------------------------------------------- |
-| `ExecutionService.start` (API dispatch path)       | monthly runs, token budget, concurrent runs  |
-| `ConnectionService.start_connect`                  | integrations                                 |
-| `OAuthCallbackService.complete` (new/revoked acct) | integrations (re-checked: the user was away) |
+| Where                                                | Checks                                       |
+| ---------------------------------------------------- | -------------------------------------------- |
+| `ExecutionService.start` (API dispatch path)         | monthly runs, token budget, concurrent runs  |
+| Worker `record_scheduled_execution` (scheduled fire) | monthly runs, token budget, concurrent runs  |
+| `ConnectionService.start_connect`                    | integrations                                 |
+| `OAuthCallbackService.complete` (new/revoked acct)   | integrations (re-checked: the user was away) |
 
 **Token budget placement.** It is checked when a run starts, not before each agent step in the worker. This keeps the worker free of billing state and needs no change to the activity path; the cost is that a run admitted under budget may overshoot it.
 
@@ -63,4 +64,6 @@ See the ADR's known limitations: tokens are metered from completed agent steps a
 
 ## Scheduled and run-now executions (ADR-015)
 
-Every execution counts toward usage, whatever started it. Manual and "run now" starts go through `ExecutionService.launch`, which calls `QuotaService.admit_execution` before creating the row, so they are refused (402 or 429) at the limit. Scheduled fires are recorded by the worker directly in `workflow_executions` (it does not go through the API), so they are counted in usage and in the quota seen by the next manual run, but they are not refused at fire time: the worker has no plan logic. Fires that never ran (`DispatchFailed`, `MissedSchedule`, `WorkflowArchived`) are not counted. Enforcing the plan at fire time inside the worker is a follow-up.
+Every execution counts toward usage, whatever started it. Manual and "run now" starts go through `ExecutionService.launch`, which calls `QuotaService.admit_execution`. Scheduled fires are recorded by the worker, which cannot import the API, so the plan table (`PLANS`, `plan_for`, `month_period`), the usage SQL and the admission decision live in `agentflow_execution.quota` (the execution-contract package, which the import-linter contract already keeps free of `app` and `worker`). The API's `plans.py`, `BillingRepository` and `QuotaService.admit_execution` call that module, and the worker's `record_scheduled_execution` calls `execution_refusal` in the same transaction that inserts the row, so there is one source of truth and the same subscription-row lock: concurrent fires and manual runs cannot overshoot (a test with parallel connections fails without the lock).
+
+A refused fire is not dispatched and not retried: it is recorded as a `CANCELLED` row with error type `QuotaExceeded` (plus `resource`, `limit`, `used`, `plan`) and shows in the schedule's history. Rows that never ran (`DispatchFailed`, `MissedSchedule`, `WorkflowArchived`, `QuotaExceeded`, `DstSkipped`) are not counted. The concurrent-run limit applies to bursts of recovered `catch_up` runs too, so some of them may be refused on a small plan.

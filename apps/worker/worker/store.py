@@ -65,7 +65,8 @@ class ScheduleStore(Protocol):
     ) -> RecordedScheduledRun:
         """Insert the row of a scheduled fire, PENDING, or CANCELLED with ``dropped`` as its error
         when the run is not going to execute. Idempotent: the same ``execution_id`` again returns
-        the existing row (and its trace id). Raises ``ScheduleTargetError`` if the workflow or version is gone."""
+        the existing row (and its trace id). Raises ``ScheduleTargetError`` if the workflow or
+        version is gone."""
         ...
 
 

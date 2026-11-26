@@ -77,4 +77,3 @@ class ActorType(StrEnum):
 
 class IntegrationProvider(StrEnum):
     GMAIL = "gmail"
-
