@@ -11,6 +11,8 @@ class PublishRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     change_note: str | None = Field(default=None, max_length=500)
+    # ADR-030: an imported Agent is published only with this explicit confirmation
+    confirm_prompt_reviewed: bool = False
 
 
 class AgentResponse(BaseModel):
@@ -23,6 +25,8 @@ class AgentResponse(BaseModel):
     latest_version: int | None
     created_at: dt.datetime
     updated_at: dt.datetime
+    imported_unreviewed: bool = False  # ADR-030: "imported, review before running"
+    source: str | None = None  # ADR-029/030: built-in, template:<id> or import
 
 
 class AgentVersionResponse(BaseModel):

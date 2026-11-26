@@ -102,7 +102,7 @@ def save_draft(
 def publish_agent(
     agent_id: uuid.UUID, body: PublishRequest, service: ServiceDep
 ) -> AgentVersionResponse:
-    return service.publish(agent_id, body.change_note)
+    return service.publish(agent_id, body.change_note, body.confirm_prompt_reviewed)
 
 
 @router.get("/{agent_id}/versions", response_model=list[AgentVersionResponse])

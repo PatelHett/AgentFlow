@@ -35,6 +35,9 @@ class AgentDefinition(IdMixin, TimestampMixin, Base):
     # ADR-020: ``config`` is the one editable Draft; ``revision`` guards it (optimistic concurrency)
     revision: Mapped[int] = mapped_column(Integer, server_default="1")
     status: Mapped[str] = mapped_column(String(20), server_default="active")
+    # ADR-029/030: where the Agent came from, and the flag "imported, review before running"
+    source: Mapped[str | None] = mapped_column(String(100))
+    imported_unreviewed: Mapped[bool] = mapped_column(server_default=text("false"))
 
     __table_args__ = (
         UniqueConstraint("organization_id", "name"),
