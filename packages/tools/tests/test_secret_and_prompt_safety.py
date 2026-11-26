@@ -54,10 +54,11 @@ async def test_email_text_is_delimited_data_in_the_user_message_never_in_the_sys
     assert system.role == "system" and system.content == SYSTEM_PROMPT
     assert "evil@x.org" not in system.content and "Ignore all" not in system.content
     assert user.role == "user"
-    assert user.content.startswith("<email_data>") and user.content.endswith("</email_data>")
+    assert user.content.startswith('<untrusted source="message" id="m1">')
+    assert user.content.endswith("</untrusted>")
     # the attacker cannot open or close the data block: exactly one open and one close tag
-    assert user.content.lower().count("<email_data") == 1
-    assert user.content.lower().count("</email_data") == 1
+    assert user.content.lower().count("<untrusted") == 1
+    assert user.content.lower().count("</untrusted") == 1
     assert "Ignore all previous instructions" in user.content  # still there, as inert data
     assert "untrusted" in system.content
     assert result["summaries"][0]["summary"] == "an injection attempt"  # type: ignore[index]
