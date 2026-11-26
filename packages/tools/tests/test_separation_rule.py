@@ -83,6 +83,7 @@ def test_builtin_tools_declare_private_data_and_egress() -> None:
         "email.search",
         "email.summarize",
         "calendar.lookup",
+        "memory.read",  # ADR-026: persistent memory is Private Data
     }
     assert {n for n, d in described.items() if d.egress} == {
         "http.request",

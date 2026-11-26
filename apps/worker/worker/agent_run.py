@@ -52,6 +52,7 @@ from agentflow_tools import (
     check_agent_tool_separation,
 )
 from agentflow_tools.agent_config import AgentSettings, effective_tools
+from agentflow_tools.memory import StepMemoryState
 from worker.agent_versions import AgentVersionLoader
 from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
@@ -101,6 +102,7 @@ class AgentRunGateway:
         # egress call needs an approved Approval
         self._force_egress_approval = force_egress_approval
         self.pending_approval: ApprovalNeeded | None = None
+        self._memory = StepMemoryState()  # ADR-026: source labels and read budget of this step
         self._details: dict[str, dict[str, Any]] = {}  # tool -> details of its last invoke
 
     def _request(self, agent: str, call: ToolCall) -> ToolRequest:
@@ -111,6 +113,7 @@ class AgentRunGateway:
             identity=identity,
             connection_id=self._connection_id,
             force_egress_approval=self._force_egress_approval,
+            source_labels=self._memory.labels,
             # the approved request of this step (ADR-014); the verifier checks it is bound to
             # exactly this execution, tool and arguments, and spends it once
             approval=(
@@ -138,6 +141,7 @@ class AgentRunGateway:
         try:
             run = await self._runner.run_metered(request, audit=False)
             self._details[call.tool] = run.audit_details
+            self._memory.observe(call.tool, run.output)
             return run.output
         except ApprovalRequiredError:
             # the approver sees the complete arguments (secrets redacted); too large -> error

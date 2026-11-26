@@ -47,6 +47,9 @@ class ToolRequest:
     # ADR-031 override: the Agent holds private-data and egress Tools by Owner/Admin choice, so
     # every call to an Egress Tool needs an Approval, whatever the Tool's normal sensitivity.
     force_egress_approval: bool = False
+    # ADR-026: labels of the Untrusted Content and Private Data that entered the Agent's context
+    # in this Step, kept by the gateway (trusted code); the model cannot add or remove one.
+    source_labels: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

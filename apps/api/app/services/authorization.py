@@ -35,6 +35,8 @@ class Permission(StrEnum):
     LLM_PROVIDERS_MANAGE = "llm_providers:manage"  # create, edit, delete, test (admins, owners)
     WEBHOOKS_READ = "webhooks:read"  # see webhooks, never their secret (every role)
     WEBHOOKS_MANAGE = "webhooks:manage"  # create, rotate, disable, enable, delete (admins up)
+    MEMORY_READ = "memory:read"  # see org-wide and one's own entries, the setting (every role)
+    MEMORY_MANAGE = "memory:manage"  # org switch, view and delete every entry (admins up, ADR-026)
 
 
 _READ = {
@@ -48,6 +50,7 @@ _READ = {
     Permission.AGENT_READ,
     Permission.LLM_PROVIDERS_READ,
     Permission.WEBHOOKS_READ,
+    Permission.MEMORY_READ,
 }
 _WRITE = _READ | {
     Permission.WORKFLOW_WRITE,
@@ -68,6 +71,7 @@ _ADMIN = _WRITE | {
     Permission.AGENT_SEPARATION_OVERRIDE,
     Permission.LLM_PROVIDERS_MANAGE,
     Permission.WEBHOOKS_MANAGE,
+    Permission.MEMORY_MANAGE,
 }
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

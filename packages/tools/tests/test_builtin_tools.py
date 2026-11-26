@@ -27,6 +27,10 @@ def test_the_initial_tool_set_is_registered() -> None:
         "email.summarize",
         "calendar.lookup",
         "web.search",
+        "memory.read",
+        "memory.list",
+        "memory.write",
+        "memory.delete",
     }
     assert rig.registry.names() == sorted(BUILTIN_TOOL_NAMES)
     assert not any("shell" in name or "exec" in name for name in rig.registry.names())

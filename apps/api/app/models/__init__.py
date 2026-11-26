@@ -8,6 +8,7 @@ from app.models.executions import (
     WorkflowExecution,
 )
 from app.models.identity import Organization, OrganizationMember, User
+from app.models.memory import MemoryEntry, OrganizationMemorySetting
 from app.models.platform import (
     AgentDefinition,
     AgentVersion,
@@ -37,9 +38,11 @@ __all__ = [
     "ExecutionStreamConnection",
     "IntegrationConnection",
     "LLMProviderConfig",
+    "MemoryEntry",
     "OAuthState",
     "Organization",
     "OrganizationInvitation",
+    "OrganizationMemorySetting",
     "OrganizationMember",
     "OrganizationToolGrant",
     "Project",

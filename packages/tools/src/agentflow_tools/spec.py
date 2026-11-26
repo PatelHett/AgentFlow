@@ -72,6 +72,12 @@ class ToolContext:
     usage: ToolUsage = field(default_factory=ToolUsage)  # a handler that calls a model adds here
     # Facts a handler reports for the audit record of this call (never secrets or raw content).
     audit_details: dict[str, Any] = field(default_factory=dict)
+    # Who and what, set by trusted code from the call's identity (never from model output): the
+    # Step (node), the Agent Version, and the ADR-031 source labels of the content that entered
+    # the Agent's context in this Step. ADR-026 memory provenance reads them.
+    node_id: str | None = None
+    agent_version_id: str | None = None
+    source_labels: tuple[str, ...] = ()
 
 
 ToolHandler = Callable[[ToolContext, Any], Awaitable[BaseModel]]
@@ -96,6 +102,9 @@ class ToolSpec:
     # every new Tool that sends data out MUST declare egress=True.
     private_data: bool = False
     egress: bool = False
+    # The arguments as the audit trail records them (before redaction), for a tool whose input
+    # carries content the audit must not keep (ADR-026 memory values: size and hash only).
+    audit_arguments: Callable[[dict[str, Any]], dict[str, Any]] | None = None
 
     @property
     def sensitive(self) -> bool:

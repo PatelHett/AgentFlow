@@ -238,6 +238,13 @@ class PostgresExecutionStore:
                 )
             ).rowcount
             if finished:
+                conn.execute(  # ADR-026: Session Memory ends with its Execution
+                    text(
+                        "DELETE FROM memory_entries WHERE organization_id = :o "
+                        "AND execution_id = :e AND scope = 'session'"
+                    ),
+                    {"o": organization_id, "e": execution_id},
+                )
                 self._expire_pending_approvals(
                     conn, organization_id, execution_id, f"execution {status.value.lower()}"
                 )

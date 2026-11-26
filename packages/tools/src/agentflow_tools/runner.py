@@ -125,7 +125,7 @@ class ToolRunner:
         identity = request.identity
         try:
             reason_text = redact_text(reason) if reason else None
-            arguments = redact(request.arguments)
+            arguments = redact(self._audited_arguments(request))
         except RedactionError:
             # Fail closed (ADR-031): the record is dropped and the call fails.
             raise ToolExecutionError(
@@ -152,6 +152,15 @@ class ToolRunner:
         except Exception as exc:
             raise ToolExecutionError("the audit trail is unavailable", retryable=True) from exc
 
+    def _audited_arguments(self, request: ToolRequest) -> dict[str, Any]:
+        try:
+            spec = self.registry.get(request.tool)
+        except ToolError:
+            return request.arguments
+        if spec.audit_arguments is None:
+            return request.arguments
+        return spec.audit_arguments(request.arguments)
+
     # -- pipeline ---------------------------------------------------------------------------
 
     async def _run(
@@ -170,7 +179,14 @@ class ToolRunner:
         await self._check_approval(spec, request, data)
         connection = await self._resolve_connection(spec, request)
         identity = request.identity
-        context = ToolContext(identity.organization_id, identity.execution_id, connection)
+        context = ToolContext(
+            identity.organization_id,
+            identity.execution_id,
+            connection,
+            node_id=identity.node_id,
+            agent_version_id=identity.agent_version_id,
+            source_labels=request.source_labels,
+        )
         output = await self._execute(spec, context, data)
         # ADR-031: every Tool output is Untrusted Content; normalise it at the output boundary.
         result: dict[str, Any] = sanitize_structure(output.model_dump(mode="json"))

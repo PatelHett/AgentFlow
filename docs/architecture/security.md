@@ -79,3 +79,7 @@ Messages, Tool outputs, run inputs, workflow descriptions (and later web pages, 
 - the stripping rules do not cover new Unicode tricks, homoglyphs, fullwidth or entity-encoded delimiters (they are not interpreted as delimiters, but a model may read them), or text in images;
 - redaction is heuristic (key names and patterns); a secret in an unusual format can reach a log;
 - the UI plain-text rendering rule, the real approval verifier (ADR-014) and the web, memory, webhook and Bundle sources are not part of this change.
+
+## Memory (ADR-026)
+
+Memory is reached only through four Tools; organization, Execution and user come from the call's identity, never from model output, and the tables are guarded by composite foreign keys. A note read back is Untrusted Content (`source="memory"` block, provenance inside), persistent memory is Private Data for the ADR-031 separation rule, and a note is never an instruction: Grants, Approvals and limits are checked in code. Provenance and its source labels are set by the backend. Persistent writes need an Approval. Audit rows keep a value only as size and SHA-256. Users view and delete their own entries and Admins and Owners all of them (`/organizations/{org}/memory`); an entry the caller may not see is a 404. The ADR-031 injection corpus runs through memory read-back (`test_memory_injection_corpus.py`). Not protected: a person approving a poisoned note, and secrets stored in a note that the central redaction does not recognise.

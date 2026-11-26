@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from agentflow_tools.errors import ApprovalArgumentsTooLargeError
+from agentflow_tools.memory import approval_display_arguments
 from agentflow_tools.redaction import redact
 from agentflow_tools.runner import arguments_digest
 
@@ -31,7 +32,10 @@ def approval_arguments(tool: str, arguments: dict[str, Any]) -> ApprovalArgument
             f"(limit {MAX_APPROVAL_ARGUMENT_BYTES} bytes); reduce the content"
         )
     return ApprovalArguments(
-        shown=redact(arguments, complete=True),
+        shown=redact(
+            approval_display_arguments(arguments) if tool.startswith("memory.") else arguments,
+            complete=True,
+        ),
         digest=arguments_digest(tool, arguments),
         size_bytes=size,
     )

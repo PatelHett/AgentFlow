@@ -68,6 +68,9 @@ export default function WorkflowsPage() {
           <Link href="/settings/llm-providers" className="underline">
             Settings: LLM providers
           </Link>
+          <Link href="/settings/memory" className="underline">
+            Settings: Memory
+          </Link>
           {organizationId && (
             <Link href={`/executions/${organizationId}`} className="underline">
               Execution history
