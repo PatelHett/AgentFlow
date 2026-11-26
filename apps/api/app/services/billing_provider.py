@@ -15,6 +15,8 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import logging
+import math
 import uuid
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -24,6 +26,8 @@ from app.services.errors import WebhookRejectedError
 
 SIGNATURE_HEADER = "X-Billing-Signature"
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class BillingEvent:
@@ -32,6 +36,7 @@ class BillingEvent:
     id: str
     type: str
     organization_id: uuid.UUID
+    created_at: dt.datetime  # when the provider created the event (event time, not arrival time)
     plan: str | None = None
     customer_id: str | None = None
     subscription_id: str | None = None
@@ -97,6 +102,12 @@ class MockBillingProvider:
         return _parse_event(raw_body)
 
 
+def _event_time(value: Any) -> dt.datetime:  # noqa: ANN401
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise ValueError("created must be a unix timestamp")
+    return dt.datetime.fromtimestamp(value, tz=dt.UTC)
+
+
 def _parse_event(raw_body: bytes) -> BillingEvent:
     try:
         payload: Any = json.loads(raw_body)
@@ -105,11 +116,12 @@ def _parse_event(raw_body: bytes) -> BillingEvent:
             id=str(payload["id"])[:200],
             type=str(payload["type"])[:100],
             organization_id=uuid.UUID(str(payload["organization_id"])),
+            created_at=_event_time(payload["created"]),
             plan=None if data.get("plan") is None else str(data["plan"]),
             customer_id=None if data.get("customer_id") is None else str(data["customer_id"])[:200],
             subscription_id=(
                 None if data.get("subscription_id") is None else str(data["subscription_id"])[:200]
             ),
         )
-    except (ValueError, KeyError, AttributeError, TypeError) as exc:
+    except (ValueError, KeyError, AttributeError, TypeError, OverflowError, OSError) as exc:
         raise WebhookRejectedError("malformed event") from exc

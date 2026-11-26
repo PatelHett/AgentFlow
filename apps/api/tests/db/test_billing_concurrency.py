@@ -148,6 +148,7 @@ def test_simultaneous_duplicate_webhook_deliveries_are_applied_once(world: World
             "id": "evt_race",
             "type": "subscription.updated",
             "organization_id": str(world.org),
+            "created": int(time.time()),
             "data": {"plan": "pro"},
         }
     ).encode()

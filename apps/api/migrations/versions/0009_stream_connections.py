@@ -1,4 +1,4 @@
-"""Stream connections (single-use stream tokens, concurrency cap) and event retention (ADR-016).
+"""Stream connections and event retention (ADR-016); webhook event time and outcome (ADR-017).
 
 Revision ID: 0009
 Revises: 0008
@@ -51,6 +51,21 @@ def upgrade() -> None:
         "execution_stream_connections",
         ["organization_id", "user_id"],
     )
+    # Webhook ordering: the event time of the newest applied subscription event, and what happened
+    # to every recorded event (billing_webhook_events itself is immutable, so it is set on insert).
+    op.add_column(
+        "organization_subscriptions",
+        sa.Column("last_event_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    op.add_column(
+        "billing_webhook_events",
+        sa.Column("outcome", sa.String(20), server_default="processed", nullable=False),
+    )
+    op.create_check_constraint(
+        "ck_billing_webhook_events_outcome_valid",
+        "billing_webhook_events",
+        "outcome IN ('processed', 'ignored', 'stale')",
+    )
     # execution_events stays append-only, except that the retention purge (a transaction that sets
     # agentflow.purge_execution_events = 'on') may delete rows. UPDATE and TRUNCATE stay refused.
     op.execute("DROP TRIGGER trg_execution_events_immutable ON execution_events")
@@ -74,6 +89,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_column("billing_webhook_events", "outcome")
+    op.drop_column("organization_subscriptions", "last_event_at")
     op.execute("DROP TRIGGER trg_execution_events_immutable ON execution_events")
     op.execute("DROP FUNCTION execution_events_guard()")
     op.execute(

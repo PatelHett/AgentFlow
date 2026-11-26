@@ -140,7 +140,13 @@ class BillingRepository:
         return int(self.session.scalar(query) or 0)
 
     def record_webhook_event(
-        self, *, organization_id: uuid.UUID, provider: str, event_id: str, event_type: str
+        self,
+        *,
+        organization_id: uuid.UUID,
+        provider: str,
+        event_id: str,
+        event_type: str,
+        outcome: str = "processed",
     ) -> bool:
         """Record the event; False if this (provider, event id) was already processed."""
         result = self.session.execute(
@@ -150,6 +156,7 @@ class BillingRepository:
                 provider=provider,
                 event_id=event_id,
                 event_type=event_type,
+                outcome=outcome,
             )
             .on_conflict_do_nothing(index_elements=["provider", "event_id"])
             .returning(BillingWebhookEvent.id)

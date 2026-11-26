@@ -154,3 +154,58 @@ def test_events_for_unknown_organizations_types_and_plans(
     assert not_json.status_code == 400
     assert plan_of(client, acme) == "free"
     assert recorded_events(session, acme) == 1  # only the (ignored) known-org event
+
+
+def event_outcome(session: Session, event_id: str) -> str:
+    return str(
+        session.execute(
+            text("select outcome from billing_webhook_events where event_id = :e"), {"e": event_id}
+        ).scalar_one()
+    )
+
+
+def test_a_delayed_older_event_cannot_overwrite_a_newer_plan(
+    client: TestClient, session: Session, acme: BillingOrg
+) -> None:
+    now = time.time()
+    upgrade = event_body(acme, plan="pro", event_id="evt_up", created=now - 100)
+    cancel = event_body(
+        acme, "subscription.canceled", plan=None, event_id="evt_cancel", created=now - 50
+    )
+    assert deliver(client, upgrade).json() == {"status": "processed"}
+    assert deliver(client, cancel).json() == {"status": "processed"}
+    assert plan_of(client, acme) == "free"
+
+    # The provider's delayed delivery of an event from *before* the cancel: new id, fresh signature.
+    stale = event_body(acme, plan="pro", event_id="evt_late_pro", created=now - 80)
+    response = deliver(client, stale)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ignored"}
+    assert plan_of(client, acme) == "free"
+    assert event_outcome(session, "evt_late_pro") == "stale"
+    assert event_outcome(session, "evt_cancel") == "processed"
+
+
+def test_events_in_order_keep_applying_and_a_newer_event_wins(
+    client: TestClient, acme: BillingOrg
+) -> None:
+    now = time.time()
+    assert deliver(client, event_body(acme, plan="pro", created=now - 30)).status_code == 200
+    cancel = event_body(acme, "subscription.canceled", plan=None, created=now - 20)
+    assert deliver(client, cancel).status_code == 200
+
+    assert deliver(client, event_body(acme, plan="pro", created=now - 10)).status_code == 200
+
+    assert plan_of(client, acme) == "pro"
+
+
+def test_events_without_a_sane_event_time_are_rejected(
+    client: TestClient, acme: BillingOrg
+) -> None:
+    no_time = event_body(acme).replace(b'"created"', b'"created_x"')
+    far_future = event_body(acme, created=time.time() + 86_400)
+
+    assert deliver(client, no_time).status_code == 400
+    assert deliver(client, far_future).status_code == 400
+    assert plan_of(client, acme) == "free"
