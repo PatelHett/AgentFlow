@@ -23,6 +23,8 @@ from integration_helpers import Org, make_org
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+pytestmark = pytest.mark.usefixtures("agent_resolver")
+
 # -- Draft and versions ------------------------------------------------------------------------
 
 

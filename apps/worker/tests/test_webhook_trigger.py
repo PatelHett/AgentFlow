@@ -47,6 +47,10 @@ async def test_the_webhook_trigger_outputs_the_body_as_untrusted_payload(
 
     assert result.status == ExecutionStatus.COMPLETED
     hook_output = harness.store.steps[(request.execution_id, "hook", 1)].output
-    assert hook_output == {"payload": body, "content_trust": "untrusted"}
+    assert hook_output == {
+        "payload": body,
+        "content_trust": "untrusted",
+        "content_source": "webhook",
+    }
     assert result.output == {"pick": {"value": "A-1001"}}
     assert harness.store.steps[(request.execution_id, "manual", 1)].output is None

@@ -17,9 +17,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from agentflow_llm import MockProvider
+from agentflow_llm import FactoryProviderResolver, MockProvider
 from agentflow_tools import ToolRegistry
-from agentflow_tools.agent_config import FactoryProviderResolver
 from agentflow_tools.testing import MockTool, mock_tool
 from app.api.agents import get_provider_resolver, get_tool_registry
 

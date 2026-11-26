@@ -168,6 +168,10 @@ async def test_the_step_records_the_agent_version_and_the_resolved_settings(rig:
         "execution_mode": "approval",
         "effective_tools": ["data.lookup"],  # Agent list intersected with organization Grants
     }
+    assert result.details["tool_calls"] == [  # ADR-032: what the inspector shows for this Step
+        {"name": "data.lookup", "arguments": {"q": "a"}, "error": None}
+    ]
+    assert result.details["model"] == "gpt-test"
     assert rig.llm.requests[0].model == "gpt-test"
     assert rig.llm.requests[0].temperature == 0.3
     assert len(rig.lookup.calls) == 1
@@ -271,5 +275,5 @@ async def test_a_version_whose_limits_exceed_the_maxima_is_refused_at_run_time(r
 async def test_an_unknown_agent_version_fails_the_step(rig: Rig) -> None:
     error = await failure(rig, uuid.uuid4())
 
-    assert error.error_type is ErrorType.AGENT_FAILED
+    assert error.error_type is ErrorType.AGENT_VERSION_UNAVAILABLE  # ADR-019's typed error
     assert rig.llm.requests == []

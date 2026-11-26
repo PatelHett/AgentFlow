@@ -1,10 +1,13 @@
 """ADR-020 migration: ``agent_definitions`` rows that existed before (never referenced, config in
 the old free-form shape) stay listable and editable; they just cannot be published until valid."""
 
+import pytest
 from agent_helpers import agent_url, config, publish
 from db_support import Builder
 from fastapi.testclient import TestClient
 from integration_helpers import Org
+
+pytestmark = pytest.mark.usefixtures("agent_resolver")
 
 
 def test_a_pre_adr_020_row_is_listed_and_editable_but_not_publishable(

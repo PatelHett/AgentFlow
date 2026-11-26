@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from agentflow_agents import Agent, AgentConfig, FakeToolGateway
 from agentflow_llm import LLMRequest, LLMResponse, MockProvider
+from agentflow_llm.untrusted import Source
 
 
 class CostedProvider(MockProvider):
@@ -48,6 +49,7 @@ def make_agent(
     tool_timeout_seconds: float = 1.0,
     max_tool_calls: int | None = None,
     max_retries: int = 0,
+    input_source: Source = "tool_output",
 ) -> Agent[SummaryInput, SummaryOutput]:
     config = AgentConfig(
         name="summarizer",
@@ -59,6 +61,7 @@ def make_agent(
         tool_timeout_seconds=tool_timeout_seconds,
         max_tool_calls=max_tool_calls,
         max_retries=max_retries,
+        input_source=input_source,
     )
     return Agent(
         config=config,

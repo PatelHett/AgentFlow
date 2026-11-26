@@ -16,6 +16,7 @@ from billing_helpers import acme, billing_dispatcher, real_time_clock  # noqa: F
 from cryptography.fernet import Fernet
 from db_support import TEST_SIGNING_KEY, TEST_WEBHOOK_SECRET, Builder, FakeClock, alembic_config
 from fake_google import FakeGoogle
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from integration_helpers import Org, make_org
 from pydantic import SecretStr
@@ -24,6 +25,8 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 from webhook_helpers import hook_dispatcher, hooks  # noqa: F401
 
+from agentflow_llm import FactoryProviderResolver, MockProvider
+from app.api.agents import get_provider_resolver
 from app.api.dependencies import get_clock, get_db_session, get_http_client, get_settings
 from app.core.config import Settings
 from app.main import create_app
@@ -149,3 +152,15 @@ def client(
 def build_org(client: TestClient, build: Builder) -> Org:
     """An organization with one logged-in user per role (for the ADR-013 tests)."""
     return make_org(client, build, "a")
+
+
+@pytest.fixture
+def agent_resolver(client: TestClient) -> Iterator[None]:
+    """Agents resolve their model through ADR-023's resolver: here every model of the one provider
+    exists and supports everything (no organization settings, no real key, no network)."""
+    app: FastAPI = client.app  # type: ignore[assignment]
+    app.dependency_overrides[get_provider_resolver] = lambda: FactoryProviderResolver(
+        lambda: MockProvider()
+    )
+    yield
+    del app.dependency_overrides[get_provider_resolver]
