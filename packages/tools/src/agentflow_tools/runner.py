@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import json
 import time
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -39,13 +40,19 @@ from agentflow_tools.ports import (
 )
 from agentflow_tools.redaction import redact, redact_text
 from agentflow_tools.registry import ToolRegistry
-from agentflow_tools.spec import ResolvedConnection, ToolContext, ToolSpec
+from agentflow_tools.spec import ResolvedConnection, ToolContext, ToolSpec, ToolUsage
 
 
 def arguments_digest(tool: str, arguments: dict[str, Any]) -> str:
     """Stable fingerprint of a call, used for idempotency and to bind approvals to arguments."""
     canonical = json.dumps({"tool": tool, "arguments": arguments}, sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class ToolRun:
+    output: dict[str, Any]
+    usage: ToolUsage
 
 
 class ToolRunner:
@@ -69,16 +76,21 @@ class ToolRunner:
     async def run(self, request: ToolRequest, *, audit: bool = True) -> dict[str, Any]:
         """Run a tool. ``audit=False`` leaves the audit record to the caller (the agent gateway,
         whose runtime reports every attempt itself)."""
+        return (await self.run_metered(request, audit=audit)).output
+
+    async def run_metered(self, request: ToolRequest, *, audit: bool = True) -> ToolRun:
+        """Like ``run`` but also returns the language-model usage the call incurred, which the
+        ``action.tool`` handler writes into the step's usage (a replay incurs none)."""
         started = time.monotonic()
         try:
-            result, replayed = await self._run(request)
+            result, replayed, usage = await self._run(request)
         except ToolError as exc:
             if audit:
                 await self.record(request, exc.outcome, started, reason=str(exc))
             raise
         if audit:
             await self.record(request, "replayed" if replayed else "succeeded", started)
-        return result
+        return ToolRun(result, usage)
 
     async def needs_approval(self, request: ToolRequest) -> bool:
         """Whether this exact call is a sensitive side effect that needs a person's approval.
@@ -122,7 +134,7 @@ class ToolRunner:
 
     # -- pipeline ---------------------------------------------------------------------------
 
-    async def _run(self, request: ToolRequest) -> tuple[dict[str, Any], bool]:
+    async def _run(self, request: ToolRequest) -> tuple[dict[str, Any], bool, ToolUsage]:
         spec = self.registry.get(request.tool)
         await self._authorize(request)
         data = self._validate_input(spec, request.arguments)
@@ -132,7 +144,7 @@ class ToolRunner:
         # result instead of a denial. A stored result exists only for a call that was approved.
         replay = await self._replay(spec, request, digest)
         if replay is not None:
-            return replay, True
+            return replay, True, ToolUsage()
         await self._check_approval(spec, request, data)
         connection = await self._resolve_connection(spec, request)
         identity = request.identity
@@ -144,7 +156,7 @@ class ToolRunner:
             # Persisted redacted: a replay returns the redacted copy, never a stored secret.
             stored = StoredResult(digest, redact(result, complete=True))
             await self.idempotency.put(identity.organization_id, spec.name, key, stored)
-        return result, False
+        return result, False, context.usage
 
     async def _authorize(self, request: ToolRequest) -> None:
         identity = request.identity
