@@ -243,23 +243,37 @@ def test_the_ci_workflow_runs_the_same_single_command() -> None:
         assert re.search(rf"^ci:.*\b{gate}\b", makefile, re.MULTILINE), gate
 
 
-IGNORE_FILES = ["security/pip-audit-ignore.txt", ".trivyignore"]
-IGNORE_LINE = re.compile(r"^\S+\s+reason: .{8,}\s+owner: \S+.*\s+expires: (\d{4}-\d{2}-\d{2})\s*$")
+PIP_IGNORE = re.compile(r"^\S+\s+reason: .{8,}\s+owner: \S+.*\s+expires: (\d{4}-\d{2}-\d{2})\s*$")
+TRIVY_IGNORE = re.compile(r"^\S+ exp:(\d{4}-\d{2}-\d{2})$")
 
 
-@pytest.mark.parametrize("name", IGNORE_FILES)
-def test_every_vulnerability_ignore_has_a_reason_an_owner_and_a_near_unexpired_date(
-    name: str,
-) -> None:
+def _check_expiry(name: str, line: str, value: str) -> None:
     today = dt.date.today()
+    expires = dt.date.fromisoformat(value)
+    assert expires >= today, f"{name}: expired ignore, fix or renew it: {line!r}"
+    assert (expires - today).days <= 90, f"{name}: expiry more than 90 days away: {line!r}"
+
+
+def test_every_pip_audit_ignore_has_a_reason_an_owner_and_a_near_expiry() -> None:
+    name = "security/pip-audit-ignore.txt"
     for line in (REPO_ROOT / name).read_text().splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        match = IGNORE_LINE.match(line)
+        match = PIP_IGNORE.match(line)
         assert match, f"{name}: ignore without reason/owner/expiry: {line!r}"
-        expires = dt.date.fromisoformat(match.group(1))
-        assert expires >= today, f"{name}: expired ignore, fix or renew it: {line!r}"
-        assert (expires - today).days <= 90, f"{name}: expiry more than 90 days away: {line!r}"
+        _check_expiry(name, line, match.group(1))
+
+
+def test_every_trivy_ignore_has_an_expiry_and_a_commented_reason_and_owner() -> None:
+    lines = (REPO_ROOT / ".trivyignore").read_text().splitlines()
+    for index, line in enumerate(lines):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = TRIVY_IGNORE.match(line)
+        assert match, f".trivyignore: expected '<id> exp:<date>': {line!r}"
+        _check_expiry(".trivyignore", line, match.group(1))
+        comment = lines[index - 1] if index else ""
+        assert "reason:" in comment and "owner:" in comment, f"no reason/owner above {line!r}"
 
 
 def test_the_scan_scripts_are_pinned_and_report_blocked_instead_of_passing() -> None:

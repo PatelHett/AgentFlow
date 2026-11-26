@@ -1,2 +1,5 @@
 # Trivy ignore list. One id per line with a comment: reason, owner, expires: YYYY-MM-DD.
 # Policy: docs/runbooks/vulnerability-triage.md
+
+# reason: aws-smithy-json 0.62.3 is vendored inside the temporalio wheel (sdk-core Cargo.lock), temporalio 1.37.0 is the newest release and no fix exists yet; the crate parses Temporal's own gRPC responses from our internal network only, never client input. owner: platform. Revisit when temporalio ships a fixed sdk-core.
+CVE-2026-18140 exp:2027-02-20

@@ -27,6 +27,10 @@ CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload
 FROM python:3.13-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50 AS prod
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/apps/api:/app/packages/llm/src:/app/packages/workflow-schema-py:/app/packages/workflow-validation-py:/app/packages/workflow-generator:/app/packages/integrations/src:/app/packages/execution-contract:/app/packages/agent-runtime/src:/app/packages/tools/src
+# Patch what the pinned base image still ships vulnerable (Debian fixed it after the base was
+# built); drop this line when a newer base digest contains the fix.
+RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+ && rm -rf /var/lib/apt/lists/*
 # No package or build tooling in the runtime image: pip/setuptools/wheel are not needed to run.
 RUN rm -rf /usr/local/lib/python3.13/site-packages/pip* /usr/local/lib/python3.13/site-packages/setuptools* \
       /usr/local/lib/python3.13/site-packages/wheel* /usr/local/bin/pip* \
