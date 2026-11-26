@@ -6,6 +6,7 @@ text: the system prompt is stored and diffed as plain data and nothing here read
 
 import difflib
 import uuid
+from collections.abc import Collection
 from typing import Any
 
 from pydantic import ValidationError
@@ -321,7 +322,7 @@ class AgentService:
         self,
         settings: AgentSettings,
         agent_id: uuid.UUID,
-        granted: set[str],
+        granted: Collection[str],
         effective: list[str],
     ) -> list[str]:
         if not settings.delegates:

@@ -16,7 +16,6 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator
-from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -493,7 +492,7 @@ def _delegation_failure(
 class AgentVersionExecutor:
     """The ``agent.run`` executor (``AgentVersionRunner``, ADR-019). The handler built around it
     resolves the node's References; this loads the Agent Version by id and runs it. A Delegation
-    (ADR-025) runs the same code for the delegate, one level down, under the root's shared budget."""
+    (ADR-025) runs the same code for the delegate, one level down, under the root's budget."""
 
     def __init__(
         self,
@@ -687,7 +686,7 @@ class AgentVersionExecutor:
                 temperature=settings.temperature,
                 max_tool_calls=max_tool_calls,
                 max_retries=limits.max_retries,
-                input_source=request.input_source,  # type: ignore[arg-type]
+                input_source=request.input_source,
             ),
             provider=_MeteredProvider(resolved.provider, budget),
             gateway=gateway,

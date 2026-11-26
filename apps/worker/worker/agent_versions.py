@@ -7,7 +7,7 @@ migrated schema, like the other worker adapters; the worker never imports the AP
 
 import asyncio
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Protocol
 
@@ -20,7 +20,8 @@ class AgentVersionRecord:
     agent_id: uuid.UUID
     version: int
     config: dict[str, Any]  # validated by the executor against AgentSettings
-    archived: bool = False  # the Agent is archived: a Delegation refuses it (ADR-025)
+    # the Agent is archived: a Delegation refuses it (ADR-025). Not part of the immutable version.
+    archived: bool = field(default=False, compare=False)
 
 
 class AgentVersionLoader(Protocol):

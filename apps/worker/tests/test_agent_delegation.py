@@ -167,6 +167,7 @@ async def test_a_supervisor_calls_a_delegate_and_the_nested_trace_is_stored(rig:
     assert "Result of tool agent.researcher" in supervisor_view
     assert "x is here" in supervisor_view
     assert '"status":"succeeded"' in supervisor_view
+    assert '<untrusted source="delegate"' in supervisor_view  # Untrusted Content (ADR-031)
     # the whole delegate run is nested under the Supervisor's Tool call
     assert [c["name"] for c in result.details["tool_calls"]] == ["agent.researcher"]
     nested = result.details["tool_calls"][0]["delegate"]

@@ -113,9 +113,7 @@ class DelegationBudget:
                 f"the token budget of {self.token_budget} is used up ({self.tokens} used)"
             )
 
-    def charge(
-        self, prompt_tokens: int, completion_tokens: int, cost: Decimal | None
-    ) -> None:
+    def charge(self, prompt_tokens: int, completion_tokens: int, cost: Decimal | None) -> None:
         self.llm_calls += 1
         self.prompt_tokens += prompt_tokens
         self.completion_tokens += completion_tokens
