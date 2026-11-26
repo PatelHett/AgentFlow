@@ -89,6 +89,11 @@ class ToolSpec:
     idempotent: bool = False  # accepts an idempotency key: repeated calls repeat no side effect
     connection_kind: ConnectionKind | None = None  # needs a connection of this kind
     side_effects: Literal["none", "read", "write"] = "none"
+    # ADR-031 labels. private_data: the output is Private Data (mailbox, memory). egress: the input
+    # leaves the platform (web, http, send). Both default to False so existing tools are unchanged;
+    # every new Tool that sends data out MUST declare egress=True.
+    private_data: bool = False
+    egress: bool = False
 
     def needs_approval(self, data: BaseModel) -> bool:
         if self.approval_predicate is not None:
@@ -117,3 +122,6 @@ class ToolDescriptor:
     connection_kind: str | None
     connection_providers: tuple[str, ...]  # providers that satisfy connection_kind
     side_effects: str
+    private_data: bool = False
+    egress: bool = False
+    content_trust: str = "untrusted"  # every Tool output is Untrusted Content (ADR-031)

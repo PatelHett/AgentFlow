@@ -11,6 +11,7 @@ from agentflow_tools.errors import (
     DuplicateToolError,
     IdempotencyConflictError,
     InvalidToolNameError,
+    PrivateDataEgressBlocked,
     RegistryError,
     RegistryLockedError,
     ToolError,
@@ -42,6 +43,11 @@ from agentflow_tools.ports import (
 from agentflow_tools.redaction import REDACTED, redact, redact_text
 from agentflow_tools.registry import ToolRegistry
 from agentflow_tools.runner import ToolRun, ToolRunner, arguments_digest
+from agentflow_tools.separation import (
+    SeparationDecision,
+    check_agent_tool_separation,
+    require_separation,
+)
 from agentflow_tools.spec import (
     ResolvedConnection,
     ToolContext,
@@ -75,6 +81,10 @@ __all__ = [
     "InMemoryToolPermissions",
     "InvalidToolNameError",
     "MockTool",
+    "PrivateDataEgressBlocked",
+    "SeparationDecision",
+    "check_agent_tool_separation",
+    "require_separation",
     "RegistryError",
     "RegistryLockedError",
     "RegistryToolGateway",

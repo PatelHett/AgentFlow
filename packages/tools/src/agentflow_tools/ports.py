@@ -42,6 +42,9 @@ class ToolRequest:
     connection_id: str | None = None
     idempotency_key: str | None = None
     approval: ApprovalGrant | None = None
+    # ADR-031 override: the Agent holds private-data and egress Tools by Owner/Admin choice, so
+    # every call to an Egress Tool needs an Approval, whatever the Tool's normal sensitivity.
+    force_egress_approval: bool = False
 
 
 @dataclass(frozen=True)

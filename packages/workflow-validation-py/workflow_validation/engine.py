@@ -24,6 +24,7 @@ from workflow_validation.rules import (
     check_trigger_configs,
     check_trigger_present,
 )
+from workflow_validation.separation import check_private_data_separation
 
 
 def _build_report(unordered: list[ValidationIssue]) -> ValidationReport:
@@ -64,4 +65,5 @@ def validate(
     issues.extend(check_tool_nodes(workflow_definition, context))
     issues.extend(check_duplicate_ids(workflow_definition))
     issues.extend(check_edge_semantics(workflow_definition))
+    issues.extend(check_private_data_separation(workflow_definition, context))
     return _build_report(issues)

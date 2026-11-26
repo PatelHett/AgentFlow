@@ -15,6 +15,8 @@ def tool_infos(registry: ToolRegistry, granted: Iterable[str]) -> tuple[ToolInfo
             input_schema=d.input_schema,
             granted=d.name in enabled,
             connection_providers=d.connection_providers,
+            private_data=d.private_data,
+            egress=d.egress,
         )
         for d in registry.describe_all()
     )

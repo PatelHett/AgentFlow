@@ -16,11 +16,18 @@ from agentflow_tools.runner import ToolRunner
 
 class RegistryToolGateway:
     def __init__(
-        self, runner: ToolRunner, identity: ToolIdentity, *, connection_id: str | None = None
+        self,
+        runner: ToolRunner,
+        identity: ToolIdentity,
+        *,
+        connection_id: str | None = None,
+        force_egress_approval: bool = False,
     ) -> None:
         self._runner = runner
         self._identity = identity
         self._connection_id = connection_id
+        # ADR-031: the Agent Version holds private-data and egress Tools by Owner/Admin override
+        self._force_egress_approval = force_egress_approval
 
     def _request(self, agent: str, call: ToolCall) -> ToolRequest:
         identity = dataclasses.replace(self._identity, actor="agent", node_id=agent)
@@ -29,6 +36,7 @@ class RegistryToolGateway:
             arguments=dict(call.arguments),
             identity=identity,
             connection_id=self._connection_id,
+            force_egress_approval=self._force_egress_approval,
         )
 
     async def authorize(self, agent: str, call: ToolCall) -> ToolDecision:

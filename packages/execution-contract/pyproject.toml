@@ -7,6 +7,7 @@ dependencies = [
   "pydantic==2.12.3",
   "temporalio==1.37.0",
   "sqlalchemy==2.0.58",  # admission SQL shared by the API and the worker (ADR-017)
+  "agentflow-llm",  # the single shared redaction function (ADR-031)
   "tzdata==2026.6",  # IANA timezone database for schedules (ADR-015), not guaranteed on slim images
 ]
 

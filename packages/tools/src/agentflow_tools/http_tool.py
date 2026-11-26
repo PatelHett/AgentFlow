@@ -66,6 +66,7 @@ def http_request_tool(
         approval_predicate=lambda data: data.method not in _SAFE_METHODS,
         idempotent=True,
         side_effects="write",
+        egress=True,  # the URL, headers and body leave the platform (ADR-031)
     )
 
 

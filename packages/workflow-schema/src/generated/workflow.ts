@@ -27,7 +27,9 @@ export type IssueCode =
   | "UNKNOWN_TOOL"
   | "INVALID_TOOL_ARGUMENTS"
   | "MALFORMED_ENTRY"
-  | "INVALID_TOOL_SCHEMA";
+  | "INVALID_TOOL_SCHEMA"
+  | "PRIVATE_DATA_REACHES_EGRESS"
+  | "AGENT_PRIVATE_AND_EGRESS_TOOLS";
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "Severity".
