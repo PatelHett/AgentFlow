@@ -30,6 +30,8 @@ class Permission(StrEnum):
     AGENT_READ = "agent:read"  # Agents, Agent Versions, history (ADR-020)
     AGENT_WRITE = "agent:write"  # create, edit the Draft, publish, restore, archive, Playground
     AGENT_DELETE = "agent:delete"  # delete an unreferenced Agent (admins and owners only)
+    LLM_PROVIDERS_READ = "llm_providers:read"  # list providers (never their keys)
+    LLM_PROVIDERS_MANAGE = "llm_providers:manage"  # create, edit, delete, test (admins, owners)
 
 
 _READ = {
@@ -41,6 +43,7 @@ _READ = {
     Permission.USAGE_READ,
     Permission.TOOLS_READ,
     Permission.AGENT_READ,
+    Permission.LLM_PROVIDERS_READ,
 }
 _WRITE = _READ | {
     Permission.WORKFLOW_WRITE,
@@ -58,6 +61,7 @@ _ADMIN = _WRITE | {
     Permission.TOOLS_MANAGE,
     Permission.APPROVAL_DECIDE,
     Permission.AGENT_DELETE,
+    Permission.LLM_PROVIDERS_MANAGE,
 }
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

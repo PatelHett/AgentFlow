@@ -24,6 +24,7 @@ EXPECTED_TABLES = {
     "workflow_schedules",
     "organization_tool_grants",
     "tool_idempotency_records",
+    "llm_provider_configs",
 }
 
 EXPECTED_INDEXES = {

@@ -23,6 +23,7 @@ from app.models import (
     ExecutionEvent,
     ExecutionStep,
     IntegrationConnection,
+    LLMProviderConfig,
     OrganizationToolGrant,
     Project,
     Workflow,
@@ -419,3 +420,28 @@ class WorkflowScheduleRepository(ScopedRepository[WorkflowSchedule]):
                 WorkflowSchedule.workflow_id == workflow_id, WorkflowSchedule.name == name
             )
         ).one_or_none()
+
+
+class LLMProviderConfigRepository(ScopedRepository[LLMProviderConfig]):
+    """An organization's LLM providers (ADR-023), by name."""
+
+    model = LLMProviderConfig
+
+    def _ordering(self) -> Sequence[Any]:  # noqa: ANN401 - column or ordering expressions
+        return (self._column("name"), self._column("id"))
+
+    def find_by_name(self, name: str) -> LLMProviderConfig | None:
+        return self.session.scalars(
+            self._scoped().where(LLMProviderConfig.name == name)
+        ).one_or_none()
+
+    def unset_default(self, *, except_id: uuid.UUID | None = None) -> None:
+        for row in self.session.scalars(self._scoped().where(LLMProviderConfig.is_default)):
+            if row.id != except_id:
+                row.is_default = False
+        self.session.flush()
+
+    def enabled(self) -> Sequence[LLMProviderConfig]:
+        return self.session.scalars(
+            self._scoped().where(LLMProviderConfig.enabled).order_by(*self._ordering())
+        ).all()

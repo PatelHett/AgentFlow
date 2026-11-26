@@ -1,5 +1,5 @@
 import pytest
-from harness import Harness, MockHarness, OpenAIHarness
+from harness import CompatHarness, Harness, MockHarness, OllamaHarness, OpenAIHarness
 
 
 @pytest.fixture
@@ -7,6 +7,10 @@ def anyio_backend() -> str:
     return "asyncio"
 
 
-@pytest.fixture(params=["mock", "openai"])
+@pytest.fixture(params=["mock", "openai", "compat", "ollama"])
 def harness(request: pytest.FixtureRequest) -> Harness:
-    return MockHarness() if request.param == "mock" else OpenAIHarness()
+    if request.param == "mock":
+        return MockHarness()
+    if request.param == "ollama":
+        return OllamaHarness()
+    return CompatHarness() if request.param == "compat" else OpenAIHarness()

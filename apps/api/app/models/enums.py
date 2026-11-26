@@ -78,3 +78,12 @@ class ActorType(StrEnum):
 
 class IntegrationProvider(StrEnum):
     GMAIL = "gmail"
+
+
+class LLMProviderType(StrEnum):
+    """Kinds of LLM provider an organization can configure (ADR-023)."""
+
+    OPENAI_COMPATIBLE = "openai_compatible"
+    OPENAI = "openai"
+    OLLAMA = "ollama"
+    MOCK = "mock"

@@ -1,5 +1,5 @@
 .PHONY: schema install dev-api dev-web lint format typecheck test build cycles check \
-	env up down reset logs ps up-prod down-prod compose-config test-infra \
+	env up up-local-llm ollama-pull down reset logs ps up-prod down-prod compose-config test-infra \
 	db-up db-migrate db-downgrade db-seed db-reencrypt test-db \
 	aws-up aws-down aws-init db-backup db-backups \
 	ci ci-test ci-infra security prod-images prod-env prod-secrets prod-db-backup prod-db-restore-check
@@ -64,11 +64,26 @@ env:
 		sed -i.bak '/^AGENTFLOW_AUTH_SIGNING_KEY=/d' .env && rm -f .env.bak && \
 		echo "AGENTFLOW_AUTH_SIGNING_KEY=$$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" >> .env && \
 		echo "Generated a random AGENTFLOW_AUTH_SIGNING_KEY in .env")
+	@grep -Eq '^AGENTFLOW_ENCRYPTION_KEYS=.+' .env || ( \
+		sed -i.bak '/^AGENTFLOW_ENCRYPTION_KEYS=/d' .env && rm -f .env.bak && \
+		echo "AGENTFLOW_ENCRYPTION_KEYS=local-1:$$(python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" >> .env && \
+		echo "Generated a random AGENTFLOW_ENCRYPTION_KEYS in .env (encrypts stored API keys; back it up)")
 
 # Starts the whole stack, then applies database migrations (run `make db-seed` for demo data).
 up: env
 	$(COMPOSE_DEV) up -d --build --wait
 	$(MAKE) db-migrate
+
+# Optional local model server (ADR-023): starts Ollama too. The image is fetched when you run
+# this; no model is ever downloaded automatically (see `make ollama-pull`).
+up-local-llm: env
+	$(COMPOSE_DEV) --profile local-llm up -d --build --wait
+	$(MAKE) db-migrate
+
+# Explicit, manual model download: make ollama-pull MODEL=llama3.1:8b
+ollama-pull:
+	@test -n "$(MODEL)" || (echo "usage: make ollama-pull MODEL=<name>" && exit 1)
+	$(COMPOSE_DEV) --profile local-llm exec ollama ollama pull $(MODEL)
 
 down:
 	$(COMPOSE_DEV) down

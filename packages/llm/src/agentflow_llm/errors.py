@@ -49,3 +49,25 @@ class LLMStructuredOutputError(LLMError):
 
 class LLMConfigurationError(LLMError):
     """The provider is not configured (for example a missing API key)."""
+
+
+class LLMModelNotFoundError(LLMError):
+    """The model is not available on the server (Ollama: not pulled). Never retried; the message
+    names the model and the documented manual pull command. Nothing is ever downloaded."""
+
+    def __init__(self, message: str, *, model: str, correlation_id: str | None = None) -> None:
+        super().__init__(message, correlation_id=correlation_id)
+        self.model = model
+
+
+class LLMResourceError(LLMError):
+    """The server cannot run the model with the resources it has (out of memory). Not retried."""
+
+
+class LLMCapabilityError(LLMError):
+    """The chosen model lacks a capability the caller needs (tool calling, JSON/schema output)."""
+
+    def __init__(self, message: str, *, model: str, missing: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.model = model
+        self.missing = missing

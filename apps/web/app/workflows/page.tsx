@@ -61,9 +61,14 @@ export default function WorkflowsPage() {
     <main className="mx-auto max-w-2xl space-y-6 p-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Workflows</h1>
-        <Link href="/agents" className="text-sm text-muted-foreground hover:underline">
-          Agents
-        </Link>
+        <nav className="flex gap-4 text-sm">
+          <Link href="/agents" className="text-muted-foreground hover:underline">
+            Agents
+          </Link>
+          <Link href="/settings/llm-providers" className="underline">
+            Settings: LLM providers
+          </Link>
+        </nav>
         <Button
           variant="outline"
           size="sm"

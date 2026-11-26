@@ -19,6 +19,7 @@ from app.services.errors import (
     ConnectionUnusableError,
     CredentialsUnreadableError,
     DispatchError,
+    EncryptionNotConfiguredError,
     GenerationFailedError,
     GenerationUnavailableError,
     InsufficientGrantError,
@@ -158,6 +159,14 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         PreconditionRequiredError,
         _fixed_response(status.HTTP_428_PRECONDITION_REQUIRED, "If-Match header is required"),
+    )
+    app.add_exception_handler(
+        EncryptionNotConfiguredError,
+        _fixed_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "AGENTFLOW_ENCRYPTION_KEYS is not set: API keys cannot be stored. Run `make env` "
+            "(it generates one) or set it in .env, then restart the API.",
+        ),
     )
     app.add_exception_handler(StreamLimitError, _too_many_streams)
     app.add_exception_handler(

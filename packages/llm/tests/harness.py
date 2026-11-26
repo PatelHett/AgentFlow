@@ -12,7 +12,16 @@ from typing import Any, Protocol
 
 import httpx
 
-from agentflow_llm import LLMProvider, MockProvider, OpenAIProvider, OpenAISettings
+from agentflow_llm import (
+    LLMProvider,
+    MockProvider,
+    OllamaConfig,
+    OllamaProvider,
+    OpenAICompatibleConfig,
+    OpenAICompatibleProvider,
+    OpenAIProvider,
+    OpenAISettings,
+)
 
 
 class Harness(Protocol):
@@ -150,3 +159,88 @@ class OpenAIHarness:
     ) -> None:
         body = completion_body(text, prompt_tokens, completion_tokens, model)
         self.enqueue_response(lambda _r: httpx.Response(200, content=json.dumps(body)))
+
+
+class CompatHarness(OpenAIHarness):
+    """Same scripted HTTP layer, but driving the OpenAI-compatible provider (a router such as
+    Groq or OpenRouter). Records every request; never touches the network."""
+
+    def __init__(self, **config: Any) -> None:  # noqa: ANN401 - forwarded to the config model
+        self.requests = []
+        self._responses = []
+        self.sleeps = []
+
+        async def fake_sleep(seconds: float) -> None:
+            self.sleeps.append(seconds)
+
+        self.config = OpenAICompatibleConfig(
+            base_url="https://router.example/v1",
+            api_key="gsk-test-secret",
+            default_model="gpt-4o-mini",
+            **config,
+        )
+        self.provider = OpenAICompatibleProvider(  # type: ignore[assignment]
+            self.config,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(self._handle)),
+            sleep=fake_sleep,
+        )
+
+
+def ollama_body(text: str, prompt_tokens: int, completion_tokens: int) -> dict[str, Any]:
+    return {
+        "model": "llama3.1:8b",
+        "message": {"role": "assistant", "content": text},
+        "done": True,
+        "prompt_eval_count": prompt_tokens,
+        "eval_count": completion_tokens,
+    }
+
+
+def ollama_ndjson(deltas: list[str], prompt_tokens: int, completion_tokens: int) -> bytes:
+    lines = [
+        {"model": "llama3.1:8b", "message": {"role": "assistant", "content": d}, "done": False}
+        for d in deltas
+    ]
+    lines.append(
+        {
+            "model": "llama3.1:8b",
+            "message": {"role": "assistant", "content": ""},
+            "done": True,
+            "prompt_eval_count": prompt_tokens,
+            "eval_count": completion_tokens,
+        }
+    )
+    return ("\n".join(json.dumps(line) for line in lines) + "\n").encode()
+
+
+class OllamaHarness(OpenAIHarness):
+    """A fake Ollama server (httpx MockTransport). Nothing is pulled; nothing leaves the test."""
+
+    def __init__(self, **config: Any) -> None:  # noqa: ANN401 - forwarded to the config model
+        self.requests = []
+        self._responses = []
+        self.sleeps = []
+
+        async def fake_sleep(seconds: float) -> None:
+            self.sleeps.append(seconds)
+
+        self.config = OllamaConfig(
+            base_url="http://ollama:11434", default_model="llama3.1:8b", **config
+        )
+        self.provider = OllamaProvider(  # type: ignore[assignment]
+            self.config,
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(self._handle)),
+            sleep=fake_sleep,
+        )
+
+    def respond_with(
+        self, text: str, *, prompt_tokens: int = 7, completion_tokens: int = 3, **_: Any
+    ) -> None:
+        body = ollama_body(text, prompt_tokens, completion_tokens)
+        self.enqueue_response(lambda _r: httpx.Response(200, json=body))
+
+    def stream_with(
+        self, deltas: list[str], *, prompt_tokens: int = 7, completion_tokens: int = 3
+    ) -> None:
+        body = ollama_ndjson(deltas, prompt_tokens, completion_tokens)
+        self.enqueue_response(lambda _r: httpx.Response(200, content=body))

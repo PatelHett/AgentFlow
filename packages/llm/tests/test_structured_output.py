@@ -43,6 +43,8 @@ async def test_valid_json_is_returned_as_a_validated_model(harness: Harness) -> 
 )
 async def test_invalid_output_raises_a_typed_error(harness: Harness, bad_output: str) -> None:
     harness.respond_with(bad_output)
+    for _ in range(2):  # providers that re-ask (once or twice) see the same bad answer again
+        harness.respond_with(bad_output)
 
     with pytest.raises(LLMStructuredOutputError) as caught:
         await harness.provider.complete_structured(request(), Ticket)

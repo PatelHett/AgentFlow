@@ -46,6 +46,18 @@ SECRET_FILES = [
 ]
 
 
+def alembic_head() -> str:
+    """The single Alembic head, derived from the migration scripts (never a hard-coded number)."""
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    config = Config(str(REPO_ROOT / "apps/api/alembic.ini"))
+    config.set_main_option("script_location", str(REPO_ROOT / "apps/api/migrations"))
+    heads = ScriptDirectory.from_config(config).get_heads()
+    assert len(heads) == 1, heads
+    return heads[0]
+
+
 def dc(*args: str, check: bool = True, timeout: int = 900) -> subprocess.CompletedProcess[str]:
     return compose(
         *args,
@@ -198,7 +210,7 @@ def test_the_migration_job_ran_before_the_application_started(stack: Stack) -> N
         "-c",
         'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select version_num from alembic_version"',
     )
-    assert tables == "0008"
+    assert tables == alembic_head()
 
 
 # --- 2. hardening is real at runtime ---------------------------------------------------------------

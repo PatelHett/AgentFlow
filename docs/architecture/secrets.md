@@ -49,3 +49,5 @@ Rotate on a schedule (at least yearly, signing key quarterly) and immediately af
 ## Limits
 
 Docker secrets for Compose are bind-mounted files, so they are exactly as safe as the host directory permissions; there is no secret store, no audit trail of reads and no automatic rotation. The OpenAI key and Google OAuth client secret, if configured, are plain environment variables of their service (the `llm` package reads the environment only).
+
+LLM provider API keys entered in the UI (ADR-023) are stored in `llm_provider_configs` encrypted with the same keys. `make db-reencrypt` and the rotation job only re-encrypt integration connections, so after rotating the encryption key keep the old key in `AGENTFLOW_ENCRYPTION_KEYS` until every provider key has been re-saved (Edit, paste the key again).
