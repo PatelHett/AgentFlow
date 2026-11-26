@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from functools import cached_property
 from typing import Any
 
-from sqlalchemy import Engine, MetaData, Table, select, text, update
+from sqlalchemy import Connection, Engine, MetaData, Table, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from agentflow_integrations import (
@@ -155,10 +155,26 @@ class PostgresApprovalVerifier:
         )
 
 
+IDEMPOTENCY_TTL = dt.timedelta(days=7)  # far beyond any retry window of one execution
+_PURGE_BATCH = 100
+
+
 class PostgresIdempotencyStore(_Tables):
+    """Stored results of idempotent calls. A record expires after ``ttl`` (the database clock): it
+    is no longer replayed and is purged, so results do not accumulate forever."""
+
+    def __init__(self, engine: Engine, *, ttl: dt.timedelta = IDEMPOTENCY_TTL) -> None:
+        super().__init__(engine)
+        self._ttl_seconds = ttl.total_seconds()
+
     @cached_property
     def _records(self) -> Table:
         return self.reflect("tool_idempotency_records")
+
+    def _expired(self) -> Any:  # noqa: ANN401
+        return self._records.c.created_at <= func.clock_timestamp() - func.make_interval(
+            0, 0, 0, 0, 0, 0, self._ttl_seconds
+        )
 
     def _get(self, organization_id: uuid.UUID, tool: str, key: str) -> StoredResult | None:
         r = self._records.c
@@ -168,11 +184,13 @@ class PostgresIdempotencyStore(_Tables):
                     r.organization_id == organization_id,
                     r.tool_name == tool,
                     r.idempotency_key == key,
+                    ~self._expired(),
                 )
             ).one_or_none()
         return None if row is None else StoredResult(row.request_hash, row.result)
 
     def _put(self, organization_id: uuid.UUID, tool: str, key: str, stored: StoredResult) -> None:
+        r = self._records.c
         statement = (
             insert(self._records)
             .values(
@@ -187,7 +205,29 @@ class PostgresIdempotencyStore(_Tables):
             )
         )
         with self._engine.begin() as conn:
+            # an expired record under this very key must not block the new one
+            conn.execute(
+                delete(self._records).where(
+                    r.organization_id == organization_id,
+                    r.tool_name == tool,
+                    r.idempotency_key == key,
+                    self._expired(),
+                )
+            )
             conn.execute(statement)
+            self._purge(conn, _PURGE_BATCH)  # amortized: every write retires a few old records
+
+    def _purge(self, conn: Connection, limit: int) -> int:
+        r = self._records.c
+        doomed = select(r.id).where(self._expired()).limit(limit)
+        return conn.execute(delete(self._records).where(r.id.in_(doomed))).rowcount
+
+    def _purge_all(self) -> int:
+        total = 0
+        with self._engine.begin() as conn:
+            while (removed := self._purge(conn, 1000)) > 0:
+                total += removed
+        return total
 
     async def get(self, organization_id: uuid.UUID, tool: str, key: str) -> StoredResult | None:
         return await asyncio.to_thread(self._get, organization_id, tool, key)
@@ -196,6 +236,10 @@ class PostgresIdempotencyStore(_Tables):
         self, organization_id: uuid.UUID, tool: str, key: str, stored: StoredResult
     ) -> None:
         await asyncio.to_thread(self._put, organization_id, tool, key, stored)
+
+    async def purge_expired(self) -> int:
+        """Delete every expired record; returns how many."""
+        return await asyncio.to_thread(self._purge_all)
 
 
 class PostgresConnectionResolver(_Tables):
