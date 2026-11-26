@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse
 from app.services.errors import (
     ApprovalConflictError,
     AuthenticationError,
+    AuthProviderUnavailableError,
     BillingUnavailableError,
     ConflictError,
     ConnectionUnusableError,
@@ -92,6 +93,10 @@ def register_exception_handlers(app: FastAPI) -> None:
         _fixed_response(
             status.HTTP_401_UNAUTHORIZED, "not authenticated", {"WWW-Authenticate": "Bearer"}
         ),
+    )
+    app.add_exception_handler(
+        AuthProviderUnavailableError,
+        _fixed_response(status.HTTP_503_SERVICE_UNAVAILABLE, "authentication is not available"),
     )
     app.add_exception_handler(
         PermissionDeniedError, _fixed_response(status.HTTP_403_FORBIDDEN, "forbidden")

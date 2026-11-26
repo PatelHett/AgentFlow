@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.models import AuthSession, OAuthState, OrganizationInvitation
+from app.models import AuthRotatedRefreshToken, AuthSession, OAuthState, OrganizationInvitation
 from app.repositories.scoped import ScopedRepository
 
 
@@ -37,7 +37,23 @@ class SessionRepository:
         )
         return self.session.scalars(query).one_or_none()
 
+    def get_by_rotated_hash(self, refresh_token_hash: str) -> AuthSession | None:
+        """The session a refresh token WAS valid for (it has been rotated away since)."""
+        query = (
+            select(AuthSession)
+            .join(
+                AuthRotatedRefreshToken, AuthRotatedRefreshToken.session_id == AuthSession.id
+            )
+            .where(AuthRotatedRefreshToken.token_hash == refresh_token_hash)
+            .with_for_update()
+        )
+        return self.session.scalars(query).one_or_none()
+
     def rotate(self, row: AuthSession, new_refresh_token_hash: str) -> None:
+        # Remember the old hash so presenting it again is recognised as reuse, not as garbage.
+        self.session.add(
+            AuthRotatedRefreshToken(token_hash=row.refresh_token_hash, session_id=row.id)
+        )
         row.refresh_token_hash = new_refresh_token_hash
         self.session.flush()
 

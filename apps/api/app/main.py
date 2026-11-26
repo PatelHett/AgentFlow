@@ -1,3 +1,6 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.api import (
@@ -13,11 +16,21 @@ from app.api import (
     schedules,
     tools,
 )
+from app.api.dependencies import get_settings
 from app.api.errors import register_exception_handlers
+from app.services.oidc import ensure_provider_allowed
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Refuse to start when the dev auth provider would be active outside dev/test."""
+    settings_factory = app.dependency_overrides.get(get_settings, get_settings)
+    ensure_provider_allowed(settings_factory())
+    yield
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="AgentFlow API")
+    app = FastAPI(title="AgentFlow API", lifespan=lifespan)
     register_exception_handlers(app)
     app.include_router(health.router)
     app.include_router(auth.router)

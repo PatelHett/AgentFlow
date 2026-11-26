@@ -12,7 +12,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, IdMixin, TimestampMixin
+from app.models.base import Base, CreatedAtMixin, IdMixin, TimestampMixin
 from app.models.enums import Role, sql_in
 
 INVITABLE_ROLES = (Role.ADMIN, Role.EDITOR, Role.VIEWER)
@@ -30,6 +30,18 @@ class AuthSession(IdMixin, TimestampMixin, Base):
     refresh_token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuthRotatedRefreshToken(CreatedAtMixin, Base):
+    """Hash of a refresh token that has been rotated away. Presenting one again means the token
+    was copied (reuse), so the whole session is revoked. Only the SHA-256 hash is stored."""
+
+    __tablename__ = "auth_rotated_refresh_tokens"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("auth_sessions.id", ondelete="CASCADE"), index=True
+    )
 
 
 class OrganizationInvitation(IdMixin, TimestampMixin, Base):

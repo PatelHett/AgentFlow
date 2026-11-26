@@ -4,10 +4,13 @@ from pydantic import ValidationError
 from app.core.config import Settings
 
 
-def test_defaults_are_development_and_info_logging() -> None:
+def test_environment_has_no_default_and_logging_defaults_to_info(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("AGENTFLOW_ENVIRONMENT", raising=False)
     settings = Settings(_env_file=None)
 
-    assert settings.environment == "development"
+    assert settings.environment is None
     assert settings.log_level == "INFO"
 
 

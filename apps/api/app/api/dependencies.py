@@ -27,7 +27,7 @@ from app.services.errors import AuthenticationError
 from app.services.executions import ExecutionDispatcher
 from app.services.health import HealthService
 from app.services.integrations import ConnectionService
-from app.services.oidc import OidcProvider, build_provider
+from app.services.oidc import build_provider
 from app.services.organizations import OrganizationService
 from app.services.schedules import ScheduleBackend
 
@@ -63,17 +63,14 @@ def get_db_session(settings: Annotated[Settings, Depends(get_settings)]) -> Iter
         session.close()
 
 
-def get_oidc_provider(settings: Annotated[Settings, Depends(get_settings)]) -> OidcProvider:
-    return build_provider(settings)
-
-
 def get_auth_service(
     session: Annotated[Session, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
-    provider: Annotated[OidcProvider, Depends(get_oidc_provider)],
     clock: Annotated[Clock, Depends(get_clock)],
 ) -> AuthService:
-    return AuthService(session, settings, provider, clock)
+    # The identity provider is only built when a login actually needs it, so a provider problem
+    # can never turn every authenticated route into a 500.
+    return AuthService(session, settings, lambda: build_provider(settings), clock)
 
 
 def get_principal(

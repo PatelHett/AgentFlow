@@ -2,6 +2,11 @@ class AuthenticationError(Exception):
     """The caller is not (or is no longer) authenticated: maps to HTTP 401."""
 
 
+class AuthProviderUnavailableError(RuntimeError):
+    """No usable identity provider (e.g. the dev provider outside dev/test): HTTP 503 on login,
+    and a startup error. Never raised for requests that merely carry an access token."""
+
+
 class PermissionDeniedError(Exception):
     """The caller is authenticated but their role does not allow the action: HTTP 403."""
 

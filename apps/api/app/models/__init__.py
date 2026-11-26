@@ -1,4 +1,4 @@
-from app.models.auth import AuthSession, OAuthState, OrganizationInvitation
+from app.models.auth import AuthRotatedRefreshToken, AuthSession, OAuthState, OrganizationInvitation
 from app.models.base import Base
 from app.models.billing import BillingWebhookEvent, OrganizationSubscription
 from app.models.executions import ExecutionEvent, ExecutionStep, WorkflowExecution
@@ -16,6 +16,7 @@ from app.models.workflows import Project, Workflow, WorkflowVersion
 
 __all__ = [
     "AgentDefinition",
+    "AuthRotatedRefreshToken",
     "AuthSession",
     "ApprovalRequest",
     "AuditLog",
