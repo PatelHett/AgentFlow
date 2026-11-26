@@ -14,6 +14,13 @@ from temporalio.exceptions import ApplicationError
 from agentflow_execution import ErrorType
 from agentflow_tools import ToolRunner
 from agentflow_tools.validation import tool_infos
+from worker.approvals import (
+    ApprovalNeededError,
+    ApprovalSettlement,
+    ApprovalTicket,
+    RequestApprovalInput,
+    SettleApprovalInput,
+)
 from worker.errors import ExecutionNotFoundError, NodeExecutionError
 from worker.messages import (
     BeginInput,
@@ -27,7 +34,7 @@ from worker.messages import (
 )
 from worker.plan import ExecutionPlan, build_plan
 from worker.registry import NodeContext, NodeRegistry
-from worker.store import ExecutionStore, StepStatus
+from worker.store import StepStatus, WorkerStore
 from workflow_validation import IntegrationConnection, ValidationContext, validate
 
 BEGIN = "begin_execution"
@@ -36,6 +43,9 @@ EXECUTE_NODE = "execute_node"
 FINISH = "finish_execution"
 CLOSE_STEPS = "close_open_steps"
 RECORD_SKIPPED = "record_skipped_steps"
+REQUEST_APPROVAL = "request_approval"
+SETTLE_APPROVAL = "settle_approval"
+DEFAULT_APPROVAL_TTL_SECONDS = 24 * 3600
 
 
 def _error(error_type: ErrorType, message: str) -> dict[str, Any]:
@@ -44,11 +54,16 @@ def _error(error_type: ErrorType, message: str) -> dict[str, Any]:
 
 class ExecutionActivities:
     def __init__(
-        self, store: ExecutionStore, registry: NodeRegistry, tools: ToolRunner | None = None
+        self,
+        store: WorkerStore,
+        registry: NodeRegistry,
+        tools: ToolRunner | None = None,
+        approval_ttl_seconds: int = DEFAULT_APPROVAL_TTL_SECONDS,
     ) -> None:
         self._store = store
         self._registry = registry
         self._tools = tools
+        self._approval_ttl = approval_ttl_seconds
 
     def all(self) -> list[Any]:
         return [
@@ -58,6 +73,8 @@ class ExecutionActivities:
             self.finish_execution,
             self.close_open_steps,
             self.record_skipped_steps,
+            self.request_approval,
+            self.settle_approval,
         ]
 
     @activity.defn(name=BEGIN)
@@ -158,9 +175,14 @@ class ExecutionActivities:
             upstream=data.upstream,
             attempt=attempt,
             trace_id=data.ref.trace_id,
+            approval_request_id=data.approval_request_id,
         )
         try:
             result = await self._registry.handler(node.type)(context)
+        except ApprovalNeededError as paused:
+            # Not a failure: the step waits for a person; the workflow takes it from here.
+            await asyncio.to_thread(self._store.wait_step, org, execution_id, node.id, attempt)
+            return NodeOutcome(output={}, approval=paused.needed)
         except NodeExecutionError as failure:
             error = _error(failure.error_type, str(failure))
             await asyncio.to_thread(
@@ -223,4 +245,25 @@ class ExecutionActivities:
             data.ref.organization_id,
             data.ref.execution_id,
             data.node_ids,
+        )
+
+    @activity.defn(name=REQUEST_APPROVAL)
+    async def request_approval(self, data: RequestApprovalInput) -> ApprovalTicket:
+        return await asyncio.to_thread(
+            self._store.create_approval_request,
+            data.organization_id,
+            data.execution_id,
+            data.node_id,
+            data.needed,
+            self._approval_ttl,
+        )
+
+    @activity.defn(name=SETTLE_APPROVAL)
+    async def settle_approval(self, data: SettleApprovalInput) -> ApprovalSettlement:
+        return await asyncio.to_thread(
+            self._store.settle_approval,
+            data.organization_id,
+            data.execution_id,
+            data.request_id,
+            expire=data.expire,
         )

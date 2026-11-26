@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from agentflow_execution import (
     TERMINAL_STATUSES,
+    ApprovalStatus,
     ErrorType,
     ExecutionStatus,
     ScheduledRunRequest,
@@ -34,6 +35,7 @@ from agentflow_execution import (
     redact_text,
     workflow_id_for,
 )
+from worker.approvals import ApprovalNeeded, ApprovalSettlement, ApprovalTicket
 from worker.errors import ExecutionNotFoundError, ScheduleTargetError
 from worker.store import RecordedScheduledRun, StepStatus, StoredStep, VersionDefinition
 from workflow_validation import IntegrationConnection
@@ -42,6 +44,11 @@ _OPEN_STEP = (StepStatus.PENDING.value, StepStatus.RUNNING.value, StepStatus.WAI
 _OPEN_EXECUTION = tuple(s.value for s in ExecutionStatus if s not in TERMINAL_STATUSES)
 
 
+_INSERT_AUDIT = text(
+    "INSERT INTO audit_logs (organization_id, actor_type, action, resource_type, resource_id, "
+    "details) VALUES (:org, 'system', :action, 'approval_request', :resource, "
+    "CAST(:details AS jsonb))"
+)
 _USAGE_KEYS = ("llm_calls", "prompt_tokens", "completion_tokens", "estimated_cost_usd")
 _INSERT_EVENT = text(
     "INSERT INTO execution_events (organization_id, execution_id, node_id, attempt, kind, level, "
@@ -175,6 +182,9 @@ class PostgresExecutionStore:
                 )
             ).rowcount
             if finished:
+                self._expire_pending_approvals(
+                    conn, organization_id, execution_id, f"execution {status.value.lower()}"
+                )
                 level = {"FAILED": "error", "CANCELLED": "warning"}.get(status.value, "info")
                 reason = f": {_failure(error)}" if error else ""
                 self._emit(
@@ -457,6 +467,224 @@ class PostgresExecutionStore:
                     node_id=row.node_id,
                     attempt=1,
                 )
+
+    # --- approvals (ADR-014) -----------------------------------------------------------------
+
+    def wait_step(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str, attempt: int
+    ) -> None:
+        s = self._steps.c
+        with self._engine.begin() as conn:
+            moved = conn.execute(
+                update(self._steps)
+                .where(
+                    *self._step_where(organization_id, execution_id, node_id, attempt),
+                    s.status == StepStatus.RUNNING.value,
+                )
+                .values(status=StepStatus.WAITING_APPROVAL.value, updated_at=func.now())
+            ).rowcount
+            if moved:
+                self._emit(
+                    conn,
+                    organization_id,
+                    execution_id,
+                    "step.status",
+                    "info",
+                    f"step {node_id} waiting for approval (attempt {attempt})",
+                    {"status": StepStatus.WAITING_APPROVAL.value},
+                    node_id=node_id,
+                    attempt=attempt,
+                )
+
+    def _audit(
+        self,
+        conn: Connection,
+        organization_id: uuid.UUID,
+        request_id: uuid.UUID,
+        action: str,
+        details: dict[str, Any],
+    ) -> None:
+        conn.execute(
+            _INSERT_AUDIT,
+            {
+                "org": organization_id,
+                "action": action,
+                "resource": request_id,
+                "details": json.dumps(redact(details, email_bodies=True)),
+            },
+        )
+
+    def create_approval_request(
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_id: str,
+        needed: ApprovalNeeded,
+        ttl_seconds: int,
+    ) -> ApprovalTicket:
+        action = {
+            "kind": needed.kind,
+            "prompt": needed.prompt,
+            "tool": needed.tool,
+            "arguments": needed.arguments,
+        }
+        params: dict[str, Any] = {
+            "org": organization_id,
+            "execution": execution_id,
+            "node": node_id,
+            "action": json.dumps(redact(action, email_bodies=True)),
+            "context": json.dumps(redact(needed.context, email_bodies=True)),
+            "tool": needed.tool,
+            "digest": needed.arguments_digest,
+            "ttl": float(ttl_seconds),
+        }
+        with self._engine.begin() as conn:
+            self._status(conn, organization_id, execution_id)  # not found -> typed error
+            existing = conn.execute(
+                text(
+                    "SELECT id, EXTRACT(EPOCH FROM (expires_at - clock_timestamp())) AS left "
+                    "FROM approval_requests WHERE execution_id = :execution AND node_id = :node "
+                    "AND organization_id = :org AND status = 'pending'"
+                ),
+                params,
+            ).one_or_none()
+            if existing is not None:  # the activity was delivered twice
+                return ApprovalTicket(
+                    request_id=existing.id, expires_in_seconds=max(float(existing.left), 0.0)
+                )
+            request_id = conn.execute(
+                text(
+                    "INSERT INTO approval_requests (organization_id, execution_id, node_id, "
+                    "requested_action, context, expires_at, tool_name, arguments_digest, "
+                    "requested_by_id) "
+                    "SELECT :org, :execution, :node, CAST(:action AS jsonb), "
+                    "CAST(:context AS jsonb), clock_timestamp() + make_interval(secs => :ttl), "
+                    ":tool, :digest, created_by_id FROM workflow_executions "
+                    "WHERE id = :execution AND organization_id = :org RETURNING id"
+                ),
+                params,
+            ).scalar_one()
+            e = self._executions.c
+            moved = conn.execute(
+                update(self._executions)
+                .where(
+                    e.id == execution_id,
+                    e.organization_id == organization_id,
+                    e.status.in_((ExecutionStatus.PENDING.value, ExecutionStatus.RUNNING.value)),
+                )
+                .values(status=ExecutionStatus.WAITING_APPROVAL.value, updated_at=func.now())
+            ).rowcount
+            if moved:
+                self._emit(
+                    conn,
+                    organization_id,
+                    execution_id,
+                    "execution.status",
+                    "info",
+                    f"execution waiting for approval at {node_id}",
+                    {
+                        "status": ExecutionStatus.WAITING_APPROVAL.value,
+                        "approval_request_id": str(request_id),
+                    },
+                    node_id=node_id,
+                )
+            self._audit(
+                conn,
+                organization_id,
+                request_id,
+                "approval.requested",
+                {
+                    "execution_id": str(execution_id),
+                    "node_id": node_id,
+                    "kind": needed.kind,
+                    "tool": needed.tool,
+                    "arguments_digest": needed.arguments_digest,
+                },
+            )
+        return ApprovalTicket(request_id=request_id, expires_in_seconds=float(ttl_seconds))
+
+    def _expire_pending_approvals(
+        self,
+        conn: Connection,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        reason: str,
+        request_id: uuid.UUID | None = None,
+    ) -> None:
+        """Pending -> expired (nobody can decide it any more), audited. Idempotent."""
+        rows = conn.execute(
+            text(
+                "UPDATE approval_requests SET status = 'expired', decided_at = clock_timestamp(), "
+                "decision_comment = :reason WHERE organization_id = :org "
+                "AND execution_id = :execution AND status = 'pending' "
+                "AND (CAST(:rid AS uuid) IS NULL OR id = CAST(:rid AS uuid)) RETURNING id, node_id"
+            ),
+            {
+                "org": organization_id,
+                "execution": execution_id,
+                "reason": reason,
+                "rid": request_id,
+            },
+        ).all()
+        for row in rows:
+            self._audit(
+                conn,
+                organization_id,
+                row.id,
+                "approval.expired",
+                {"execution_id": str(execution_id), "node_id": row.node_id, "reason": reason},
+            )
+
+    def settle_approval(
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        request_id: uuid.UUID,
+        *,
+        expire: bool,
+    ) -> ApprovalSettlement:
+        with self._engine.begin() as conn:
+            if expire:
+                self._expire_pending_approvals(
+                    conn, organization_id, execution_id, "no decision before it expired", request_id
+                )
+            row = conn.execute(
+                text(
+                    "SELECT status, decided_by_id, decision_comment FROM approval_requests "
+                    "WHERE id = :id AND organization_id = :org AND execution_id = :execution"
+                ),
+                {"id": request_id, "org": organization_id, "execution": execution_id},
+            ).one_or_none()
+            if row is None:
+                raise ExecutionNotFoundError(f"approval request {request_id} not found")
+            status = ApprovalStatus(row.status)
+            if status is ApprovalStatus.APPROVED:
+                e = self._executions.c
+                resumed = conn.execute(
+                    update(self._executions)
+                    .where(
+                        e.id == execution_id,
+                        e.organization_id == organization_id,
+                        e.status == ExecutionStatus.WAITING_APPROVAL.value,
+                    )
+                    .values(status=ExecutionStatus.RUNNING.value, updated_at=func.now())
+                ).rowcount
+                if resumed:
+                    self._emit(
+                        conn,
+                        organization_id,
+                        execution_id,
+                        "execution.status",
+                        "info",
+                        "execution resumed after approval",
+                        {
+                            "status": ExecutionStatus.RUNNING.value,
+                            "approval_request_id": str(request_id),
+                        },
+                    )
+        return ApprovalSettlement(
+            status=status, decided_by_id=row.decided_by_id, comment=row.decision_comment
+        )
 
     # --- scheduled fires (ADR-015) -----------------------------------------------------------
 

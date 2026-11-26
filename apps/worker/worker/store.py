@@ -13,6 +13,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from agentflow_execution import ExecutionStatus, ScheduledRunRequest
+from worker.approvals import ApprovalNeeded, ApprovalSettlement, ApprovalTicket
 from workflow_validation import IntegrationConnection
 
 
@@ -139,5 +140,40 @@ class ExecutionStore(Protocol):
     ) -> None: ...
 
 
-class WorkerStore(ExecutionStore, ScheduleStore, Protocol):
-    """Everything the worker persists: executions and scheduled fires."""
+class ApprovalStore(Protocol):
+    """Persistence of human approval requests (ADR-014) in ``approval_requests``."""
+
+    def wait_step(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str, attempt: int
+    ) -> None:
+        """RUNNING -> WAITING_APPROVAL for a step that is paused for a person."""
+        ...
+
+    def create_approval_request(
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_id: str,
+        needed: ApprovalNeeded,
+        ttl_seconds: int,
+    ) -> ApprovalTicket:
+        """Record the request and move the execution to WAITING_APPROVAL (event, audit entry),
+        all in one transaction. Idempotent: a pending request of the same node is returned."""
+        ...
+
+    def settle_approval(
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        request_id: uuid.UUID,
+        *,
+        expire: bool,
+    ) -> ApprovalSettlement:
+        """The request's current status. With ``expire`` a still-pending request becomes
+        ``expired`` (the expiry timer fired). A decided request resumes the execution (back to
+        RUNNING) when it was approved. The database is the only source of truth for decisions."""
+        ...
+
+
+class WorkerStore(ExecutionStore, ScheduleStore, ApprovalStore, Protocol):
+    """Everything the worker persists: executions, scheduled fires and approval requests."""

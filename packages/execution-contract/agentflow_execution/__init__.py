@@ -12,16 +12,19 @@ from agentflow_execution.client import (
     start_execution,
 )
 from agentflow_execution.contract import (
+    APPROVAL_SIGNAL,
     DEFAULT_TASK_QUEUE,
     SIGNAL_NAME,
     STATUS_QUERY_NAME,
     TERMINAL_STATUSES,
     WORKFLOW_NAME,
+    ApprovalStatus,
     ErrorType,
     ExecutionRequest,
     ExecutionResult,
     ExecutionStatus,
     SignalMessage,
+    approval_decided_signal,
     new_trace_id,
     valid_trace_id,
     workflow_id_for,
@@ -55,6 +58,9 @@ from agentflow_execution.scheduling import (
 )
 
 __all__ = [
+    "APPROVAL_SIGNAL",
+    "ApprovalStatus",
+    "approval_decided_signal",
     "REDACTED",
     "FireDecision",
     "decide_fire",

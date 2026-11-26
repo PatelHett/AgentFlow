@@ -7,6 +7,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentflow_execution import ExecutionRequest, ExecutionStatus, ScheduledRunRequest
+from worker.approvals import ApprovalNeeded
 from worker.plan import ExecutionPlan, PlanNode
 from worker.store import StepStatus
 
@@ -39,11 +40,13 @@ class NodeRunInput(_Message):
     node: PlanNode
     trigger_input: dict[str, Any]
     upstream: dict[str, dict[str, Any]]
+    approval_request_id: uuid.UUID | None = None  # set when re-running after an approval (ADR-014)
 
 
 class NodeOutcome(_Message):
     output: dict[str, Any]
     branch: str | None = None
+    approval: ApprovalNeeded | None = None  # the step is paused until a person decides
 
 
 class FinishInput(_Message):

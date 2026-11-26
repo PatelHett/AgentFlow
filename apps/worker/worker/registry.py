@@ -24,7 +24,9 @@ from agentflow_agents import (
 )
 from agentflow_execution import ErrorType
 from agentflow_llm import LLMError, LLMProvider
-from agentflow_tools import ToolError, ToolIdentity, ToolRequest, ToolRunner
+from agentflow_tools import ApprovalGrant, ToolError, ToolIdentity, ToolRequest, ToolRunner
+from agentflow_tools.runner import arguments_digest
+from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
 from worker.expressions import ExpressionError, evaluate
 from worker.plan import PlanNode
@@ -39,6 +41,7 @@ class NodeContext:
     upstream: dict[str, dict[str, Any]]  # output of each live predecessor, by node id
     attempt: int
     trace_id: str | None = None  # correlates this step with the API request and LLM calls
+    approval_request_id: uuid.UUID | None = None  # the approved request, when re-run after one
 
     @property
     def variables(self) -> dict[str, Any]:
@@ -118,6 +121,25 @@ async def branch_handler(ctx: NodeContext) -> NodeResult:
     # A condition forwards its input data so the selected branch can keep working with it.
     return NodeResult(
         output={**ctx.flattened, "matched": matched}, branch="true" if matched else "false"
+    )
+
+
+async def approval_handler(ctx: NodeContext) -> NodeResult:
+    """``approval.human``: a gate. The first run asks for approval (the workflow pauses); the
+    run after an approval lets the data through, so everything downstream is the guarded
+    operation. A rejection or expiry never reaches this handler again."""
+    if ctx.approval_request_id is None:
+        raise ApprovalNeededError(
+            ApprovalNeeded(
+                kind="gate", prompt=str(ctx.node.config.get("prompt")), context=ctx.upstream
+            )
+        )
+    return NodeResult(
+        output={
+            **ctx.flattened,
+            "approval": {"request_id": str(ctx.approval_request_id), "decision": "approved"},
+        },
+        details={"approval_request_id": str(ctx.approval_request_id)},
     )
 
 
@@ -237,8 +259,24 @@ def make_tool_handler(runner: ToolRunner) -> NodeHandler:
             connection_id=connection_id if isinstance(connection_id, str) else None,
             # stable across Temporal retries: an idempotent tool never repeats its side effect
             idempotency_key=f"{ctx.execution_id}:{ctx.node.id}",
+            # the approved request of this very call (ADR-014); the verifier checks the binding
+            approval=(
+                ApprovalGrant(token=str(ctx.approval_request_id))
+                if ctx.approval_request_id is not None
+                else None
+            ),
         )
         try:
+            if ctx.approval_request_id is None and await runner.needs_approval(request):
+                raise ApprovalNeededError(
+                    ApprovalNeeded(
+                        kind="tool_call",
+                        tool=tool,
+                        arguments=arguments,
+                        arguments_digest=arguments_digest(tool, arguments),
+                        context=ctx.upstream,
+                    )
+                )
             output = await runner.run(request)
         except ToolError as exc:
             kind = ErrorType.TOOL_DENIED if exc.outcome == "denied" else ErrorType.TOOL_FAILED
@@ -257,6 +295,7 @@ def default_registry(
     registry.register("action.transform", transform_handler)
     registry.register("condition.branch", branch_handler)
     registry.register("agent.llm", make_agent_handler(provider_factory))
+    registry.register("approval.human", approval_handler)
     if tools is not None:
         registry.register("action.tool", make_tool_handler(tools))
     return registry

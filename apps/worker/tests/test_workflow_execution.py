@@ -113,7 +113,6 @@ async def test_an_agent_node_reasons_through_the_llm_inside_an_activity(
             node("call", "action.http", {"method": "GET", "url": "https://example.com"}),
             "action.http",
         ),
-        (node("ask", "approval.human", {"prompt": "ok?"}), "approval.human"),
     ],
 )
 async def test_unsupported_node_types_fail_the_execution_with_a_typed_error(

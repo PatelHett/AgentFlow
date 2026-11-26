@@ -11,6 +11,7 @@ WORKFLOW_NAME = "ExecutionWorkflow"
 DEFAULT_TASK_QUEUE = "agentflow-executions"
 SIGNAL_NAME = "deliver_signal"
 STATUS_QUERY_NAME = "execution_state"
+APPROVAL_SIGNAL = "approval.decided"  # ADR-014: a person decided an approval request
 
 
 class ExecutionStatus(StrEnum):
@@ -22,6 +23,15 @@ class ExecutionStatus(StrEnum):
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
     CANCELLED = "CANCELLED"
+
+
+class ApprovalStatus(StrEnum):
+    """Mirrors the database CHECK constraint on approval_requests.status (ADR-003, ADR-014)."""
+
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
 
 
 TERMINAL_STATUSES = frozenset(
@@ -47,6 +57,8 @@ class ErrorType(StrEnum):
     DISPATCH_FAILED = "DispatchFailed"
     WORKFLOW_ARCHIVED = "WorkflowArchived"  # ADR-015: a scheduled run of an archived workflow
     MISSED_SCHEDULE = "MissedSchedule"  # ADR-015: a late scheduled run that was dropped
+    APPROVAL_REJECTED = "ApprovalRejected"  # ADR-014: a person rejected the guarded operation
+    APPROVAL_EXPIRED = "ApprovalExpired"  # ADR-014: nobody decided in time
 
 
 _TRACE_ID = re.compile(r"[0-9a-f]{32}")
@@ -96,3 +108,13 @@ class SignalMessage(_Message):
     signal_id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+def approval_decided_signal(request_id: uuid.UUID, status: ApprovalStatus) -> SignalMessage:
+    """The signal the API sends when a person decides. It only wakes the workflow: the decision
+    itself is read back from the database, so a forged or stale signal changes nothing."""
+    return SignalMessage(
+        signal_id=f"approval-{request_id}-{status.value}",
+        name=APPROVAL_SIGNAL,
+        payload={"request_id": str(request_id), "status": status.value},
+    )

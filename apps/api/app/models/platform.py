@@ -115,12 +115,27 @@ class ApprovalRequest(IdMixin, TimestampMixin, Base):
     decided_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     decided_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
     decision_comment: Mapped[str | None] = mapped_column(Text)
+    # ADR-014: who asked, which Tool call an approval is bound to, and when the grant was used.
+    requested_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    tool_name: Mapped[str | None] = mapped_column(String(100))
+    arguments_digest: Mapped[str | None] = mapped_column(String(64))
+    consumed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         ForeignKeyConstraint(
             ["execution_id", "organization_id"],
             ["workflow_executions.id", "workflow_executions.organization_id"],
             name="fk_approval_requests_execution_org",
+        ),
+        CheckConstraint("(tool_name IS NULL) = (arguments_digest IS NULL)", name="tool_binding"),
+        CheckConstraint(
+            "consumed_at IS NULL OR status = 'approved'", name="consumed_only_when_approved"
+        ),
+        Index(
+            "ix_approval_requests_org_status_created",
+            "organization_id",
+            "status",
+            text("created_at DESC"),
         ),
         CheckConstraint(f"status IN {sql_in(ApprovalStatus)}", name="status_valid"),
         # Named so it sorts after status_valid: Postgres checks constraints alphabetically.

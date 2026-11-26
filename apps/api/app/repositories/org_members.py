@@ -28,6 +28,19 @@ class MemberRepository(ScopedRepository[OrganizationMember]):
         )
         return count or 0
 
+    def count_approvers_other_than(self, user_id: uuid.UUID) -> int:
+        """Admins and owners who could decide an approval besides ``user_id``."""
+        count = self.session.scalar(
+            select(func.count())
+            .select_from(OrganizationMember)
+            .where(
+                OrganizationMember.organization_id == self.scope.organization_id,
+                OrganizationMember.role.in_((Role.OWNER.value, Role.ADMIN.value)),
+                OrganizationMember.user_id != user_id,
+            )
+        )
+        return count or 0
+
     def list_with_users(self) -> list[tuple[OrganizationMember, User]]:
         query = (
             select(OrganizationMember, User)

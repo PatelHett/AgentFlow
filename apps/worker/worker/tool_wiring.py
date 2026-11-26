@@ -15,6 +15,7 @@ from agentflow_tools import BuiltinDependencies, ToolRunner, default_tool_regist
 from agentflow_tools.netguard import HttpPolicy
 from worker.config import WorkerSettings
 from worker.tool_adapters import (
+    PostgresApprovalVerifier,
     PostgresAuditSink,
     PostgresConnectionResolver,
     PostgresIdempotencyStore,
@@ -57,4 +58,5 @@ def build_tool_runner(
         PostgresAuditSink(engine),
         idempotency=PostgresIdempotencyStore(engine),
         connections=PostgresConnectionResolver(engine, cipher, connectors),
+        approvals=PostgresApprovalVerifier(engine),
     )

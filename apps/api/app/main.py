@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.api import (
+    approvals,
     auth,
     billing,
     executions,
@@ -30,6 +31,7 @@ def create_app() -> FastAPI:
     app.include_router(billing.org_router)
     app.include_router(billing.webhook_router)
     app.include_router(tools.router)
+    app.include_router(approvals.router)
     return app
 
 

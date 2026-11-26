@@ -153,17 +153,32 @@ class InMemoryConnectionResolver:
 
 
 class ApprovalVerifier(Protocol):
-    """Checks an approval grant for one tool call. The approval mechanism itself is ADR-014."""
+    """Checks and consumes an approval grant for one tool call (ADR-014).
+
+    A grant is valid only if it was approved by a person, has not expired, has not been used, and
+    is bound to exactly this organization, execution, tool and arguments digest. A successful
+    ``verify`` uses the grant up: a second call with the same grant returns False.
+    """
 
     async def verify(
-        self, organization_id: uuid.UUID, grant: ApprovalGrant, tool: str, arguments_digest: str
+        self,
+        organization_id: uuid.UUID,
+        grant: ApprovalGrant,
+        tool: str,
+        arguments_digest: str,
+        execution_id: uuid.UUID | None,
     ) -> bool: ...
 
 
 class RejectAllApprovals:
-    """Default until ADR-014 exists: no grant is ever valid, so sensitive tools never run."""
+    """Default when no approval mechanism is wired: no grant is ever valid."""
 
     async def verify(
-        self, organization_id: uuid.UUID, grant: ApprovalGrant, tool: str, arguments_digest: str
+        self,
+        organization_id: uuid.UUID,
+        grant: ApprovalGrant,
+        tool: str,
+        arguments_digest: str,
+        execution_id: uuid.UUID | None,
     ) -> bool:
         return False

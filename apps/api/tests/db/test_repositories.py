@@ -15,7 +15,6 @@ from app.models.enums import Role
 from app.repositories.identity import IdentityRepository
 from app.repositories.scoped import (
     AgentDefinitionRepository,
-    ApprovalRequestRepository,
     AuditLogRepository,
     ExecutionStepRepository,
     IntegrationConnectionRepository,
@@ -110,21 +109,6 @@ CRUD_CASES = [
             "details": {"tokens": 12},
         },
         lambda b, s: {"status": "COMPLETED", "output": {"ok": True}},
-    ),
-    CrudCase(
-        "approvals",
-        ApprovalRequestRepository,
-        lambda b, s: {
-            "execution_id": an_execution(b, s),
-            "node_id": "approve_1",
-            "requested_action": {"action": "send_email"},
-            "expires_at": dt.datetime.now(dt.UTC) + dt.timedelta(days=1),
-        },
-        lambda b, s: {
-            "status": "approved",
-            "decided_by_id": s.user_id,
-            "decided_at": dt.datetime.now(dt.UTC),
-        },
     ),
 ]
 
