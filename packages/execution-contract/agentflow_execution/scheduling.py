@@ -46,6 +46,12 @@ def scheduled_execution_id(run_workflow_id: str) -> uuid.UUID:
     return uuid.uuid5(_RUN_NAMESPACE, run_workflow_id)
 
 
+def dst_skipped_execution_id(schedule_id: uuid.UUID, instant: dt.datetime) -> uuid.UUID:
+    """The execution id of the record of a run that daylight saving skipped: one per (schedule,
+    instant), so every later fire that notices the gap derives the same id."""
+    return uuid.uuid5(_RUN_NAMESPACE, f"{schedule_id}/dst-skipped/{instant.isoformat()}")
+
+
 class _Message(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 

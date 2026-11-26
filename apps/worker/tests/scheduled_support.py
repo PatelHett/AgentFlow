@@ -131,6 +131,8 @@ class World:
         cron: str = "0 * * * *",
         timezone: str = "UTC",
         timeout_seconds: int | None = None,
+        late_grace_seconds: int = 3600,
+        created_at: dt.datetime | None = None,
     ) -> ScheduleDefinition:
         definition = ScheduleDefinition(
             organization_id=self.org,
@@ -141,7 +143,7 @@ class World:
             timezone=timezone,
             enabled=False,  # fires come from trigger/backfill, never from the clock
             missed_policy=policy,
-            late_grace_seconds=3600,
+            late_grace_seconds=late_grace_seconds,
             timeout_seconds=timeout_seconds,
         )
         with Session(self.engine) as session:
@@ -149,8 +151,8 @@ class World:
                 text(
                     "insert into workflow_schedules (id, organization_id, workflow_id, name, cron, "
                     "timezone, enabled, missed_policy, catchup_window_seconds, "
-                    "temporal_schedule_id) values (:i, :o, :w, 'quota', :c, :z, false, :p, "
-                    "86400, :t)"
+                    "temporal_schedule_id, created_at) values (:i, :o, :w, 'quota', :c, :z, false, "
+                    ":p, 86400, :t, coalesce(:ca, now()))"
                 ),
                 {
                     "i": definition.schedule_id,
@@ -160,6 +162,7 @@ class World:
                     "z": timezone,
                     "p": policy.value,
                     "t": definition.temporal_schedule_id,
+                    "ca": created_at,
                 },
             )
             session.commit()
@@ -241,6 +244,26 @@ class World:
                 end=due + dt.timedelta(seconds=30),
             )
         await self.wait_for_fires(definition, hours)
+
+    async def backfill(
+        self, definition: ScheduleDefinition, start: dt.datetime, end: dt.datetime, fires: int
+    ) -> None:
+        """Temporal starts every occurrence in [start, end] now and waits for ``fires`` of them."""
+        await backfill_schedule(self.client, definition.temporal_schedule_id, start=start, end=end)
+        await self.wait_for_fires(definition, fires)
+
+    async def fire_hours_ago(self, definition: ScheduleDefinition, *hours_ago: int) -> None:
+        """Queue the runs due at the hour marks ``n`` hours ago (cron ``0 * * * *``)."""
+        hour = dt.datetime.now(dt.UTC).replace(minute=0, second=0, microsecond=0)
+        for n in hours_ago:
+            due = hour - n * dt.timedelta(hours=1)
+            await backfill_schedule(
+                self.client,
+                definition.temporal_schedule_id,
+                start=due - dt.timedelta(seconds=30),
+                end=due + dt.timedelta(seconds=30),
+            )
+        await self.wait_for_fires(definition, len(hours_ago))
 
     async def wait_for_fires(self, definition: ScheduleDefinition, count: int) -> None:
         deadline = asyncio.get_running_loop().time() + 40

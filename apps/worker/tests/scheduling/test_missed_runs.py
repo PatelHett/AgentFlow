@@ -69,6 +69,15 @@ class Env:
                 text("insert into organizations (name, slug) values (:s, :s) returning id"),
                 {"s": f"org-{uuid.uuid4().hex[:12]}"},
             ).scalar_one()
+            # These tests are about missed-run policies, not quotas: a plan with room for a burst
+            # of recovered runs (the free plan's two concurrent runs would refuse the third).
+            session.execute(
+                text(
+                    "insert into organization_subscriptions (organization_id, plan_key) "
+                    "values (:o, 'pro')"
+                ),
+                {"o": org},
+            )
             project = session.execute(
                 text("insert into projects (organization_id, name) values (:o, 'p') returning id"),
                 {"o": org},

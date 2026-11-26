@@ -284,3 +284,75 @@ async def test_the_execution_has_its_own_timeout_whatever_the_schedule_configure
 
     timeout = description.raw_description.execution_config.workflow_execution_timeout
     assert timeout.ToTimedelta() >= dt.timedelta(seconds=max(configured or 0, 1))
+
+
+async def test_a_run_skipped_by_a_daylight_saving_gap_is_recorded_in_the_history(
+    world: World,
+) -> None:
+    # New York sprang forward on 2026-03-08: 02:30 local did not exist that day.
+    definition = await world.schedule(
+        MissedPolicy.SKIP,
+        cron="30 2 * * *",
+        timezone="America/New_York",
+        created_at=dt.datetime(2026, 3, 1, tzinfo=dt.UTC),  # it existed on the day of the gap
+    )
+    await world.backfill(
+        definition,
+        dt.datetime(2026, 3, 7, tzinfo=dt.UTC),
+        dt.datetime(2026, 3, 9, 12, tzinfo=dt.UTC),
+        fires=2,  # Temporal itself fires on the 7th and the 9th only
+    )
+
+    async with world.worker():
+        await world.wait(lambda: len(world.history(definition)) == 3, "three history rows")
+
+    rows = sorted(world.history(definition), key=lambda r: r["scheduled_for"])
+    assert [(r["scheduled_for"], r["error"]["type"]) for r in rows] == [
+        ("2026-03-07T07:30:00Z", "MissedSchedule"),  # 02:30 EST
+        ("2026-03-08T07:30:00Z", "DstSkipped"),  # 02:30 never existed; read with the old offset
+        ("2026-03-09T06:30:00Z", "MissedSchedule"),  # 02:30 EDT
+    ]
+    skipped = rows[1]
+    assert skipped["status"] == "CANCELLED"
+    assert "2026-03-08 02:30" in skipped["error"]["message"]
+    assert "America/New_York" in skipped["error"]["message"]
+    assert world.get("/usage")["metrics"]["executions"]["used"] == 0  # none of them ran
+
+
+async def test_a_backlogged_worker_still_runs_fires_within_the_configured_grace(
+    world: World,
+) -> None:
+    # Policy skip drops late runs; "late" is measured against the schedule's grace.
+    definition = await world.schedule(
+        MissedPolicy.SKIP, late_grace_seconds=2 * 3600 + 1800
+    )
+    await world.fire_hours_ago(definition, 1, 4)  # queued 1-2 hours ago and 4-5 hours ago
+
+    async with world.worker():
+        await world.wait(
+            lambda: len(world.history(definition)) == 2
+            and all(r["status"] in TERMINAL for r in world.history(definition)),
+            "both fires to settle",
+        )
+
+    by_age = sorted(world.history(definition), key=lambda r: r["scheduled_for"], reverse=True)
+    assert [r["status"] for r in by_age] == ["COMPLETED", "CANCELLED"]
+    assert by_age[1]["error"]["type"] == "MissedSchedule"
+
+
+async def test_a_gap_from_before_the_schedule_existed_is_not_recorded(world: World) -> None:
+    definition = await world.schedule(
+        MissedPolicy.SKIP, cron="30 2 * * *", timezone="America/New_York"
+    )  # created just now, long after the 2026-03-08 gap
+    await world.backfill(
+        definition,
+        dt.datetime(2026, 3, 7, tzinfo=dt.UTC),
+        dt.datetime(2026, 3, 9, 12, tzinfo=dt.UTC),
+        fires=2,
+    )
+
+    async with world.worker():
+        await world.wait(lambda: len(world.history(definition)) == 2, "two history rows")
+        await asyncio.sleep(1)
+
+    assert {r["error"]["type"] for r in world.history(definition)} == {"MissedSchedule"}

@@ -31,6 +31,10 @@ from agentflow_execution import (
     ErrorType,
     ExecutionStatus,
     ScheduledRunRequest,
+    dst_skipped_execution_id,
+    local_time_anomalies,
+    new_trace_id,
+    previous_run,
     redact,
     redact_text,
     workflow_id_for,
@@ -698,6 +702,62 @@ class PostgresExecutionStore:
             is not None
         )
 
+    def _record_dst_skips(
+        self,
+        conn: Connection,
+        request: ScheduledRunRequest,
+        scheduled_for: dt.datetime,
+        version_id: uuid.UUID,
+        now: dt.datetime,
+    ) -> None:
+        """Temporal never fires a local time that daylight saving removed, so nothing would say
+        the run was skipped. The next fire looks back to the previous real occurrence and records
+        each gap time in between as a CANCELLED ``DstSkipped`` row (once: the id is derived), so
+        it shows up in the schedule's history. Gaps from before the schedule existed are ignored.
+        """
+        previous = previous_run(request.cron, request.timezone, before=scheduled_for)
+        if previous is None:
+            return
+        created = conn.execute(
+            text(
+                "SELECT created_at FROM workflow_schedules "
+                "WHERE id = :id AND organization_id = :org"
+            ),
+            {"id": request.schedule_id, "org": request.organization_id},
+        ).scalar_one_or_none()
+        for gap in local_time_anomalies(
+            request.cron, request.timezone, after=previous, until=scheduled_for
+        ):
+            if gap.kind != "skipped" or (created is not None and gap.instant <= created):
+                continue
+            skipped_id = dst_skipped_execution_id(request.schedule_id, gap.instant)
+            conn.execute(
+                insert(self._executions)
+                .values(
+                    id=skipped_id,
+                    organization_id=request.organization_id,
+                    workflow_id=request.workflow_id,
+                    workflow_version_id=version_id,
+                    trigger_type="schedule",
+                    temporal_workflow_id=workflow_id_for(skipped_id),
+                    input=request.trigger_input,
+                    schedule_id=request.schedule_id,
+                    scheduled_for=gap.instant,
+                    status=ExecutionStatus.CANCELLED.value,
+                    error={
+                        "type": ErrorType.DST_SKIPPED.value,
+                        "message": (
+                            f"{gap.local:%Y-%m-%d %H:%M} does not exist in {request.timezone} "
+                            "(the clocks moved forward); the run was skipped"
+                        ),
+                    },
+                    started_at=now,
+                    finished_at=now,
+                    trace_id=new_trace_id(),
+                )
+                .on_conflict_do_nothing()
+            )
+
     def record_scheduled_execution(
         self,
         request: ScheduledRunRequest,
@@ -767,6 +827,7 @@ class PostgresExecutionStore:
                     finished_at=now,
                 )
             conn.execute(insert(self._executions).values(**values).on_conflict_do_nothing())
+            self._record_dst_skips(conn, request, scheduled_for, version_id, now)
             row = conn.execute(
                 select(e.status, e.workflow_version_id, e.trace_id).where(
                     e.id == execution_id, e.organization_id == org

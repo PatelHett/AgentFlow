@@ -29,7 +29,13 @@ from agentflow_execution.contract import (
     valid_trace_id,
     workflow_id_for,
 )
-from agentflow_execution.cron import InvalidScheduleError, next_runs
+from agentflow_execution.cron import (
+    InvalidScheduleError,
+    LocalTimeAnomaly,
+    local_time_anomalies,
+    next_runs,
+    previous_run,
+)
 from agentflow_execution.redaction import REDACTED, redact, redact_text
 from agentflow_execution.schedule_client import (
     ScheduleExistsError,
@@ -53,17 +59,22 @@ from agentflow_execution.scheduling import (
     ScheduleDefinition,
     ScheduledRunRequest,
     decide_fire,
+    dst_skipped_execution_id,
     schedule_id_for,
     scheduled_execution_id,
 )
 
 __all__ = [
+    "LocalTimeAnomaly",
+    "local_time_anomalies",
+    "previous_run",
     "APPROVAL_SIGNAL",
     "ApprovalStatus",
     "approval_decided_signal",
     "REDACTED",
     "FireDecision",
     "decide_fire",
+    "dst_skipped_execution_id",
     "trigger_schedule",
     "DEFAULT_CATCHUP_WINDOW_SECONDS",
     "DEFAULT_LATE_GRACE_SECONDS",
