@@ -1,5 +1,90 @@
 {
   "$defs": {
+    "AgentRunConfig": {
+      "additionalProperties": false,
+      "description": "Run an immutable Agent Version (ADR-019, ADR-020), never the live Agent.\n\n``inputs`` maps input names to literals or References (``{{ nodes.<id>.output.<port> }}``).\nThe Node holds no Tool list: the Agent Version decides. ``evaluator`` is defined by ADR-027.",
+      "properties": {
+        "agent_version_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "evaluator": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "inputs": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "required": [
+        "agent_version_id"
+      ],
+      "title": "AgentRunConfig",
+      "type": "object"
+    },
+    "AgentRunNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "agent",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/AgentRunConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "agent.run",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "AgentRunNode",
+      "type": "object"
+    },
     "BranchConditionConfig": {
       "additionalProperties": false,
       "properties": {
@@ -290,7 +375,22 @@
         "UNKNOWN_TOOL",
         "INVALID_TOOL_ARGUMENTS",
         "MALFORMED_ENTRY",
-        "INVALID_TOOL_SCHEMA"
+        "INVALID_TOOL_SCHEMA",
+        "UNKNOWN_REFERENCE_ROOT",
+        "REFERENCE_UNKNOWN_NODE",
+        "REFERENCE_UNKNOWN_PORT",
+        "REFERENCE_FORWARD",
+        "REFERENCE_NOT_PURE",
+        "REFERENCE_TOO_DEEP",
+        "REFERENCE_TYPE_MISMATCH",
+        "REFERENCE_LIMIT_EXCEEDED",
+        "ITEM_OUTSIDE_FOR_EACH",
+        "MULTIPLE_OUTPUT_NODES",
+        "OUTPUT_NODE_HAS_SUCCESSOR",
+        "OUTPUT_UNFED",
+        "UNKNOWN_AGENT_VERSION",
+        "AGENT_VERSION_NOT_VISIBLE",
+        "DEPRECATED_NODE"
       ],
       "title": "IssueCode",
       "type": "string"
@@ -474,6 +574,67 @@
         "position"
       ],
       "title": "NodeMetadata",
+      "type": "object"
+    },
+    "OutputConfig": {
+      "additionalProperties": false,
+      "description": "The ``output`` node names the Execution result (ADR-019): it has no configuration.",
+      "properties": {},
+      "title": "OutputConfig",
+      "type": "object"
+    },
+    "OutputNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "output",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/OutputConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "output",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "OutputNode",
       "type": "object"
     },
     "PortField": {
@@ -882,8 +1043,10 @@
                 "action.tool": "#/$defs/ToolActionNode",
                 "action.transform": "#/$defs/TransformActionNode",
                 "agent.llm": "#/$defs/LlmAgentNode",
+                "agent.run": "#/$defs/AgentRunNode",
                 "approval.human": "#/$defs/HumanApprovalNode",
                 "condition.branch": "#/$defs/BranchConditionNode",
+                "output": "#/$defs/OutputNode",
                 "trigger.manual": "#/$defs/ManualTriggerNode",
                 "trigger.schedule": "#/$defs/ScheduleTriggerNode"
               },
@@ -913,6 +1076,12 @@
               },
               {
                 "$ref": "#/$defs/HumanApprovalNode"
+              },
+              {
+                "$ref": "#/$defs/AgentRunNode"
+              },
+              {
+                "$ref": "#/$defs/OutputNode"
               }
             ]
           },

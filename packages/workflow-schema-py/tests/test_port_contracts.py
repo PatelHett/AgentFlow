@@ -12,6 +12,8 @@ NODE_TYPES = {
     "approval.human",
     "condition.branch",
     "agent.llm",
+    "agent.run",
+    "output",
 }
 
 
@@ -25,7 +27,9 @@ def test_triggers_take_no_input_and_every_other_node_takes_one_payload() -> None
             assert contract.inputs == ()
         else:
             assert [p.name for p in contract.inputs] == ["payload"]
-        assert [p.name for p in contract.outputs] == ["payload"]
+        # the `output` node (ADR-019) names the result and produces nothing
+        expected_outputs = [] if node_type == "output" else ["payload"]
+        assert [p.name for p in contract.outputs] == expected_outputs
 
 
 def test_a_trigger_produces_an_object_and_an_llm_produces_text() -> None:
