@@ -12,10 +12,12 @@ from agentflow_tools.mail_tools import email_search_tool, email_summarize_tool, 
 from agentflow_tools.netguard import HttpPolicy, Resolver, system_resolver
 from agentflow_tools.registry import ToolRegistry
 from agentflow_tools.text_tools import json_extract_tool, text_transform_tool
+from agentflow_tools.web_fetch import WebFetchLimiter, WebFetchPolicy, web_fetch_tool
 from agentflow_tools.web_search import WebSearchDependencies, web_search_tool
 
 BUILTIN_TOOL_NAMES = (
     "http.request",
+    "web.fetch",
     "text.transform",
     "json.extract",
     "email.search",
@@ -35,6 +37,8 @@ class BuiltinDependencies:
     resolver: Resolver = system_resolver
     transport: httpx.AsyncBaseTransport | None = None
     web_search: WebSearchDependencies = field(default_factory=WebSearchDependencies)  # ADR-021
+    web_fetch_policy: WebFetchPolicy = field(default_factory=WebFetchPolicy)  # ADR-022
+    web_fetch_limiter: WebFetchLimiter | None = None  # shared per worker; None = a fresh one
 
 
 def default_tool_registry(deps: BuiltinDependencies | None = None) -> ToolRegistry:
@@ -43,6 +47,14 @@ def default_tool_registry(deps: BuiltinDependencies | None = None) -> ToolRegist
     registry = ToolRegistry()
     registry.register(
         http_request_tool(deps.http_policy, resolver=deps.resolver, transport=deps.transport)
+    )
+    registry.register(
+        web_fetch_tool(
+            deps.web_fetch_policy,
+            resolver=deps.resolver,
+            transport=deps.transport,
+            limiter=deps.web_fetch_limiter,
+        )
     )
     registry.register(text_transform_tool())
     registry.register(json_extract_tool())

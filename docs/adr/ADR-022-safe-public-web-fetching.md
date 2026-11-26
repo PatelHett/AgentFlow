@@ -1,6 +1,6 @@
 # ADR-022: Safe public web fetching
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** High
 - **Depends on:** ADR-012, ADR-019, ADR-021
@@ -93,18 +93,18 @@ ADR-012 (`http.request`, netguard, registry), ADR-016 (audit, redaction), ADR-01
 
 ## Acceptance tests
 
-- [ ] Public host fetch succeeds against a local stub server mapped through a test resolver; no real internet is used.
-- [ ] Rejected: `file:`, `ftp:`, `gopher:`, URL with userinfo, ports other than 80/443, non-GET.
-- [ ] Rejected: loopback, `10/8`, `172.16/12`, `192.168/16`, `169.254.169.254`, `100.64/10`, IPv6 `::1`, `fc00::/7`, `fe80::/10`, IPv4-mapped IPv6, a Docker network name.
-- [ ] DNS rebinding: a resolver that returns a public address then a private one connects only to the first; the second answer is never used.
-- [ ] Redirect to a private address or to `http` from `https` is refused; the 4th redirect is refused.
-- [ ] Response over 2 MiB, slow response over 10 s, decompression bomb and disallowed content type are rejected.
-- [ ] Scripts, styles and hidden content are stripped; output truncated at the model cap with `truncated: true`.
-- [ ] Per-Execution cap (21st fetch fails) and per-domain rate limit enforced.
-- [ ] Organization switch disables the Tool; `http.request` behaviour and tests are unchanged.
-- [ ] Fetched text appears in prompts only inside Untrusted Content delimiters; injection corpus (ADR-031) passes.
+- [x] Public host fetch succeeds against a local stub server mapped through a test resolver; no real internet is used.
+- [x] Rejected: `file:`, `ftp:`, `gopher:`, URL with userinfo, ports other than 80/443, non-GET.
+- [x] Rejected: loopback, `10/8`, `172.16/12`, `192.168/16`, `169.254.169.254`, `100.64/10`, IPv6 `::1`, `fc00::/7`, `fe80::/10`, IPv4-mapped IPv6, a Docker network name.
+- [x] DNS rebinding: a resolver that returns a public address then a private one connects only to the first; the second answer is never used.
+- [x] Redirect to a private address or to `http` from `https` is refused; the 4th redirect is refused.
+- [x] Response over 2 MiB, slow response over 10 s, decompression bomb and disallowed content type are rejected.
+- [x] Scripts, styles and hidden content are stripped; output truncated at the model cap with `truncated: true`.
+- [x] Per-Execution cap (21st fetch fails) and per-domain rate limit enforced.
+- [x] Organization switch disables the Tool; `http.request` behaviour and tests are unchanged.
+- [ ] Fetched text appears in prompts only inside Untrusted Content delimiters; injection corpus (ADR-031) passes. _NOT met here: prompt delimiting and the injection corpus are ADR-031 work. This ADR only delivers the output side (`trust: untrusted`, `source: web`, size-capped, control-character-stripped)._
 
-## Proposed details (not yet reviewed)
+## Proposed details (APPROVED by the owner; implemented as written)
 
 - 20,000-character text cap, 10 per minute per domain, 20 concurrent fetches per worker, allowed content-type list and the `Accept` header, decompression handling.
 - Default of the organization switch (enabled) and the settings location (organization settings, Owner/Admin).
@@ -118,17 +118,45 @@ ADR-012 (`http.request`, netguard, registry), ADR-016 (audit, redaction), ADR-01
 
 ## Implementation notes
 
-_To be completed after implementation._
+Built in `packages/tools` only. The existing `http.request` tool and its allow-list behaviour are unchanged.
+
+- **Files.** `web_fetch.py` (tool, policy, errors, limiter, bounded decoder), `web_extract.py` (HTML to text, control-character stripping), `tests/test_web_fetch.py`. Registered in `builtin.py` (`BUILTIN_TOOL_NAMES`, `BuiltinDependencies.web_fetch_policy`, `web_fetch_limiter`), exported from `agentflow_tools`.
+- **netguard reuse.** One new field, `HttpPolicy.allow_any_public_host` (default `False`). When true the host allow-list is skipped; scheme, userinfo, port, numeric-host and every-resolved-address checks are the same code `http.request` uses. `web.fetch` builds a policy with schemes `http`/`https`, ports 80/443 and that flag.
+- **Pinning.** The first URL and every redirect hop go through `validate_destination` (one resolution each), and the request goes to the validated address with the original `Host` header and SNI. A fresh `httpx.AsyncClient` per fetch (`trust_env=False`, no cookies), so no cookie jar or proxy survives.
+- **Errors.** `FetchBlocked` (a `ToolPermissionError`, message "This address is not allowed", never the resolved IP), `FetchDnsError` and `FetchTimeout` (retryable), `FetchTooLarge`, `FetchUnsupportedContent`, `FetchRedirectError` (also used for a redirect target the guard refuses), `FetchHttpError(status)` (retryable for 5xx only), `FetchLimitExceeded`. Organization switch off: the runner's existing `ToolPermissionError` (the worker maps it to `ToolDenied`). The names break ruff N818 (no `Error` suffix); each carries a `noqa` because the ADR fixes the names.
+- **Decompression.** Raw bytes are read with `aiter_raw` and decoded by a bounded `zlib.decompressobj` (`max_length`), so a bomb is cut at 2 MiB of OUTPUT. `br` is not advertised or accepted: no Brotli decoder is installed and adding a dependency was out of scope.
+- **Extraction.** Standard-library `html.parser`, no new dependency. Dropped: `script`, `style`, `noscript`, `template`, `iframe`, `object`, `embed`, comments, elements with `hidden`, `aria-hidden="true"` or inline `display:none`/`visibility:hidden`, and `input type=hidden`. Control characters and zero-width/bidi characters are removed. `text/xml` and `application/xml` use the same extractor; JSON and plain text are only cleaned.
+- **Limits.** `WebFetchLimiter` holds the per-Execution count (20, counted before validation so blocked attempts count), the per-registered-domain window (10 per minute per organization, counted per hop after DNS and the blocked check) and a semaphore for 20 concurrent fetches (waiting inside the 10 s budget).
+- **Organization switch.** The existing tool Grant (`PUT`/`DELETE /organizations/{org}/tools/web.fetch`). No new table or setting.
+- **Integration points (for the lead).**
+  - ADR-031: `WebFetchOutput` has constant markers `trust: "untrusted"` and `source: "web"`. The prompt builder must wrap `text` in `<untrusted source="web">`. `ToolSpec` has NO egress field, so `web.fetch` is not declared as egress in metadata; ADR-031's separation rule must list `WEB_FETCH_TOOL_NAME` (`"web.fetch"`) as an Egress Tool until such a field exists. Acceptance item 10 depends on ADR-031.
+  - ADR-019: only the tool, its input/output models and registration exist. No editor palette preset.
+  - ADR-020: publish-time Grant check uses the normal `MISSING_PERMISSION` path for `web.fetch`.
+  - ADR-021: search results are URLs; an agent passes them to `web.fetch` through the normal runner.
+  - `docs/adr/README.md` status row for 022 was NOT edited (adjacent rows are edited by sibling branches); the lead should set it to "Implemented (pending approval)" when merging.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Run in this worktree (Postgres localhost:5433, dev Temporal 7233, no live credentials, no real internet in tests):
+
+- `uv run pytest packages/tools/tests`: 296 passed (74 of them new in `test_web_fetch.py`; the existing `http.request` tests are untouched and pass).
+- Mutation check (a guard removed, `test_web_fetch.py` must fail): private-address blocking, https-to-http refusal, decompressed-size cap, content-type check, script stripping, hidden-content stripping, per-Execution cap, per-domain limit, truncation flag and a second DNS lookup were all caught. The redirect-count guard survived only because it duplicated the loop bound; the duplicate was removed.
+- `uv run pytest` (whole repo with DB tests): 1432 passed, 1 xfailed (pre-existing, deferred), 1 failed: `test_simultaneous_fires_cannot_overshoot_the_plan` (scheduling quota, unrelated to this change). It passed when rerun alone (13 passed); the shared dev database and Temporal were being used by other agents at the same time.
+- `uv run pytest apps/api -q` with a copied `.env`: 558 passed.
+- `ruff check .`, `ruff format --check .`: clean. Both `mypy` runs from `make typecheck`: no issues (262 and 76 source files). `lint-imports`: 11 kept, 0 broken. `pnpm lint`, `pnpm typecheck`, `pnpm check:cycles`: clean. `pnpm test`: 17 + 169 passed.
+- Live smoke fetch (the one allowed): `https://example.com` through the real tool with the real resolver and transport returned `status 200`, `content_type text/html`, `bytes_read 577`, `truncated false`, text starting "Example Domain", `trust: untrusted`. `http://localhost/` through the same real resolver was refused with `FetchBlocked`.
 
 ## Known limitations
 
-_To be completed after implementation._
+- Per-Execution counts, per-domain windows and the concurrency limit live in worker process memory. Several worker processes each enforce their own counters, and a restart resets them (a Postgres or Redis counter would be needed for a global limit).
+- "Registered domain" is the last two labels (three for common `co.uk`-style suffixes), not a Public Suffix List, so some hosts under unusual suffixes share one rate-limit bucket.
+- Brotli (`br`) responses are refused (no decoder installed); sites that insist on `br` are unreachable, but the request advertises only `gzip, deflate`.
+- Pages that need JavaScript return little or nothing (by design). Sites that block bots return 4xx/5xx.
+- The worker's network policy is not changed by this ADR; egress denial to the compose network (defence in depth, ADR-018) is not added.
+- Redirect hops each count toward the per-domain rate limit, and each costs one DNS resolution.
+- The ADR-031 prompt delimiting and injection corpus (acceptance item 10) are not part of this change; the tool only labels its output.
 
 ## Completion record
 
-- Commit hash: _pending_
-- Result: _READY / BLOCKED_
+- Commit hash: tip of branch `adr/022-web-fetch` (the commit that contains this text)
+- Result: READY (acceptance item 10 depends on ADR-031 and is left unticked)
