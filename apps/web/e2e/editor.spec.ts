@@ -5,6 +5,8 @@ async function login(page: Page, email: string) {
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Workflows" })).toBeVisible();
+  // The page loads the user and the workflow list after hydration; acting earlier races it.
+  await expect(page.getByRole("list", { name: "Workflows" })).toBeVisible({ timeout: 30_000 });
 }
 
 async function dragFromPalette(page: Page, name: RegExp, x: number, y: number) {
