@@ -149,10 +149,12 @@ class FakeGoogle:
         if path == "/gmail/v1/users/me/profile":
             return httpx.Response(200, json={"emailAddress": ACCOUNT})
         if path == "/gmail/v1/users/me/messages":
+            unread_only = params.get("q") == "is:unread"
             unread = [
                 {"id": m["id"], "threadId": m["threadId"]}
                 for m in self.mailbox.values()
-                if "UNREAD" in m["labelIds"]  # type: ignore[operator]
+                if ("UNREAD" in m["labelIds"] or not unread_only)  # type: ignore[operator]
+                and params.get("labelIds", "INBOX") in m["labelIds"]  # type: ignore[operator]
             ]
             limit = int(params.get("maxResults", "100"))
             return httpx.Response(

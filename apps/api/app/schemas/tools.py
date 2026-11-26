@@ -10,3 +10,4 @@ class ToolResponse(BaseModel):
     side_effects: str
     connection_kind: str | None
     input_schema: dict[str, object]
+    output_schema: dict[str, object]  # ADR-019: the editor derives a Preset's ports from it

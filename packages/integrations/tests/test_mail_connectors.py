@@ -3,7 +3,7 @@
 import pytest
 from connector_rigs import NOW, GmailRig, MockRig, Rig
 
-from agentflow_integrations import ConnectorError, ErrorCode
+from agentflow_integrations import ConnectorError, ErrorCode, MailConnector
 
 
 @pytest.fixture(params=[GmailRig.build, MockRig.build], ids=["gmail", "mock"])
@@ -150,3 +150,45 @@ def test_mock_connector_tracks_revocation_and_refresh() -> None:
 
     assert refreshed.access_token != rig.tokens.access_token
     assert rig.connector.revoked
+
+
+# --- ADR-019: list_recent (the connector method behind mailbox.read) ------------------------------
+
+
+def test_recent_listing_includes_read_mail_unless_unread_only(rig: Rig) -> None:
+    rig.add_message("old-read", unread=False)
+    rig.add_message("new-unread")
+
+    everything = rig.connector.list_recent(rig.tokens, limit=10, unread_only=False)
+    unread = rig.connector.list_recent(rig.tokens, limit=10, unread_only=True)
+
+    assert {m.message_id for m in everything} == {"old-read", "new-unread"}
+    assert [m.message_id for m in unread] == ["new-unread"]
+
+
+def test_recent_listing_respects_the_limit(rig: Rig) -> None:
+    for n in range(5):
+        rig.add_message(f"m{n}", unread=n % 2 == 0)
+
+    assert len(rig.connector.list_recent(rig.tokens, limit=3, unread_only=False)) == 3
+
+
+def test_gmail_recent_listing_is_a_read_only_inbox_query() -> None:
+    rig = GmailRig.build()
+    rig.add_message("m1", unread=False)
+
+    rig.connector.list_recent(rig.tokens, limit=4, unread_only=False)
+
+    listing = rig.google.requests[0]
+    assert listing.params["maxResults"] == "4"
+    assert listing.params["labelIds"] == "INBOX"
+    assert "q" not in listing.params
+    assert all(request.method == "GET" for request in rig.google.requests)
+
+
+def test_a_mail_connector_can_only_read() -> None:
+    """The ADR-013 surface stays read-only: nothing that sends, labels, archives or deletes."""
+    methods = {name for name in vars(MailConnector) if not name.startswith("_")}
+    assert {"list_unread", "list_recent", "get_message"} <= methods
+    forbidden = ("send", "delete", "archive", "label", "modify", "trash", "draft", "write")
+    assert not [m for m in methods if any(word in m for word in forbidden)]

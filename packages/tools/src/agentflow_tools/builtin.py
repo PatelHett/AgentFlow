@@ -8,7 +8,7 @@ import httpx
 from agentflow_llm import LLMProvider
 from agentflow_tools.calendar_tool import calendar_lookup_tool
 from agentflow_tools.http_tool import http_request_tool
-from agentflow_tools.mail_tools import email_search_tool, email_summarize_tool
+from agentflow_tools.mail_tools import email_search_tool, email_summarize_tool, mailbox_read_tool
 from agentflow_tools.netguard import HttpPolicy, Resolver, system_resolver
 from agentflow_tools.registry import ToolRegistry
 from agentflow_tools.text_tools import json_extract_tool, text_transform_tool
@@ -18,6 +18,7 @@ BUILTIN_TOOL_NAMES = (
     "text.transform",
     "json.extract",
     "email.search",
+    "mailbox.read",
     "email.summarize",
     "calendar.lookup",
 )
@@ -43,6 +44,7 @@ def default_tool_registry(deps: BuiltinDependencies | None = None) -> ToolRegist
     registry.register(text_transform_tool())
     registry.register(json_extract_tool())
     registry.register(email_search_tool())
+    registry.register(mailbox_read_tool())
     registry.register(email_summarize_tool(deps.llm_provider))
     registry.register(calendar_lookup_tool())
     registry.seal()

@@ -22,6 +22,7 @@ def test_the_initial_tool_set_is_registered() -> None:
         "text.transform",
         "json.extract",
         "email.search",
+        "mailbox.read",
         "email.summarize",
         "calendar.lookup",
     }

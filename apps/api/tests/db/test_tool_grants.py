@@ -35,6 +35,21 @@ def test_every_member_sees_the_catalogue_and_nothing_is_enabled_by_default(
     assert catalogue["email.search"]["connection_kind"] == "mail"
 
 
+def test_the_catalogue_describes_every_tool_by_its_ports_so_the_editor_can_offer_presets(
+    client: TestClient, build_org: Org
+) -> None:
+    """ADR-019: a Preset is derived from the catalogue (input and output schema); a tool added
+    to the registry needs nothing else to appear in the editor."""
+    catalogue = _tools(client, build_org, "viewer")
+
+    mailbox = catalogue["mailbox.read"]
+    assert mailbox["side_effects"] == "read"
+    assert mailbox["connection_kind"] == "mail"
+    assert mailbox["input_schema"]["properties"]["limit"]["maximum"] == 50
+    assert "messages" in mailbox["output_schema"]["properties"]
+    assert all("output_schema" in tool for tool in catalogue.values())
+
+
 @pytest.mark.parametrize("role", ["owner", "admin"])
 def test_admins_enable_and_disable_tools(client: TestClient, build_org: Org, role: str) -> None:
     enabled = client.put(_u(build_org, f"/tools/{TOOL}"), headers=build_org.headers[role])
