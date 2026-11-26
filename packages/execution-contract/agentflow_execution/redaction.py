@@ -46,10 +46,25 @@ MAX_DEPTH = 16
 MAX_TEXT_CHARS = 65_536
 MAX_ITEMS = 10_000
 TRUNCATED = "[TRUNCATED]"
-_SECRET_NAMES = (  # noqa: S105
-    r"password|passwd|pwd|secret|token|api[_-]?key|apikey|client[_-]?secret|authorization"
-    r"|signature|x-amz-signature|x-amz-security-token|x-amz-credential|jwt|sessionid|session[_-]?id"
+_NAME_PATTERNS = (
+    "password",
+    "passwd",
+    "pwd",
+    "secret",
+    "token",
+    "api[_-]?key",
+    "apikey",
+    "client[_-]?secret",
+    "authorization",
+    "signature",
+    "x-amz-signature",
+    "x-amz-security-token",
+    "x-amz-credential",
+    "jwt",
+    "sessionid",
+    "session[_-]?id",
 )
+_SECRET_NAMES = "|".join(_NAME_PATTERNS)
 _BODY_KEYS = frozenset(
     {"body", "email_body", "html_body", "text_body", "raw_email", "snippet", "htmlbody", "textbody"}
 )
