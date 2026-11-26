@@ -41,6 +41,8 @@ from app.services.auth import Clock
 from app.services.authorization import Permission, require
 from app.services.errors import (
     ConnectionUnusableError,
+    CredentialsUnreadableError,
+    InsufficientGrantError,
     IntegrationNotConfiguredError,
     InvalidOAuthStateError,
     NotFoundError,
@@ -159,9 +161,14 @@ class ConnectionService:
         if row.status in (ConnectionStatus.EXPIRED.value, ConnectionStatus.REVOKED.value):
             raise ConnectionUnusableError(row.status)
         connector, cipher = _connector_for(self._connectors, self._cipher, row.provider)
-        tokens = cipher.unseal(
-            SealedCredentials(bytes(row.encrypted_credentials), row.encryption_key_id)
-        )
+        try:
+            tokens = cipher.unseal(
+                SealedCredentials(bytes(row.encrypted_credentials), row.encryption_key_id)
+            )
+        except CredentialError as exc:
+            # Typically the key that sealed this row was removed from configuration.
+            logger.warning("connection %s credentials cannot be decrypted", row.id)
+            raise CredentialsUnreadableError(row.status) from exc
         now = self._clock()
         if tokens.is_expired(now):
             try:
@@ -230,6 +237,8 @@ class ConnectionService:
             connector, _, tokens = self._open(row)
             self._guarded(row, lambda: connector.check(tokens))
             changes.update(status=ConnectionStatus.ACTIVE.value, details=None)
+        except CredentialsUnreadableError:
+            raise  # a configuration problem, not a provider verdict: tell the caller
         except ConnectionUnusableError:
             return to_response(row)  # already recorded as expired
         except ConnectorError as exc:
@@ -317,12 +326,17 @@ class OAuthCallbackService:
             require(scope, Permission.INTEGRATIONS_MANAGE)
         except (NotAMemberError, PermissionDeniedError) as exc:
             raise InvalidOAuthStateError("user may no longer connect") from exc
-        verifier = cipher.decrypt_text(
-            SealedCredentials(bytes(pending.encrypted_code_verifier), pending.encryption_key_id)
-        )
+        try:
+            verifier = cipher.decrypt_text(
+                SealedCredentials(bytes(pending.encrypted_code_verifier), pending.encryption_key_id)
+            )
+        except CredentialError as exc:  # sealed with a key that has since been removed
+            raise InvalidOAuthStateError("state can no longer be used") from exc
         try:
             account = connector.exchange_code(code=code, code_verifier=verifier, now=now)
         except ConnectorError as exc:
+            if exc.code in (ErrorCode.INSUFFICIENT_SCOPE, ErrorCode.MISSING_REFRESH_TOKEN):
+                raise InsufficientGrantError(exc.code.value) from exc
             raise InvalidOAuthStateError("code exchange failed") from exc
 
         sealed = cipher.seal(account.tokens)

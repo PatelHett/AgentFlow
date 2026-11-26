@@ -14,7 +14,12 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from agentflow_execution import new_trace_id, valid_trace_id
-from agentflow_integrations import CredentialCipher, GmailConnector, GoogleClientConfig
+from agentflow_integrations import (
+    CredentialCipher,
+    CredentialError,
+    GmailConnector,
+    GoogleClientConfig,
+)
 from agentflow_integrations.connector import Connector
 from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
 from app.core.config import Settings
@@ -133,7 +138,11 @@ def get_connectors(
 def get_cipher(settings: Annotated[Settings, Depends(get_settings)]) -> CredentialCipher | None:
     if settings.encryption_keys is None:
         return None
-    return CredentialCipher.from_setting(settings.encryption_keys.get_secret_value())
+    try:
+        return CredentialCipher.from_setting(settings.encryption_keys.get_secret_value())
+    except CredentialError:
+        # A malformed key setting behaves like a missing one: 503, never a 500 or a leaked key.
+        return None
 
 
 def get_connection_service(

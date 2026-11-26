@@ -106,3 +106,30 @@ def test_an_api_client_with_a_bearer_token_needs_no_cookie(
     )
 
     assert response.status_code == 200
+
+
+def test_a_grant_without_gmail_access_is_a_typed_error_and_creates_no_connection(
+    client: TestClient, build_org: Org, google: FakeGoogle
+) -> None:
+    google.granted_scope = "openid https://www.googleapis.com/auth/userinfo.email"
+    _, state = start_connect(client, build_org)
+
+    response = callback(client, state)
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "insufficient_scope"
+    listed = client.get(build_org.url(), headers=build_org.headers["admin"]).json()
+    assert listed == []
+
+
+def test_a_grant_without_a_refresh_token_is_a_typed_error_and_creates_no_connection(
+    client: TestClient, build_org: Org, google: FakeGoogle
+) -> None:
+    google.omit_refresh_token = True
+    _, state = start_connect(client, build_org)
+
+    response = callback(client, state)
+
+    assert response.status_code == 400
+    assert response.json()["code"] == "missing_refresh_token"
+    assert client.get(build_org.url(), headers=build_org.headers["admin"]).json() == []

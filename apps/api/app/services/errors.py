@@ -48,12 +48,26 @@ class InvalidOAuthStateError(Exception):
     """Unknown, used, expired or foreign OAuth state, or a failed code exchange: HTTP 400."""
 
 
+class InsufficientGrantError(Exception):
+    """The provider's consent did not include what we need: HTTP 400 with a ``code``
+    (``insufficient_scope`` or ``missing_refresh_token``). The user must reconnect."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 class IntegrationNotConfiguredError(Exception):
     """The provider or encryption key is not configured on this server: HTTP 503."""
 
 
 class ConnectionUnusableError(Exception):
     """The connection is expired or revoked and must be reconnected: HTTP 409."""
+
+
+class CredentialsUnreadableError(ConnectionUnusableError):
+    """The stored credentials cannot be decrypted (their encryption key was removed or changed):
+    HTTP 409 ``reconnect_required``. The connection row is left as it is."""
 
 
 class DispatchError(Exception):

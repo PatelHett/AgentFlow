@@ -14,6 +14,8 @@ class ErrorCode(StrEnum):
     NOT_FOUND = "not_found"
     RATE_LIMITED = "rate_limited"
     INVALID_REQUEST = "invalid_request"
+    INSUFFICIENT_SCOPE = "insufficient_scope"  # consent did not include the scopes we need
+    MISSING_REFRESH_TOKEN = "missing_refresh_token"  # noqa: S105 - an error code, not a secret
     UNAVAILABLE = "unavailable"  # provider outage, timeout or transport failure (retryable)
     UNKNOWN = "unknown"
 

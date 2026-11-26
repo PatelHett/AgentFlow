@@ -36,6 +36,8 @@ class FakeGoogle:
     token_error: str | None = None  # force a token endpoint error code (e.g. invalid_grant)
     refresh_count: int = 0
     revoke_status: int = 200
+    granted_scope: str = "https://www.googleapis.com/auth/gmail.readonly"  # what consent returns
+    omit_refresh_token: bool = False  # Google omits it when consent was not re-prompted
 
     def client(self) -> httpx.Client:
         return httpx.Client(transport=httpx.MockTransport(self.handle))
@@ -109,16 +111,15 @@ class FakeGoogle:
         if form.get("grant_type") == "authorization_code":
             if form.get("code") != "good-code" or not form.get("code_verifier"):
                 return httpx.Response(400, json={"error": "invalid_grant"})
-            return httpx.Response(
-                200,
-                json={
-                    "access_token": "access-1",
-                    "refresh_token": self.valid_refresh_token,
-                    "expires_in": 3600,
-                    "scope": "https://www.googleapis.com/auth/gmail.readonly",
-                    "token_type": "Bearer",
-                },
-            )
+            granted: dict[str, object] = {
+                "access_token": "access-1",
+                "expires_in": 3600,
+                "scope": self.granted_scope,
+                "token_type": "Bearer",
+            }
+            if not self.omit_refresh_token:
+                granted["refresh_token"] = self.valid_refresh_token
+            return httpx.Response(200, json=granted)
         if (
             form.get("grant_type") == "refresh_token"
             and form.get("refresh_token") == self.valid_refresh_token

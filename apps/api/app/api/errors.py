@@ -10,9 +10,11 @@ from app.services.errors import (
     BillingUnavailableError,
     ConflictError,
     ConnectionUnusableError,
+    CredentialsUnreadableError,
     DispatchError,
     GenerationFailedError,
     GenerationUnavailableError,
+    InsufficientGrantError,
     IntegrationNotConfiguredError,
     InvalidCursorError,
     InvalidInvitationError,
@@ -77,7 +79,34 @@ async def _approval_conflict(request: Request, exc: Exception) -> JSONResponse:
     )
 
 
+INSUFFICIENT_GRANT_DETAIL = {
+    "insufficient_scope": "the authorization did not include Gmail access: reconnect and "
+    "approve every requested permission",
+    "missing_refresh_token": "the provider did not grant offline access: reconnect and approve "
+    "the request again",
+}
+
+
+async def _insufficient_grant(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, InsufficientGrantError):
+        raise exc
+    detail = INSUFFICIENT_GRANT_DETAIL.get(exc.code, "the authorization is not sufficient")
+    return JSONResponse(
+        {"detail": detail, "code": exc.code}, status_code=status.HTTP_400_BAD_REQUEST
+    )
+
+
+async def _credentials_unreadable(request: Request, exc: Exception) -> JSONResponse:
+    # Fixed body: never says which key or why.
+    return JSONResponse(
+        {"detail": "connection must be reconnected", "code": "reconnect_required"},
+        status_code=status.HTTP_409_CONFLICT,
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(CredentialsUnreadableError, _credentials_unreadable)
+    app.add_exception_handler(InsufficientGrantError, _insufficient_grant)
     app.add_exception_handler(ApprovalConflictError, _approval_conflict)
     app.add_exception_handler(UnprocessableError, _unprocessable)
     app.add_exception_handler(QuotaExceededError, _quota_exceeded)
