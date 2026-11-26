@@ -18,6 +18,7 @@ function setup(overrides: Partial<ToolbarProps> = {}) {
     onUndo: vi.fn(),
     onRedo: vi.fn(),
     onAutoLayout: vi.fn(),
+    onTest: vi.fn(),
     ...overrides,
   };
   render(<Toolbar {...props} />);
@@ -65,16 +66,21 @@ describe("Toolbar", () => {
     expect(props.onSave).not.toHaveBeenCalled();
   });
 
-  it("keeps Test disabled and explains why: the frontend never executes workflows", async () => {
+  it("runs Test on a saved workflow", async () => {
     const props = setup();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Test" }));
+    expect(props.onTest).toHaveBeenCalledOnce();
+  });
+
+  it("keeps Test disabled while there are unsaved changes and says why", async () => {
+    const props = setup({ dirty: true });
 
     const test = screen.getByRole("button", { name: "Test" });
     expect(test).toHaveAttribute("aria-disabled", "true");
-    expect(test).toHaveAccessibleDescription(/execution api/i);
+    expect(test).toHaveAccessibleDescription(/save the workflow first/i);
     await userEvent.setup().click(test);
-    for (const handler of Object.values(props)) {
-      if (typeof handler === "function") expect(handler).not.toHaveBeenCalled();
-    }
+    expect(props.onTest).not.toHaveBeenCalled();
   });
 
   it("disables undo and redo until there is history", async () => {

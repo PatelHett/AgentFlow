@@ -126,7 +126,7 @@ export function acceptsInput(type: NodeType): boolean {
   return !type.startsWith("trigger.");
 }
 
-export type ConfigFieldKind = "text" | "textarea" | "select";
+export type ConfigFieldKind = "text" | "textarea" | "select" | "json";
 
 export interface ConfigField {
   key: string;
@@ -164,6 +164,13 @@ export function configFieldsFor(type: NodeType): ConfigField[] {
     case "action.tool":
       return [
         { key: "tool", label: "Tool", kind: "text", required: true, help: "e.g. email.search" },
+        {
+          key: "arguments",
+          label: "Arguments (JSON)",
+          kind: "json",
+          required: false,
+          help: 'What the tool receives, e.g. {"query": "top tech news today", "max_results": 5}',
+        },
         { key: "connection_id", label: "Connection", kind: "text", required: false },
       ];
     case "action.transform":
@@ -186,6 +193,13 @@ export function configFieldsFor(type: NodeType): ConfigField[] {
           kind: "text",
           required: true,
           help: "The immutable Agent Version to run (never the live Agent)",
+        },
+        {
+          key: "inputs",
+          label: "Inputs (JSON)",
+          kind: "json",
+          required: false,
+          help: 'What the agent receives, e.g. {"text": "{{ nodes.search.output.results }}"}',
         },
       ];
     case "output":

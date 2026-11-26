@@ -1,5 +1,6 @@
 import type { PortField } from "@agentflow/workflow-schema";
 import { Trash2 } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -82,6 +83,49 @@ function FieldControl({
   );
 }
 
+/** A JSON object field: committed on blur, and only when it parses to an object. */
+function JsonField({
+  id,
+  value,
+  onCommit,
+}: {
+  id: string;
+  value: unknown;
+  onCommit: (value: Record<string, unknown>) => void;
+}) {
+  const [text, setText] = useState(JSON.stringify(value ?? {}, null, 2));
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <Textarea
+        id={id}
+        className="font-mono text-xs"
+        rows={6}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+        }}
+        onBlur={() => {
+          try {
+            const parsed: unknown = JSON.parse(text);
+            if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+              throw new Error("not an object");
+            setError(null);
+            onCommit(parsed as Record<string, unknown>);
+          } catch {
+            setError('Not valid JSON: it must be an object like {"key": "value"}.');
+          }
+        }}
+      />
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function ConfigPanel({
   node,
   onConfigChange,
@@ -151,6 +195,21 @@ export function ConfigPanel({
       )}
       {fields.map((field) => {
         const raw = config[field.key];
+        if (field.kind === "json") {
+          return (
+            <div key={`${node.id}-${field.key}`} className="space-y-1.5">
+              <Label htmlFor={fieldId(field.key)}>{field.label}</Label>
+              <JsonField
+                id={fieldId(field.key)}
+                value={raw}
+                onCommit={(value) => {
+                  onConfigChange(node.id, { [field.key]: value });
+                }}
+              />
+              {field.help && <p className="text-xs text-muted-foreground">{field.help}</p>}
+            </div>
+          );
+        }
         return (
           <div key={field.key} className="space-y-1.5">
             <Label htmlFor={fieldId(field.key)}>{field.label}</Label>

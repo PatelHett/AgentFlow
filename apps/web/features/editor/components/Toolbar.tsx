@@ -19,10 +19,11 @@ export interface ToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onAutoLayout: () => void;
+  /** Start one execution of the saved version. */
+  onTest: () => void;
 }
 
-export const TEST_DISABLED_REASON =
-  "Testing is unavailable: the execution API arrives with ADR-011, and the editor never runs workflows itself.";
+export const TEST_DISABLED_REASON = "Save the workflow first: Test runs the latest saved version.";
 
 interface ActionProps {
   label: string;
@@ -107,24 +108,18 @@ export function Toolbar(props: ToolbarProps) {
             onClick={props.onValidate}
             disabled={busy}
           />
+          <Action
+            label="Test"
+            icon={<Play aria-hidden />}
+            onClick={props.onTest}
+            disabled={busy || dirty || props.version === null}
+            describedBy="test-disabled-reason"
+          />
           <span id="test-disabled-reason" className="sr-only">
-            {TEST_DISABLED_REASON}
+            {dirty || props.version === null
+              ? TEST_DISABLED_REASON
+              : "Runs the latest saved version"}
           </span>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                aria-disabled
-                aria-describedby="test-disabled-reason"
-              >
-                <Play aria-hidden />
-                Test
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>{TEST_DISABLED_REASON}</TooltipContent>
-          </Tooltip>
           <Action
             label="Save"
             icon={<Save aria-hidden />}

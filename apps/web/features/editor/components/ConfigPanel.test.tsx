@@ -104,4 +104,21 @@ describe("ConfigPanel", () => {
       expect(screen.queryByRole("note")).not.toBeInTheDocument();
     });
   });
+
+  it("edits tool arguments as JSON and rejects text that is not a JSON object", () => {
+    const h = handlers();
+    render(<ConfigPanel node={buildNode("action.tool", "tool_1", { x: 0, y: 0 })} {...h} />);
+    const box = screen.getByRole("textbox", { name: /arguments/i });
+
+    fireEvent.change(box, { target: { value: "not json" } });
+    fireEvent.blur(box);
+    expect(screen.getByRole("alert")).toHaveTextContent(/not valid json/i);
+    expect(h.onConfigChange).not.toHaveBeenCalled();
+
+    fireEvent.change(box, { target: { value: '{"query": "tech news", "max_results": 5}' } });
+    fireEvent.blur(box);
+    expect(h.onConfigChange).toHaveBeenCalledWith("tool_1", {
+      arguments: { query: "tech news", max_results: 5 },
+    });
+  });
 });

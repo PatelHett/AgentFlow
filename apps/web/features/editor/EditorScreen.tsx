@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   ApiError,
+  apiFetch,
   getLatestVersion,
   getWorkflow,
   listTools,
@@ -172,6 +173,7 @@ function Editor({
   agents?: AgentGateway;
   onUnauthorized: () => void;
 }) {
+  const router = useRouter();
   const [state, setState] = useState<EditorState>(initial.state);
   const [version, setVersion] = useState<number | null>(initial.version);
   const [busy, setBusy] = useState(false);
@@ -291,6 +293,26 @@ function Editor({
     if (await save()) setNotice("Published as a new immutable version");
   };
 
+  /** Test = start one execution of the saved version and open it. */
+  const runTest = async () => {
+    setBusy(true);
+    setProblem([]);
+    try {
+      const started = await apiFetch<{ id: string }>(
+        `/organizations/${organizationId}/executions`,
+        {
+          method: "POST",
+          body: JSON.stringify({ workflow_id: workflowId }),
+        },
+      );
+      router.push(`/executions/${organizationId}/${started.id}`);
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const deleteSelection = () => {
     const { selectedEdgeId, selectedNodeId } = state.view;
     if (selectedEdgeId) edit((s) => removeEdges(s, [selectedEdgeId]));
@@ -385,6 +407,7 @@ function Editor({
         onUndo={doUndo}
         onRedo={doRedo}
         onAutoLayout={doLayout}
+        onTest={() => void runTest()}
       />
       <div
         aria-live="polite"
