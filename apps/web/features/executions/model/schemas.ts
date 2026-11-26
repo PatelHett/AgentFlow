@@ -109,6 +109,22 @@ export function skipLabel(reason: string): string {
   return reason.replace(/_/g, " ");
 }
 
+/** ADR-027: one Agent attempt or Evaluator call inside a Step. */
+export interface EvaluationAttempt {
+  attempt: number;
+  phase: "generation" | "evaluation";
+  verdict: string | null;
+  reasons: string[];
+  tokens: number;
+  carried: boolean;
+}
+
+export interface Evaluation {
+  outcome: string;
+  verified: boolean;
+  attempts: EvaluationAttempt[];
+}
+
 /** The detail form of a Step: payloads (or a preview when over 64 KiB) and Tool calls. */
 export interface StepDetail extends StepInfo {
   input: Record<string, unknown> | null;
@@ -118,6 +134,7 @@ export interface StepDetail extends StepInfo {
   tool_calls: ToolCall[];
   agent_version_id: string | null;
   settings_snapshot: Record<string, unknown> | null;
+  evaluation: Evaluation | null;
 }
 
 export interface ExecutionInfo {
@@ -238,6 +255,28 @@ function parseToolCall(v: unknown): ToolCall | null {
   };
 }
 
+function parseEvaluation(v: unknown): Evaluation | null {
+  if (!isObj(v) || !Array.isArray(v["attempts"])) return null;
+  const attempts: EvaluationAttempt[] = [];
+  for (const raw of v["attempts"]) {
+    if (!isObj(raw)) continue;
+    const attempt = int(raw["attempt"]);
+    const phase = raw["phase"];
+    if (attempt === null || (phase !== "generation" && phase !== "evaluation")) continue;
+    attempts.push({
+      attempt,
+      phase,
+      verdict: str(raw["verdict"]),
+      reasons: Array.isArray(raw["reasons"])
+        ? raw["reasons"].filter((r): r is string => typeof r === "string")
+        : [],
+      tokens: (int(raw["prompt_tokens"]) ?? 0) + (int(raw["completion_tokens"]) ?? 0),
+      carried: raw["carried"] === true,
+    });
+  }
+  return { outcome: str(v["outcome"]) ?? "", verified: v["verified"] === true, attempts };
+}
+
 export function parseStepDetail(v: unknown): StepDetail | null {
   const base = parseStepInfo(v);
   if (base === null || !isObj(v)) return null;
@@ -251,6 +290,7 @@ export function parseStepDetail(v: unknown): StepDetail | null {
     tool_calls: calls.map(parseToolCall).filter((c): c is ToolCall => c !== null),
     agent_version_id: str(v["agent_version_id"]),
     settings_snapshot: isObj(v["settings_snapshot"]) ? v["settings_snapshot"] : null,
+    evaluation: parseEvaluation(v["evaluation"]),
   };
 }
 

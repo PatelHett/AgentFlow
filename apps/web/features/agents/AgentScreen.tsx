@@ -33,6 +33,7 @@ import { ToolPermissions } from "./components/ToolPermissions";
 import { VersionHistory } from "./components/VersionHistory";
 import {
   LIMIT_MAXIMA,
+  MAX_STEP_TOKENS,
   draftProblems,
   looksLikeSecret,
   publishMessage,
@@ -42,7 +43,7 @@ import {
 
 const WRITE_ROLES = new Set(["owner", "admin", "editor"]);
 
-const LIMIT_LABELS: Record<keyof AgentLimits, string> = {
+const LIMIT_LABELS: Record<Exclude<keyof AgentLimits, "max_tokens">, string> = {
   max_tool_calls: "Max tool calls",
   max_retries: "Max retries",
   timeout_seconds: "Timeout (seconds)",
@@ -134,8 +135,14 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
     setDraft({ ...draft, ...changes });
     setNotice("");
   };
-  const setLimit = (key: keyof AgentLimits, raw: string) => {
+  const setLimit = (key: keyof typeof LIMIT_LABELS, raw: string) => {
     edit({ limits: { ...draft.limits, [key]: raw === "" ? 0 : Number(raw) } });
+  };
+  const setTokenBudget = (raw: string) => {
+    const limits = { ...draft.limits };
+    if (raw === "") delete limits.max_tokens;
+    else limits.max_tokens = Number(raw);
+    edit({ limits });
   };
 
   /** Run a server action: one request in flight, errors shown in plain language. */
@@ -386,7 +393,7 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
           Execution limits
         </h2>
         <div className="grid grid-cols-2 gap-3">
-          {(Object.keys(LIMIT_LABELS) as (keyof AgentLimits)[]).map((key) => (
+          {(Object.keys(LIMIT_LABELS) as (keyof typeof LIMIT_LABELS)[]).map((key) => (
             <div key={key} className="space-y-1.5">
               <Label htmlFor={`limit-${key}`}>{LIMIT_LABELS[key]}</Label>
               <Input
@@ -403,7 +410,28 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
               <p className="text-xs text-muted-foreground">Maximum {LIMIT_MAXIMA[key]}</p>
             </div>
           ))}
+          <div className="space-y-1.5">
+            <Label htmlFor="limit-max_tokens">Step token budget (optional)</Label>
+            <Input
+              id="limit-max_tokens"
+              type="number"
+              min={1}
+              max={MAX_STEP_TOKENS}
+              value={draft.limits.max_tokens ?? ""}
+              disabled={readOnly}
+              onChange={(event) => {
+                setTokenBudget(event.target.value);
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              Shared by every attempt and every Evaluator call of one Step.
+            </p>
+          </div>
         </div>
+        <p className="text-xs text-muted-foreground">
+          To use this Agent as an Evaluator (set on a Node, never here): publish it with delegation
+          depth 0 and without a Sensitive Tool, on a model with structured output.
+        </p>
       </section>
 
       <DelegatePicker

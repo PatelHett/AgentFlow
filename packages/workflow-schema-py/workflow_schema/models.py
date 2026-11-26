@@ -154,6 +154,17 @@ class HumanApprovalConfig(_Model):
     prompt: Annotated[str, Field(min_length=1)]
 
 
+class EvaluatorConfig(_Model):
+    """ADR-027: a bounded retry inside the Node, not a graph cycle. ``rubric`` is trusted text of
+    1 byte to 4 KiB (checked by the validator as RUBRIC_INVALID); ``max_attempts`` counts the first
+    run of the Agent."""
+
+    agent_version_id: Annotated[str, Field(min_length=1)]
+    rubric: str
+    max_attempts: Annotated[int, Field(ge=1, le=3)] = 2
+    on_exhausted: Literal["fail", "return_last"] = "fail"
+
+
 class AgentRunConfig(_Model):
     """Run an immutable Agent Version (ADR-019, ADR-020), never the live Agent.
 
@@ -163,7 +174,7 @@ class AgentRunConfig(_Model):
 
     agent_version_id: Annotated[str, Field(min_length=1)]
     inputs: dict[str, Any] = Field(default_factory=dict)
-    evaluator: dict[str, Any] | None = None
+    evaluator: EvaluatorConfig | None = None
 
 
 class ForEachBody(_Model):

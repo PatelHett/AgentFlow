@@ -90,6 +90,8 @@ class StepResponse(StepSummary):
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
     agent_version_id: str | None = None
     settings_snapshot: dict[str, Any] | None = None
+    # ADR-027: outcome, verified flag and every Agent attempt / Evaluator call of this Step
+    evaluation: dict[str, Any] | None = None
 
 
 class PayloadResponse(BaseModel):

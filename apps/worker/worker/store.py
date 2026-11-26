@@ -215,5 +215,28 @@ class ApprovalStore(Protocol):
         ...
 
 
-class WorkerStore(ExecutionStore, ScheduleStore, ApprovalStore, ReconcileStore, Protocol):
+class AttemptStore(Protocol):
+    """ADR-027: the attempts of an Evaluator loop, checkpointed in the Step row's ``details``."""
+
+    def checkpoint_evaluation(
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_id: str,
+        attempt: int,
+        evaluation: dict[str, Any],
+    ) -> None:
+        """Write ``details.evaluation`` of the open Step row ``attempt`` (a Temporal retry)."""
+        ...
+
+    def recorded_evaluation(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str
+    ) -> dict[str, Any] | None:
+        """``details.evaluation`` of the latest not-completed row of the node, or None."""
+        ...
+
+
+class WorkerStore(
+    ExecutionStore, ScheduleStore, ApprovalStore, ReconcileStore, AttemptStore, Protocol
+):
     """Everything the worker persists: executions, scheduled fires and approval requests."""

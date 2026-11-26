@@ -11,8 +11,7 @@
         "evaluator": {
           "anyOf": [
             {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/$defs/EvaluatorConfig"
             },
             {
               "type": "null"
@@ -205,6 +204,39 @@
       ],
       "title": "DataType",
       "type": "string"
+    },
+    "EvaluatorConfig": {
+      "additionalProperties": false,
+      "description": "ADR-027: a bounded retry inside the Node, not a graph cycle. ``rubric`` is trusted text of\n1 byte to 4 KiB (checked by the validator as RUBRIC_INVALID); ``max_attempts`` counts the first\nrun of the Agent.",
+      "properties": {
+        "agent_version_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "max_attempts": {
+          "default": 2,
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "on_exhausted": {
+          "default": "fail",
+          "enum": [
+            "fail",
+            "return_last"
+          ],
+          "type": "string"
+        },
+        "rubric": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_version_id",
+        "rubric"
+      ],
+      "title": "EvaluatorConfig",
+      "type": "object"
     },
     "ExecutionConfig": {
       "additionalProperties": false,
@@ -620,7 +652,14 @@
         "FOR_EACH_CONCURRENCY_TOO_HIGH",
         "FOR_EACH_BODY_INVALID",
         "NESTING_TOO_DEEP",
-        "IMPLICIT_JOIN"
+        "IMPLICIT_JOIN",
+        "EVALUATOR_NOT_FOUND",
+        "EVALUATOR_NESTED",
+        "EVALUATOR_SENSITIVE_TOOL",
+        "EVALUATOR_SAME_AGENT",
+        "EVALUATOR_NO_STRUCTURED_OUTPUT",
+        "EVALUATOR_BUDGET_TIGHT",
+        "RUBRIC_INVALID"
       ],
       "title": "IssueCode",
       "type": "string"

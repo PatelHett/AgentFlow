@@ -9,6 +9,7 @@ export const LIMIT_MAXIMA = {
   token_budget: 1_000_000,
 } as const;
 
+export const MAX_STEP_TOKENS = 5_000_000;
 export const MAX_PROMPT_BYTES = 32 * 1024;
 export const MAX_TOOLS = 20;
 export const MAX_DELEGATES = 10;
@@ -57,6 +58,9 @@ export function draftProblems(settings: AgentSettings): string[] {
     if (!Number.isInteger(value) || value < 0 || value > max)
       problems.push(`${key.replaceAll("_", " ")} must be a whole number from 0 to ${String(max)}.`);
   }
+  const tokens = settings.limits.max_tokens;
+  if (tokens !== undefined && (!Number.isInteger(tokens) || tokens < 1 || tokens > MAX_STEP_TOKENS))
+    problems.push(`Step token budget must be a whole number from 1 to ${String(MAX_STEP_TOKENS)}.`);
   return problems;
 }
 

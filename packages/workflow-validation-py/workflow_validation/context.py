@@ -42,6 +42,15 @@ class AgentVersionInfo(BaseModel):
 
     id: str
     visible: bool = True
+    # ADR-027: what the Evaluator rules need to know about a version (the caller reads them from
+    # the stored configuration and the tool registry; the defaults are the harmless values)
+    agent_id: str | None = None
+    archived: bool = False  # the Agent is archived: no new references
+    delegation_depth: int = 0
+    delegates: tuple[str, ...] = ()
+    sensitive_tools: tuple[str, ...] = ()  # of its allowed tools
+    structured_output: bool = True  # the model supports structured output (ADR-023)
+    max_tokens: int | None = None  # its Step token budget
 
 
 class ValidationContext(BaseModel):

@@ -78,6 +78,10 @@ def agent_version_ids(definition: Mapping[str, Any]) -> list[str]:
             version_id = config.get("agent_version_id")
             if isinstance(version_id, str) and version_id not in found:
                 found.append(version_id)
+            evaluator = config.get("evaluator")  # ADR-027: looked up with the Agent Versions
+            judge = evaluator.get("agent_version_id") if isinstance(evaluator, Mapping) else None
+            if isinstance(judge, str) and judge not in found:
+                found.append(judge)
     return found
 
 

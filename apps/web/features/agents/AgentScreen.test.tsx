@@ -103,6 +103,25 @@ describe("AgentScreen", () => {
     expect(screen.getByRole("radio", { name: /Approval \(default\)/ })).toBeChecked();
   });
 
+  it("offers the Step token budget and the Evaluator requirements (ADR-027)", async () => {
+    mocked.saveDraft.mockResolvedValue(agent({ revision: 2 }));
+    await open();
+    const user = userEvent.setup();
+
+    const budget = screen.getByRole("spinbutton", { name: "Step token budget (optional)" });
+    expect(budget).toHaveValue(null); // not set: the Step is bounded by calls, time and attempts
+    expect(screen.getByText(/Evaluator.*delegation depth 0.*Sensitive Tool/s)).toBeInTheDocument();
+
+    await user.type(budget, "4000");
+    await user.click(screen.getByRole("button", { name: "Save Draft" }));
+
+    await waitFor(() => {
+      expect(mocked.saveDraft).toHaveBeenCalledTimes(1);
+    });
+    const saved = mocked.saveDraft.mock.calls[0]?.[2];
+    expect(saved?.limits.max_tokens).toBe(4000);
+  });
+
   it("saves the Draft with the revision it read and marks it saved", async () => {
     mocked.saveDraft.mockResolvedValue(
       agent({ revision: 2, draft: { ...newSettings("Triage"), system_prompt: "New prompt" } }),

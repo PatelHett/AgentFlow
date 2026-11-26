@@ -76,6 +76,7 @@ from agentflow_tools.memory import StepMemoryState
 from worker.agent_versions import AgentVersionLoader, AgentVersionRecord
 from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
+from worker.evaluation import EVALUATOR_BLOCKED_PREFIX, run_with_evaluator
 from worker.registry import (
     AgentRunRequest,
     AgentRunResult,
@@ -191,7 +192,7 @@ def _snapshot(
         "provider": resolved_provider,
         "model": resolved_model,
         "temperature": settings.temperature,
-        "limits": settings.limits.model_dump(),
+        "limits": settings.limits.model_dump(exclude_none=True),
         "execution_mode": settings.execution_mode,
         "effective_tools": effective,
     }
@@ -513,6 +514,8 @@ class AgentVersionExecutor:
         return self._runner.registry
 
     async def run(self, request: AgentRunRequest) -> AgentRunResult:
+        if request.evaluator is not None and request.role == "agent":
+            return await run_with_evaluator(self, request)  # ADR-027: a bounded loop over run()
         return await self.run_level(request, None)
 
     async def _tree_tools(
@@ -584,6 +587,19 @@ class AgentVersionExecutor:
                 ErrorType.AGENT_FAILED, "the Agent's model provider is not available"
             ) from None
 
+        if request.role == "evaluator":  # ADR-027: decided here, whatever the Agent Version says
+            settings = settings.model_copy(
+                update={
+                    "execution_mode": "autonomous",  # a sensitive Tool is denied, never an Approval
+                    "allowed_tools": [
+                        t
+                        for t in settings.allowed_tools
+                        if not t.startswith(EVALUATOR_BLOCKED_PREFIX)
+                    ],
+                    "delegates": [],  # ADR-025: an Evaluator never delegates
+                    "limits": settings.limits.model_copy(update={"delegation_depth": 0}),
+                }
+            )
         granted = await self._runner.permissions.granted_tools(request.organization_id)
         effective = effective_tools(settings.allowed_tools, granted)
         known = self._registry.names()
@@ -610,12 +626,26 @@ class AgentVersionExecutor:
             )
             if not whole.allowed:
                 raise NodeExecutionError(ErrorType.AGENT_FAILED, whole.reason or "tools mixed")
+            # ADR-027: attempts and Evaluator calls of one Step share a pool (tool calls, time,
+            # tokens); this root tree may spend only what is left of it
+            pool = request.budget
+            max_calls, token_budget, seconds = (
+                limits.max_tool_calls,
+                limits.token_budget,
+                float(limits.timeout_seconds),
+            )
+            if pool is not None:
+                pool.bind(limits)
+                max_calls = min(max_calls, pool.remaining_tool_calls())
+                seconds = min(seconds, pool.remaining_seconds())
+                if limits.max_tokens is not None:
+                    token_budget = min(token_budget, max(1, limits.max_tokens - pool.tokens))
             level = _Level(
                 chain=(DelegationLevel(record.agent_id, record.id, settings.name),),
                 budget=DelegationBudget(
-                    max_tool_calls=limits.max_tool_calls,
-                    token_budget=limits.token_budget,
-                    deadline=time.monotonic() + limits.timeout_seconds,
+                    max_tool_calls=max_calls,
+                    token_budget=token_budget,
+                    deadline=time.monotonic() + seconds,
                 ),
                 depth_limit=limits.delegation_depth,
                 force_egress_approval=whole.force_egress_approval,
@@ -695,7 +725,7 @@ class AgentVersionExecutor:
             provider=_MeteredProvider(resolved.provider, budget),
             gateway=gateway,
             input_schema=_AgentInput,
-            output_schema=_AgentOutput,
+            output_schema=request.output_model or _AgentOutput,
         )
         rolled = budget if is_root else None
         chain_names = [lv.name for lv in level.chain]

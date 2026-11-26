@@ -58,7 +58,14 @@ export type IssueCode =
   | "FOR_EACH_CONCURRENCY_TOO_HIGH"
   | "FOR_EACH_BODY_INVALID"
   | "NESTING_TOO_DEEP"
-  | "IMPLICIT_JOIN";
+  | "IMPLICIT_JOIN"
+  | "EVALUATOR_NOT_FOUND"
+  | "EVALUATOR_NESTED"
+  | "EVALUATOR_SENSITIVE_TOOL"
+  | "EVALUATOR_SAME_AGENT"
+  | "EVALUATOR_NO_STRUCTURED_OUTPUT"
+  | "EVALUATOR_BUDGET_TIGHT"
+  | "RUBRIC_INVALID";
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "Severity".
@@ -410,12 +417,24 @@ export interface AgentRunNode {
  */
 export interface AgentRunConfig {
   agent_version_id: string;
-  evaluator?: {
-    [k: string]: unknown;
-  } | null;
+  evaluator?: EvaluatorConfig | null;
   inputs?: {
     [k: string]: unknown;
   };
+}
+/**
+ * ADR-027: a bounded retry inside the Node, not a graph cycle. ``rubric`` is trusted text of
+ * 1 byte to 4 KiB (checked by the validator as RUBRIC_INVALID); ``max_attempts`` counts the first
+ * run of the Agent.
+ *
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "EvaluatorConfig".
+ */
+export interface EvaluatorConfig {
+  agent_version_id: string;
+  max_attempts?: number;
+  on_exhausted?: "fail" | "return_last";
+  rubric: string;
 }
 export interface ExecutionConfig9 {
   max_attempts?: number;

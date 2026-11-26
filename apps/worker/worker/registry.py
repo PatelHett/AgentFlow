@@ -8,7 +8,7 @@ fails the execution with ``UnsupportedNodeType`` instead of being skipped.
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -47,6 +47,19 @@ from worker.messages import JoinStatus
 from worker.plan import PlanNode
 from worker.references import _MISSING, ReferenceScope, resolve_argument
 
+if TYPE_CHECKING:
+    from worker.evaluation import StepBudget
+
+
+class StepCheckpoints(Protocol):
+    """Where an ``agent.run`` Step with an Evaluator (ADR-027) records each attempt as it ends, and
+    reads what an earlier delivery of the same Step already recorded (a crash or retry never
+    repeats a recorded attempt)."""
+
+    async def load(self) -> list[dict[str, Any]]: ...
+
+    async def save(self, evaluation: dict[str, Any]) -> None: ...
+
 
 @dataclass(frozen=True)
 class NodeContext:
@@ -64,6 +77,7 @@ class NodeContext:
     item: Any = _MISSING
     item_index: int | None = None  # ADR-024: position of ``item`` in the For-Each list
     join: JoinStatus | None = None  # ADR-024: the outcome of the paths into a Join node
+    checkpoints: StepCheckpoints | None = None  # ADR-027: the Step's attempt record
 
     @property
     def variables(self) -> dict[str, Any]:
@@ -473,6 +487,13 @@ class AgentRunRequest:
     connection_id: str | None = None
     approval_request_id: uuid.UUID | None = None
     input_source: str = "tool_output"  # ADR-031 label of the run input ("webhook" for a webhook)
+    # ADR-027: set by the attempt loop for the runs it makes; never by the handler
+    role: str = (
+        "agent"  # "evaluator": non-sensitive Tools only, Autonomous, no delegation, no memory
+    )
+    budget: "StepBudget | None" = None  # the Step's shared token / tool-call / time pool
+    output_model: type[BaseModel] | None = None  # what the final output must validate against
+    checkpoints: StepCheckpoints | None = None
 
 
 @dataclass(frozen=True)
@@ -531,6 +552,7 @@ def make_agent_run_handler(runner: AgentVersionRunner) -> NodeHandler:
                     connection_id=connection_id if isinstance(connection_id, str) else None,
                     approval_request_id=ctx.approval_request_id,
                     input_source=_input_source(ctx),
+                    checkpoints=ctx.checkpoints,
                 )
             )
         except AgentVersionUnavailableError:

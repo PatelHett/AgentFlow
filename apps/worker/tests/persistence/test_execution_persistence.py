@@ -490,3 +490,39 @@ async def test_a_failed_agent_step_records_the_usage_of_the_calls_it_made(
         if e["node_id"] == "ask" and e["data"]["status"] == "FAILED"
     ]
     assert failed[0]["data"]["usage"]["prompt_tokens"] == 11
+
+
+async def test_evaluation_attempts_are_checkpointed_and_survive_a_temporal_retry(
+    seeded: Seeded, store: PostgresExecutionStore
+) -> None:
+    """ADR-027: ``execution_steps.attempt`` keeps numbering Temporal retries; the Evaluator loop's
+    attempts live in ``details.evaluation`` of the row that made them and a retry reads them."""
+    request = seeded.execution(linear(node("a", "agent.run", {"agent_version_id": "x"})))
+    org, execution = request.organization_id, request.execution_id
+    store.mark_running(org, execution, "run-1")
+    assert store.recorded_evaluation(org, execution, "a") is None
+
+    store.begin_step(org, execution, "a", 1, {})
+    one: dict[str, Any] = {
+        "outcome": "running",
+        "attempts": [{"attempt": 1, "phase": "generation", "output": {"x": 1}}],
+    }
+    store.checkpoint_evaluation(org, execution, "a", 1, one)
+    store.checkpoint_evaluation(org, execution, "a", 1, {**one, "attempts": one["attempts"] * 2})
+    store.close_open_steps(org, execution, "a", StepStatus.FAILED, {"type": "AttemptAbandoned"})
+    store.begin_step(org, execution, "a", 2, {})  # the Temporal retry: a second row, same node
+
+    recorded = store.recorded_evaluation(org, execution, "a")
+    assert recorded is not None and len(recorded["attempts"]) == 2
+    rows = seeded.rows(
+        "select attempt, status from execution_steps where execution_id = :e order by attempt",
+        e=execution,
+    )
+    assert [(r["attempt"], r["status"]) for r in rows] == [(1, "FAILED"), (2, "RUNNING")]
+    store.complete_step(org, execution, "a", 2, {"ok": True}, None)
+    store.checkpoint_evaluation(org, execution, "a", 2, one)  # a completed row is never rewritten
+    done = seeded.row(
+        "select details from execution_steps where execution_id = :e and attempt = 2",
+        e=execution,
+    )
+    assert done["details"] is None

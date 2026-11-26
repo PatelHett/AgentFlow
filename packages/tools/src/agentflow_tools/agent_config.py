@@ -31,6 +31,7 @@ MAX_DELEGATION_DEPTH = 2
 MAX_DELEGATES_PER_AGENT = 10  # ADR-025
 DEFAULT_TOKEN_BUDGET = 50_000  # ADR-025: tokens per root Step, delegates included
 MAX_TOKEN_BUDGET = 1_000_000
+MAX_STEP_TOKENS = 5_000_000
 
 ExecutionMode = Literal["approval", "autonomous"]
 
@@ -43,6 +44,9 @@ class AgentLimits(BaseModel):
     timeout_seconds: int = Field(default=120, ge=1, le=MAX_TIMEOUT_SECONDS)  # whole run
     delegation_depth: int = Field(default=1, ge=0, le=MAX_DELEGATION_DEPTH)  # ADR-025
     token_budget: int = Field(default=DEFAULT_TOKEN_BUDGET, ge=1, le=MAX_TOKEN_BUDGET)  # ADR-025
+    # ADR-027: the Step's token pool (prompt + completion of every attempt and Evaluator call);
+    # None keeps the Step bounded only by the tool-call cap, the timeout and the attempt ceiling
+    max_tokens: int | None = Field(default=None, ge=1, le=MAX_STEP_TOKENS)
 
 
 class AgentSettings(BaseModel):

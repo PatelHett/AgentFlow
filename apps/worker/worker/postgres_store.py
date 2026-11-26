@@ -21,9 +21,10 @@ from sqlalchemy import (
     literal_column,
     select,
     text,
+    type_coerce,
     update,
 )
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import JSONB, insert
 
 from agentflow_execution import (
     TERMINAL_STATUSES,
@@ -565,6 +566,53 @@ class PostgresExecutionStore:
                     node_id=row.node_id,
                     attempt=row.attempt,
                 )
+
+    def checkpoint_evaluation(
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_id: str,
+        attempt: int,
+        evaluation: dict[str, Any],
+    ) -> None:
+        s = self._steps.c
+        value = redact(evaluation)
+        with self._engine.begin() as conn:
+            conn.execute(
+                update(self._steps)
+                .where(
+                    *self._step_where(organization_id, execution_id, node_id, attempt),
+                    s.status.in_(_OPEN_STEP),
+                )
+                .values(
+                    details=func.jsonb_set(
+                        func.coalesce(s.details, text("'{}'::jsonb")),
+                        text("'{evaluation}'"),
+                        type_coerce(value, JSONB),
+                    ),
+                    updated_at=func.now(),
+                )
+            )
+
+    def recorded_evaluation(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str
+    ) -> dict[str, Any] | None:
+        s = self._steps.c
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(s.details)
+                .where(
+                    s.organization_id == organization_id,
+                    s.execution_id == execution_id,
+                    s.node_id == node_id,
+                    s.status != StepStatus.COMPLETED.value,
+                    s.details.has_key("evaluation"),
+                )
+                .order_by(s.attempt.desc())
+                .limit(1)
+            ).one_or_none()
+        found = row.details.get("evaluation") if row is not None else None
+        return found if isinstance(found, dict) else None
 
     def record_skipped(
         self,

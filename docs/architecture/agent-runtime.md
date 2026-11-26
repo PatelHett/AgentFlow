@@ -43,6 +43,10 @@ Tool results and the run input reach the model only as
 
 The runtime is unchanged apart from one label rule: a Tool whose name starts with `agent.` is a delegate Agent and its result is rendered with the `delegate` Untrusted Content source. Delegation itself is a gateway Tool (`worker.agent_run.DelegatingGateway`), see `docs/architecture/agents.md`.
 
+## Evaluator runs (ADR-027)
+
+The runtime is unchanged. The worker runs an Evaluator as an ordinary Agent whose output schema is `EvaluatorVerdict`; the output under evaluation reaches it inside an ADR-031 `delegate` block. See [agents](agents.md).
+
 ## Errors
 
 All derive from `AgentError`, which carries `state` (an `AgentRunState` snapshot: iterations, usage, tool audit, error type/message) so the engine can persist failed runs too.
