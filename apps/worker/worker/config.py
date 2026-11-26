@@ -1,5 +1,6 @@
 import os
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -37,6 +38,15 @@ class WorkerSettings(BaseSettings):
     @property
     def json_logs_active(self) -> bool:
         return self.environment == "production" if self.log_json is None else self.log_json
+
+    def known_secrets(self) -> list[str]:
+        """Exact secret values the log formatter masks wherever they might appear."""
+        values: list[str | None] = [
+            self.encryption_keys.get_secret_value() if self.encryption_keys else None,
+            self.google_client_secret.get_secret_value() if self.google_client_secret else None,
+            urlsplit(self.database_url).password if self.database_url else None,
+        ]
+        return [v for v in values if v]
 
     @model_validator(mode="after")
     def _refuse_unsafe_production(self) -> "WorkerSettings":

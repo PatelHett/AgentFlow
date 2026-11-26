@@ -3,7 +3,6 @@
 import asyncio
 import logging
 import signal
-from urllib.parse import urlsplit
 
 from sqlalchemy import Engine, create_engine
 
@@ -59,9 +58,7 @@ def main() -> None:
         configure_logging(
             service="agentflow-worker",
             level=settings.log_level,
-            secrets=[urlsplit(settings.database_url).password or ""]
-            if settings.database_url
-            else [],
+            secrets=settings.known_secrets(),
         )
     else:
         logging.basicConfig(level=logging.INFO)
