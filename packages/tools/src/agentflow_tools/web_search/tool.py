@@ -7,9 +7,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agentflow_tools.spec import ToolContext, ToolSpec, narrow
-from agentflow_tools.web_search.errors import SearchProviderUnavailable
+from agentflow_tools.web_search.errors import SearchLimitExceeded, SearchProviderUnavailable
 from agentflow_tools.web_search.guard import InMemorySearchBudget, SearchBudget, SearchCache
 from agentflow_tools.web_search.model import SearchProvider, SearchRequest, SearchResult
+from agentflow_tools.web_search.normalize import clean_results
 
 DEFAULT_MAX_RESULTS = 5
 
@@ -62,10 +63,19 @@ def web_search_tool(deps: WebSearchDependencies) -> ToolSpec:
         data = narrow(data, WebSearchInput)
         if deps.provider is None:
             raise SearchProviderUnavailable("web search is not configured")
+        if context.execution_id is not None:
+            used = await deps.budget.consume(context.organization_id, context.execution_id)
+            if used > deps.max_searches_per_execution:
+                raise SearchLimitExceeded(
+                    f"{deps.max_searches_per_execution} searches per Execution"
+                )
         response = await deps.provider.search(
             SearchRequest(query=data.query, max_results=data.max_results, language=data.language)
         )
-        return WebSearchOutput(results=response.results, provider=response.provider)
+        cleaned = clean_results(response.results, data.max_results)
+        return WebSearchOutput(
+            results=cleaned.results, provider=response.provider, truncated=cleaned.truncated
+        )
 
     return ToolSpec(
         name="web.search",
