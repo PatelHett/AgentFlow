@@ -25,7 +25,9 @@ export type IssueCode =
   | "MISSING_CREDENTIALS"
   | "MISSING_PERMISSION"
   | "UNKNOWN_TOOL"
-  | "INVALID_TOOL_ARGUMENTS";
+  | "INVALID_TOOL_ARGUMENTS"
+  | "MALFORMED_ENTRY"
+  | "INVALID_TOOL_SCHEMA";
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "Severity".

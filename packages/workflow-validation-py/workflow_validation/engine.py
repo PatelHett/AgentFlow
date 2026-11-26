@@ -19,6 +19,7 @@ from workflow_validation.rules import (
     check_integrations,
     check_node_configs,
     check_reachability,
+    check_structure,
     check_tool_nodes,
     check_trigger_configs,
     check_trigger_present,
@@ -51,6 +52,7 @@ def validate(
     workflow_definition: Mapping[str, Any], context: ValidationContext
 ) -> ValidationReport:
     issues: list[ValidationIssue] = []
+    issues.extend(check_structure(workflow_definition))
     issues.extend(check_trigger_present(workflow_definition))
     issues.extend(check_connections(workflow_definition))
     issues.extend(check_reachability(workflow_definition))

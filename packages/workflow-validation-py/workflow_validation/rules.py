@@ -68,6 +68,48 @@ def _node_ids(definition: Mapping[str, Any]) -> set[str]:
     return {n["id"] for n in _nodes(definition) if isinstance(n.get("id"), str)}
 
 
+def check_structure(definition: Mapping[str, Any]) -> list[ValidationIssue]:
+    """Entries the other rules cannot interpret are reported here instead of being dropped."""
+    issues: list[ValidationIssue] = []
+    for key, required in (("nodes", ("id",)), ("edges", ("id", "source", "target"))):
+        raw = definition.get(key)
+        if not isinstance(raw, list):
+            issues.append(
+                _issue(
+                    IssueCode.MALFORMED_ENTRY,
+                    Severity.ERROR,
+                    f"{key!r} must be a list, got {type(raw).__name__}.",
+                    f"Provide {key!r} as a list of objects.",
+                )
+            )
+            continue
+        for index, entry in enumerate(raw):
+            if not isinstance(entry, Mapping):
+                issues.append(
+                    _issue(
+                        IssueCode.MALFORMED_ENTRY,
+                        Severity.ERROR,
+                        f"{key}[{index}] must be an object, got {type(entry).__name__}.",
+                        f"Replace {key}[{index}] with an object or remove it.",
+                    )
+                )
+                continue
+            for field in required:
+                if not isinstance(entry.get(field), str) or not entry.get(field):
+                    ident = entry.get("id") if isinstance(entry.get("id"), str) else None
+                    issues.append(
+                        _issue(
+                            IssueCode.MISSING_REQUIRED_FIELD,
+                            Severity.ERROR,
+                            f"{key}[{index}] is missing required field {field!r}.",
+                            f"Provide a non-empty string {field!r}.",
+                            node_id=ident if key == "nodes" else None,
+                            edge_id=ident if key == "edges" else None,
+                        )
+                    )
+    return issues
+
+
 def check_trigger_present(definition: Mapping[str, Any]) -> list[ValidationIssue]:
     if any(str(n.get("type", "")).startswith("trigger.") for n in _nodes(definition)):
         return []
