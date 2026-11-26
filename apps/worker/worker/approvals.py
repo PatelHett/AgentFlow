@@ -26,8 +26,9 @@ class ApprovalNeeded(_Message):
     kind: Literal["gate", "tool_call"]
     prompt: str | None = None
     tool: str | None = None
-    arguments: dict[str, Any] | None = None  # redacted before it is stored or shown
+    arguments: dict[str, Any] | None = None  # complete, credentials redacted; never truncated
     arguments_digest: str | None = None
+    arguments_size_bytes: int | None = None  # of the full arguments the digest covers
     context: dict[str, Any] = Field(default_factory=dict)  # untrusted upstream data
 
 

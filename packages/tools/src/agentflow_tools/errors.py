@@ -42,6 +42,10 @@ class ApprovalRequiredError(ToolPermissionError):
     """A sensitive side effect needs an approval grant (ADR-014) that was not supplied."""
 
 
+class ApprovalArgumentsTooLargeError(ToolPermissionError):
+    """The arguments are too large for a person to review in full, so no approval is requested."""
+
+
 class ToolInputError(ToolError):
     pass
 

@@ -5,6 +5,7 @@ Temporal is a recording fake: the API only ever signals the workflow, the worker
 real resume path.
 """
 
+import datetime as dt
 import json
 import uuid
 from dataclasses import dataclass, field
@@ -119,7 +120,8 @@ def test_an_admin_lists_gets_and_approves_and_the_decision_is_recorded(
     body = decided.json()
     assert body["status"] == "approved"
     assert body["decided_by_id"] == str(build_org.user_ids["admin"])
-    assert body["decided_at"] == clock.now.isoformat().replace("+00:00", "Z")
+    decided_at = dt.datetime.fromisoformat(body["decided_at"])  # stamped with the database clock
+    assert abs((dt.datetime.now(dt.UTC) - decided_at).total_seconds()) < 60
     assert body["decision_comment"] == "looks fine"
     [(workflow_id, message)] = signaler.signals
     assert (
@@ -245,8 +247,7 @@ def test_a_late_decision_is_refused_and_leaves_the_request_undecided(
     signaler: FakeSignaler,
     clock: FakeClock,
 ) -> None:
-    pending = ask(session, build, build_org)
-    clock.advance(minutes=11)  # past expires_at (access tokens live 15 minutes)
+    pending = ask(session, build, build_org, expires_at=_db_expiry(session, -60))  # a minute ago
 
     late = client.post(
         url(build_org, f"/{pending.id}/approve"), headers=build_org.headers["admin"], json={}
@@ -369,3 +370,78 @@ def test_a_decision_survives_a_temporal_outage_and_is_still_recorded(
 
     assert response.status_code == 200  # the workflow re-reads the database on its own
     assert response.json()["status"] == "approved"
+
+
+def _db_expiry(session: Session, seconds: float) -> str:
+    """An expiry ``seconds`` from the DATABASE's now (the clock the worker decides expiry by)."""
+    return str(
+        session.execute(
+            text("select clock_timestamp() + make_interval(secs => :s)"), {"s": seconds}
+        ).scalar_one()
+    )
+
+
+def test_expiry_follows_the_database_clock_not_the_application_clock(
+    client: TestClient,
+    build: Builder,
+    session: Session,
+    build_org: Org,
+    signaler: FakeSignaler,
+    clock: FakeClock,
+) -> None:
+    """The worker settles expiry with the database clock; an application clock that runs ahead (or
+    behind) must not give a different answer at the boundary."""
+    pending = ask(session, build, build_org, expires_at=_db_expiry(session, 3600))
+    assert clock.now.year == 2030  # the application clock is years ahead of the database clock
+
+    shown = client.get(url(build_org, f"/{pending.id}"), headers=build_org.headers["admin"])
+    decided = client.post(
+        url(build_org, f"/{pending.id}/approve"), headers=build_org.headers["admin"], json={}
+    )
+
+    assert shown.json()["status"] == "pending"
+    assert decided.status_code == 200, decided.text
+
+
+def test_a_request_the_database_says_has_expired_cannot_be_decided(
+    client: TestClient,
+    build: Builder,
+    session: Session,
+    build_org: Org,
+    signaler: FakeSignaler,
+) -> None:
+    pending = ask(session, build, build_org, expires_at=_db_expiry(session, 0))  # exactly now
+
+    decided = client.post(
+        url(build_org, f"/{pending.id}/approve"), headers=build_org.headers["admin"], json={}
+    )
+    shown = client.get(url(build_org, f"/{pending.id}"), headers=build_org.headers["admin"])
+
+    assert decided.status_code == 409
+    assert "approval_expired" in decided.text
+    assert shown.json()["status"] == "expired"
+    assert client.get(url(build_org), headers=build_org.headers["admin"]).json()["items"] == []
+
+
+def test_the_approver_sees_the_complete_long_arguments_the_grant_binds(
+    client: TestClient, build: Builder, session: Session, build_org: Org, signaler: FakeSignaler
+) -> None:
+    body = "a long paragraph of the message to be posted. " * 400  # 18 000 characters
+    pending = ask(
+        session,
+        build,
+        build_org,
+        action={
+            "kind": "tool_call",
+            "tool": "http.request",
+            "arguments": {"method": "POST", "url": "https://x.test", "body": body},
+            "arguments_digest": "d" * 64,
+            "arguments_size_bytes": len(body),
+        },
+    )
+
+    shown = client.get(url(build_org, f"/{pending.id}"), headers=build_org.headers["admin"]).json()
+
+    assert shown["requested_action"]["arguments"]["body"] == body  # complete: no prefix, no mask
+    assert shown["requested_action"]["arguments_digest"] == "d" * 64
+    assert shown["requested_action"]["arguments_size_bytes"] == len(body)

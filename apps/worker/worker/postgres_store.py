@@ -35,6 +35,7 @@ from agentflow_execution import (
     redact_text,
     workflow_id_for,
 )
+from agentflow_tools.redaction import redact as redact_tool_arguments
 from worker.approvals import ApprovalNeeded, ApprovalSettlement, ApprovalTicket
 from worker.errors import ExecutionNotFoundError, ScheduleTargetError
 from worker.store import RecordedScheduledRun, StepStatus, StoredStep, VersionDefinition
@@ -522,17 +523,24 @@ class PostgresExecutionStore:
         needed: ApprovalNeeded,
         ttl_seconds: int,
     ) -> ApprovalTicket:
-        action = {
-            "kind": needed.kind,
-            "prompt": needed.prompt,
-            "tool": needed.tool,
-            "arguments": needed.arguments,
-        }
+        # The approver must see what the grant binds: the arguments are stored COMPLETE (credentials
+        # redacted, nothing truncated, bodies kept) together with their digest and size.
+        action: dict[str, Any] = redact(
+            {"kind": needed.kind, "prompt": needed.prompt, "tool": needed.tool},
+            email_bodies=True,
+        )
+        action["arguments"] = (
+            None
+            if needed.arguments is None
+            else redact_tool_arguments(needed.arguments, complete=True)
+        )
+        action["arguments_digest"] = needed.arguments_digest
+        action["arguments_size_bytes"] = needed.arguments_size_bytes
         params: dict[str, Any] = {
             "org": organization_id,
             "execution": execution_id,
             "node": node_id,
-            "action": json.dumps(redact(action, email_bodies=True)),
+            "action": json.dumps(action),
             "context": json.dumps(redact(needed.context, email_bodies=True)),
             "tool": needed.tool,
             "digest": needed.arguments_digest,
@@ -599,6 +607,7 @@ class PostgresExecutionStore:
                     "kind": needed.kind,
                     "tool": needed.tool,
                     "arguments_digest": needed.arguments_digest,
+                    "arguments_size_bytes": needed.arguments_size_bytes,
                 },
             )
         return ApprovalTicket(request_id=request_id, expires_in_seconds=float(ttl_seconds))

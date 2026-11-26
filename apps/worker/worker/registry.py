@@ -24,8 +24,14 @@ from agentflow_agents import (
 )
 from agentflow_execution import ErrorType
 from agentflow_llm import LLMError, LLMProvider
-from agentflow_tools import ApprovalGrant, ToolError, ToolIdentity, ToolRequest, ToolRunner
-from agentflow_tools.runner import arguments_digest
+from agentflow_tools import (
+    ApprovalGrant,
+    ToolError,
+    ToolIdentity,
+    ToolRequest,
+    ToolRunner,
+    approval_arguments,
+)
 from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
 from worker.expressions import ExpressionError, evaluate
@@ -268,12 +274,15 @@ def make_tool_handler(runner: ToolRunner) -> NodeHandler:
         )
         try:
             if ctx.approval_request_id is None and await runner.needs_approval(request):
+                # the approver sees the complete arguments (secrets redacted); too large -> error
+                view = approval_arguments(tool, arguments)
                 raise ApprovalNeededError(
                     ApprovalNeeded(
                         kind="tool_call",
                         tool=tool,
-                        arguments=arguments,
-                        arguments_digest=arguments_digest(tool, arguments),
+                        arguments=view.shown,
+                        arguments_digest=view.digest,
+                        arguments_size_bytes=view.size_bytes,
                         context=ctx.upstream,
                     )
                 )

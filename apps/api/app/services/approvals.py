@@ -7,10 +7,12 @@ woken with a signal. The signal is only a wake-up: the workflow reads the decisi
 database, so a lost signal delays a resume but never changes an outcome.
 """
 
+import datetime as dt
 import logging
 import uuid
 from typing import Any, Protocol
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from agentflow_execution import (
@@ -65,17 +67,18 @@ class ApprovalService:
         """Newest first. Default: requests a person can still decide."""
         require(self._scope, Permission.APPROVAL_READ)
         wanted = status or ApprovalStatus.PENDING.value
+        now = self._db_now()
         after = decode_time_cursor(cursor) if cursor else None
         rows = self._requests.page(
             limit=limit,
             status=None if wanted == "all" else wanted,
             # a pending request past its expiry can no longer be decided: it is not "pending"
-            not_expired_at=self._clock() if wanted == ApprovalStatus.PENDING.value else None,
+            not_expired_at=now if wanted == ApprovalStatus.PENDING.value else None,
             after=after,
         )
         page = rows[:limit]
         return ApprovalPage(
-            items=[self._response(r) for r in page],
+            items=[self._response(r, now) for r in page],
             next_cursor=(
                 encode_time_cursor(page[-1].created_at, page[-1].id)
                 if len(rows) > limit and page
@@ -85,7 +88,7 @@ class ApprovalService:
 
     def get(self, request_id: uuid.UUID) -> ApprovalResponse:
         require(self._scope, Permission.APPROVAL_READ)
-        return self._response(self._load(request_id))
+        return self._response(self._load(request_id), self._db_now())
 
     # --- deciding ------------------------------------------------------------------------------
 
@@ -104,7 +107,7 @@ class ApprovalService:
             raise NotFoundError("approval request")
         if row.status != ApprovalStatus.PENDING.value:
             raise ApprovalConflictError("approval_already_decided")
-        now = self._clock()
+        now = self._db_now()
         if row.expires_at <= now:
             raise ApprovalConflictError("approval_expired")
         self._refuse_own_request(row)
@@ -144,7 +147,7 @@ class ApprovalService:
         if workflow_id is not None:
             self._wake(workflow_id, row.id, decision)
         self._db.refresh(row)
-        return self._response(row)
+        return self._response(row, self._db_now())
 
     def _refuse_own_request(self, row: ApprovalRequest) -> None:
         """Separation of duties: the person who started the Execution does not approve it, unless
@@ -170,10 +173,17 @@ class ApprovalService:
             raise NotFoundError("approval request")
         return row
 
-    def _response(self, row: ApprovalRequest) -> ApprovalResponse:
-        action: dict[str, Any] = redact(row.requested_action or {}, email_bodies=True)
+    def _db_now(self) -> dt.datetime:
+        """The database clock. The worker settles expiry with ``clock_timestamp()``; deciding with
+        the application clock too would answer differently at the boundary when the clocks skew."""
+        return self._db.execute(select(func.clock_timestamp())).scalar_one()
+
+    def _response(self, row: ApprovalRequest, now: dt.datetime) -> ApprovalResponse:
+        # the approver must see the complete arguments the grant binds: bodies are NOT dropped here
+        # (secrets were already redacted when the request was stored)
+        action: dict[str, Any] = redact(row.requested_action or {})
         status = ApprovalStatus(row.status)
-        if status is ApprovalStatus.PENDING and row.expires_at <= self._clock():
+        if status is ApprovalStatus.PENDING and row.expires_at <= now:
             status = ApprovalStatus.EXPIRED
         return ApprovalResponse(
             id=row.id,

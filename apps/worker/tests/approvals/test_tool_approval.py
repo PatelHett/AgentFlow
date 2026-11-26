@@ -28,6 +28,7 @@ from agentflow_tools import (
     InMemoryToolPermissions,
     ToolRegistry,
     ToolRunner,
+    arguments_digest,
 )
 from agentflow_tools.testing import MockTool, mock_tool
 from worker.registry import default_registry
@@ -159,3 +160,34 @@ async def test_a_rejected_sensitive_tool_call_never_runs(rig: Rig) -> None:
     assert rig.send.calls == []
     assert (harness.store.errors[request.execution_id] or {})["type"] == "ApprovalRejected"
     assert all(e.outcome != "succeeded" for e in rig.audit.entries)
+
+
+async def test_the_approver_is_shown_the_complete_long_arguments_with_digest_and_size(
+    rig: Rig,
+) -> None:
+    harness = rig.harness
+    body = "line of the message\n" * 1000  # 20 000 characters: far more than a preview
+    request = harness.request(send_workflow(body))
+    await harness.start(request)
+    request_id = await pending_request(harness.store, request.execution_id)
+
+    pending = harness.store.approvals[request_id]
+    shown = pending.requested_action["arguments"]
+    assert shown == {"to": "a@b.c", "body": body}  # complete, never a prefix
+    assert pending.arguments_digest == arguments_digest("mail.send", {"to": "a@b.c", "body": body})
+
+
+async def test_arguments_above_the_cap_are_refused_before_any_approval_is_requested(
+    rig: Rig,
+) -> None:
+    harness = rig.harness
+    request = harness.request(send_workflow("x" * 200_000))
+
+    with pytest.raises(WorkflowFailureError):
+        await (await harness.start(request)).result()
+
+    assert harness.store.approvals == {}  # fail closed: nobody is asked to approve what they
+    assert rig.send.calls == []  # cannot be shown in full
+    error = harness.store.errors[request.execution_id] or {}
+    assert error["type"] == "ToolDenied"
+    assert "too large to be approved" in error["message"]
