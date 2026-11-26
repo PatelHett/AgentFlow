@@ -18,8 +18,12 @@ class MockAgent[I: BaseModel, O: BaseModel]:
         self._output = output
         self._usage = usage or AgentUsage()
         self.inputs: list[I] = []
+        self.trace_ids: list[str | None] = []
 
-    async def run(self, raw_input: dict[str, Any]) -> AgentRunResult[O]:
+    async def run(
+        self, raw_input: dict[str, Any], *, trace_id: str | None = None
+    ) -> AgentRunResult[O]:
+        self.trace_ids.append(trace_id)
         try:
             self.inputs.append(self._input_schema.model_validate(raw_input))
         except ValidationError as exc:

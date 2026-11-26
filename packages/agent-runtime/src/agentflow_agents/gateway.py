@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import inspect
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
@@ -29,7 +31,9 @@ class ToolGateway(Protocol):
     async def audit(self, agent: str, record: ToolAuditRecord) -> None: ...
 
 
-ToolHandler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]
+# Async handlers run on the event loop. Synchronous handlers run in a worker thread, so a blocking
+# one cannot stop the runtime's timeouts from firing (the thread itself cannot be killed).
+ToolHandler = Callable[[dict[str, Any]], Awaitable[dict[str, Any]] | dict[str, Any]]
 
 
 class FakeToolGateway:
@@ -56,7 +60,13 @@ class FakeToolGateway:
 
     async def invoke(self, agent: str, call: ToolCall) -> dict[str, Any]:
         self.invocations.append(call)
-        return await self._handlers[call.tool](call.arguments)
+        handler = self._handlers[call.tool]
+        if inspect.iscoroutinefunction(handler):
+            return await handler(call.arguments)
+        result = await asyncio.to_thread(handler, call.arguments)
+        if inspect.isawaitable(result):
+            return await result
+        return result
 
     async def audit(self, agent: str, record: ToolAuditRecord) -> None:
         self.audit_log.append(record)

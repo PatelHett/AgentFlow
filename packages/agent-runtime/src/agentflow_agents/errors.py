@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import ValidationError
 
 from agentflow_agents.models import AgentRunState
@@ -10,6 +12,13 @@ def describe_problems(exc: ValidationError) -> str:
     return "; ".join(
         f"{'.'.join(str(p) for p in e['loc']) or '<root>'}: {e['type']}" for e in exc.errors()
     )
+
+
+def _restore(cls: type[AgentError], args: tuple[object, ...], attrs: dict[str, object]) -> Any:  # noqa: ANN401
+    error = cls.__new__(cls)
+    Exception.__init__(error, *args)
+    error.__dict__.update(attrs)
+    return error
 
 
 class AgentError(Exception):
@@ -23,6 +32,11 @@ class AgentError(Exception):
     def __init__(self, message: str, *, state: AgentRunState | None = None) -> None:
         super().__init__(message)
         self.state = state
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        # Keyword-only constructor arguments (``tool``) defeat the default Exception pickling, and
+        # errors cross process/Temporal boundaries, so rebuild from the instance attributes.
+        return (_restore, (type(self), self.args, dict(self.__dict__)))
 
 
 class AgentInputError(AgentError):
@@ -67,3 +81,7 @@ class AgentTimeoutError(AgentError):
 
 class AgentProviderError(AgentError):
     """The LLM provider failed (after its own retries)."""
+
+
+class AgentInternalError(AgentError):
+    """Something unexpected failed inside the run (never a model or tool outcome)."""
