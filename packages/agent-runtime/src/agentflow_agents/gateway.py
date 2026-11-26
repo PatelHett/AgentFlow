@@ -66,7 +66,7 @@ class FakeToolGateway:
         result = await asyncio.to_thread(handler, call.arguments)
         if inspect.isawaitable(result):
             return await result
-        return cast("dict[str, Any]", result)
+        return result
 
     async def audit(self, agent: str, record: ToolAuditRecord) -> None:
         self.audit_log.append(record)
