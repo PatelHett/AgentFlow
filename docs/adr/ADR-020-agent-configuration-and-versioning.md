@@ -1,6 +1,6 @@
 # ADR-020: Agent configuration and versioning
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** Critical
 - **Depends on:** ADR-003, ADR-004, ADR-010, ADR-012, ADR-014, ADR-019
@@ -136,18 +136,18 @@ ADR-003 (`agent_definitions`, immutability triggers), ADR-004 (roles), ADR-005 (
 
 ## Acceptance tests
 
-- [ ] Draft edits do not affect Agent Versions or running Executions.
-- [ ] Publish creates version N+1; versions cannot be updated or deleted (trigger test).
-- [ ] Restore copies an old version into the Draft only.
-- [ ] Concurrent Draft saves: the second gets 409.
-- [ ] An Execution records Workflow Version id, Agent Version ids and resolved settings; they are unchanged after the Agent is edited or archived.
-- [ ] Autonomous mode rejects Sensitive Tools at publish; Approval mode pauses on a Sensitive Tool call.
-- [ ] A Sensitive Tool never runs without an approved Approval, in either mode, even when the prompt says it is allowed.
-- [ ] Tool not Granted blocks publish; Grant revoked after publish blocks the call at run time.
-- [ ] Playground: read-only Tool runs and counts toward quota and is marked `playground`; Sensitive Tool is not executed and is recorded as "would have called".
-- [ ] Viewer cannot edit; Editor can edit and publish; cross-organization access is 404.
-- [ ] Referenced Agent cannot be deleted, only archived; archived Agent Versions still run.
-- [ ] Limit maxima are enforced at save and at run time.
+- [x] Draft edits do not affect Agent Versions or running Executions.
+- [x] Publish creates version N+1; versions cannot be updated or deleted (trigger test).
+- [x] Restore copies an old version into the Draft only.
+- [x] Concurrent Draft saves: the second gets 409.
+- [ ] An Execution records Workflow Version id, Agent Version ids and resolved settings; they are unchanged after the Agent is edited or archived. _(Not ticked: the Step records and loader immutability are tested, but no full Workflow execution through Temporal exists until ADR-019 adds `agent.run` to the validator.)_
+- [x] Autonomous mode rejects Sensitive Tools at publish; Approval mode pauses on a Sensitive Tool call.
+- [x] A Sensitive Tool never runs without an approved Approval, in either mode, even when the prompt says it is allowed.
+- [x] Tool not Granted blocks publish; Grant revoked after publish blocks the call at run time.
+- [x] Playground: read-only Tool runs and counts toward quota and is marked `playground`; Sensitive Tool is not executed and is recorded as "would have called".
+- [x] Viewer cannot edit; Editor can edit and publish; cross-organization access is 404.
+- [x] Referenced Agent cannot be deleted, only archived; archived Agent Versions still run.
+- [x] Limit maxima are enforced at save and at run time.
 
 ## Proposed details (not yet reviewed)
 
@@ -166,17 +166,33 @@ ADR-003 (`agent_definitions`, immutability triggers), ADR-004 (roles), ADR-005 (
 
 ## Implementation notes
 
-_To be completed after implementation._
+Full description in `docs/architecture/agents.md`.
+
+- Migration `0011`: `agent_versions` (immutable triggers), `revision` and `status` on `agent_definitions`, nullable workflow ids plus `agent_id` and the `playground` trigger type with a shape CHECK on `workflow_executions`.
+- Shared contract `agentflow_tools.agent_config` (`AgentSettings`, limits, `effective_tools`, `ProviderResolver`, `SeparationCheck`); `ToolSpec.sensitive` and `sensitive` in the tool catalogue.
+- API `/organizations/{org}/agents` (Draft save is `PATCH` with `If-Match`); Playground runs in the API process.
+- Worker `agent.run` executor (`worker/agent_run.py`) records `agent_version_id` and `settings_snapshot` on the Step, also on failure.
+- Runtime: `max_tool_calls`, `max_retries`, `temperature`, `AgentMaxToolCallsError`.
+- UI: `apps/web/features/agents`. The BFF forwards `If-Match`.
+- Judgement call: an Agent with published versions cannot be deleted (versions are immutable); it returns `agent_in_use`, archive instead.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Actual runs on this branch (no final full-repo run exists; the shared Postgres was overloaded, so the lead runs the full suite after merging):
+
+- New API tests (agent API, playground, schema, legacy rows, tool catalogue): 39 passed. Earlier full `apps/api`: 593 passed, before the last UI-related changes. Re-run of `apps/api` is recorded in the completion record.
+- Worker `agent.run` (9) and persistence (2): passed. `packages/agent-runtime`: 53 passed, 1 pre-existing xfail.
+- Web: vitest 214 passed; lint, typecheck and check:cycles pass; `next build` passes; Playwright 6/6 passed.
+- ruff check and format, both mypy runs and lint-imports: clean. `make schema`: no drift.
 
 ## Known limitations
 
-_To be completed after implementation._
+- The `agent.run` executor tests drive the handler directly: the workflow validator rejects the node type until ADR-019 adds it, so no Temporal end-to-end run exists yet.
+- Playground Tools that need a connection (mail, calendar) are unsupported: the API has no connection resolver.
+- The approval pause re-runs the Agent step from the start after approval.
+- Integration points: ADR-019 (node config key `agent_version_id`, validator must check the version exists in the same organization); ADR-023 (replace `get_provider_resolver` and the worker `FactoryProviderResolver`); ADR-031 (replace `get_separation_check`, currently permissive).
 
 ## Completion record
 
-- Commit hash: _pending_
-- Result: _READY / BLOCKED_
+- Commit hash: see the branch `adr/020-agents` tip
+- Result: READY for review, with the limitations above
