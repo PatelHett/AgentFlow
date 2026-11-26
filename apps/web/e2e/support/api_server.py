@@ -18,6 +18,7 @@ from types import FrameType
 
 from alembic import command
 from alembic.config import Config
+from cryptography.fernet import Fernet
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -36,6 +37,8 @@ def main() -> None:
         os.environ["AGENTFLOW_DATABASE_URL"] = throwaway.render_as_string(hide_password=False)
         os.environ["AGENTFLOW_ENVIRONMENT"] = "development"
         os.environ.setdefault("AGENTFLOW_AUTH_SIGNING_KEY", secrets.token_urlsafe(48))
+        # Storing provider API keys (ADR-023) needs an encryption key; a throwaway one for e2e.
+        os.environ["AGENTFLOW_ENCRYPTION_KEYS"] = "e2e:" + Fernet.generate_key().decode()
 
         cfg = Config(str(API_ROOT / "alembic.ini"))
         cfg.set_main_option("script_location", str(API_ROOT / "migrations"))

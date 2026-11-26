@@ -9,6 +9,7 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const API_PORT = 8100;
 const WEB_PORT = 3100;
+const FAKE_LLM_PORT = 8101; // a fake OpenAI-compatible provider (ADR-023); no network, no real key
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 export default defineConfig({
@@ -21,6 +22,13 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${String(WEB_PORT)}`, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: [
+    {
+      command: `uv run python apps/web/e2e/support/fake_llm_server.py ${String(FAKE_LLM_PORT)}`,
+      cwd: repoRoot,
+      url: `http://127.0.0.1:${String(FAKE_LLM_PORT)}/`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
     {
       command: `uv run python apps/web/e2e/support/api_server.py ${String(API_PORT)}`,
       cwd: repoRoot,
