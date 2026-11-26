@@ -89,6 +89,8 @@ second call with the same grant fails. The port's `verify` gained the `execution
 
 ## What the approver sees, expiry and exactly-once
 
+- A Sensitive Tool called by a delegate Agent (ADR-025) pauses the root Step like any other; `requested_action.delegation_chain` lists the Agent names from the root to the caller.
+
 - The request stores the tool arguments complete (credentials redacted, bodies kept, nothing
   truncated) with `arguments_digest` and `arguments_size_bytes` in `requested_action`; the grant binds
   that digest. Arguments above 64 KiB are refused before a request exists

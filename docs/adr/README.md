@@ -30,7 +30,7 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [022](ADR-022-safe-public-web-fetching.md) | Safe public web fetching | 7 – Agent Platform | High | Implemented (pending approval) |
 | [023](ADR-023-local-llm-provider.md) | Local LLM provider | 7 – Agent Platform | High | Implemented (pending approval) |
 | [024](ADR-024-dag-control-flow-semantics.md) | DAG control-flow semantics | 7 – Agent Platform | Critical | Proposed |
-| [025](ADR-025-agent-delegation.md) | Agent delegation (agent-as-tool) | 7 – Agent Platform | High | Proposed |
+| [025](ADR-025-agent-delegation.md) | Agent delegation (agent-as-tool) | 7 – Agent Platform | High | Implemented (pending approval) |
 | [026](ADR-026-memory-architecture.md) | Agent memory | 7 – Agent Platform | High | Proposed |
 | [027](ADR-027-evaluator-and-bounded-retries.md) | Evaluator and bounded retries | 7 – Agent Platform | Medium | Proposed |
 | [028](ADR-028-webhook-triggers.md) | Webhook triggers | 7 – Agent Platform | High | Implemented (pending approval) |
