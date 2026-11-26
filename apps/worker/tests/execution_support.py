@@ -16,6 +16,7 @@ from temporalio.client import Client, WorkflowHandle
 from temporalio.worker import Worker
 
 from agentflow_execution import (
+    ApprovalStatus,
     ExecutionRequest,
     ExecutionResult,
     ExecutionStatus,
@@ -24,6 +25,7 @@ from agentflow_execution import (
     workflow_id_for,
 )
 from agentflow_tools import ToolRunner
+from worker.approvals import ApprovalNeeded, ApprovalSettlement, ApprovalTicket
 from worker.errors import ExecutionNotFoundError
 from worker.registry import NodeRegistry
 from worker.runtime import build_worker
@@ -89,6 +91,24 @@ class StepRow:
 
 
 @dataclass
+class ApprovalRow:
+    id: uuid.UUID
+    execution_id: uuid.UUID
+    node_id: str
+    requested_action: dict[str, Any]
+    context: dict[str, Any]
+    ttl_seconds: int
+    tool_name: str | None = None
+    arguments_digest: str | None = None
+    status: ApprovalStatus = ApprovalStatus.PENDING
+    decided_by_id: uuid.UUID | None = None
+    comment: str | None = None
+
+
+_OPEN = (ExecutionStatus.PENDING, ExecutionStatus.RUNNING, ExecutionStatus.WAITING_APPROVAL)
+
+
+@dataclass
 class InMemoryExecutionStore:
     versions: dict[uuid.UUID, VersionDefinition] = field(default_factory=dict)
     statuses: dict[uuid.UUID, ExecutionStatus] = field(default_factory=dict)
@@ -97,6 +117,7 @@ class InMemoryExecutionStore:
     run_ids: dict[uuid.UUID, str] = field(default_factory=dict)
     steps: dict[tuple[uuid.UUID, str, int], StepRow] = field(default_factory=dict)
     finish_calls: int = 0
+    approvals: dict[uuid.UUID, ApprovalRow] = field(default_factory=dict)
 
     def add_version(
         self,
@@ -134,10 +155,13 @@ class InMemoryExecutionStore:
         error: dict[str, Any] | None,
     ) -> ExecutionStatus:
         self.finish_calls += 1
-        if self._status(execution_id) in (ExecutionStatus.PENDING, ExecutionStatus.RUNNING):
+        if self._status(execution_id) in _OPEN:
             self.statuses[execution_id] = status
             self.outputs[execution_id] = output
             self.errors[execution_id] = error
+            for request in self.approvals.values():  # nobody can decide it any more
+                if request.execution_id == execution_id and request.status is ApprovalStatus.PENDING:
+                    request.status = ApprovalStatus.EXPIRED
         return self.statuses[execution_id]
 
     def begin_step(
@@ -195,7 +219,11 @@ class InMemoryExecutionStore:
         error: dict[str, Any] | None,
     ) -> None:
         for (exec_id, step_node, _), row in self.steps.items():
-            is_open = row.status in (StepStatus.PENDING, StepStatus.RUNNING)
+            is_open = row.status in (
+                StepStatus.PENDING,
+                StepStatus.RUNNING,
+                StepStatus.WAITING_APPROVAL,
+            )
             if exec_id == execution_id and node_id in (None, step_node) and is_open:
                 row.status, row.error = status, error
 
@@ -204,6 +232,69 @@ class InMemoryExecutionStore:
     ) -> None:
         for node_id in node_ids:
             self.steps.setdefault((execution_id, node_id, 1), StepRow(StepStatus.SKIPPED))
+
+    # --- ApprovalStore port (ADR-014) ----------------------------------------------------------
+
+    def wait_step(
+        self, organization_id: uuid.UUID, execution_id: uuid.UUID, node_id: str, attempt: int
+    ) -> None:
+        self.steps[(execution_id, node_id, attempt)].status = StepStatus.WAITING_APPROVAL
+
+    def create_approval_request(
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        node_id: str,
+        needed: ApprovalNeeded,
+        ttl_seconds: int,
+    ) -> ApprovalTicket:
+        for existing in self.approvals.values():
+            if (
+                existing.execution_id == execution_id
+                and existing.node_id == node_id
+                and existing.status is ApprovalStatus.PENDING
+            ):
+                return ApprovalTicket(request_id=existing.id, expires_in_seconds=existing.ttl_seconds)
+        row = ApprovalRow(
+            id=uuid.uuid4(),
+            execution_id=execution_id,
+            node_id=node_id,
+            requested_action=needed.model_dump(include={"kind", "prompt", "tool", "arguments"}),
+            context=needed.context,
+            ttl_seconds=ttl_seconds,
+            tool_name=needed.tool,
+            arguments_digest=needed.arguments_digest,
+        )
+        self.approvals[row.id] = row
+        self.statuses[execution_id] = ExecutionStatus.WAITING_APPROVAL
+        return ApprovalTicket(request_id=row.id, expires_in_seconds=ttl_seconds)
+
+    def settle_approval(
+        self,
+        organization_id: uuid.UUID,
+        execution_id: uuid.UUID,
+        request_id: uuid.UUID,
+        *,
+        expire: bool,
+    ) -> ApprovalSettlement:
+        row = self.approvals[request_id]
+        if expire and row.status is ApprovalStatus.PENDING:
+            row.status = ApprovalStatus.EXPIRED
+        if row.status is ApprovalStatus.APPROVED and (
+            self.statuses[execution_id] is ExecutionStatus.WAITING_APPROVAL
+        ):
+            self.statuses[execution_id] = ExecutionStatus.RUNNING
+        return ApprovalSettlement(
+            status=row.status, decided_by_id=row.decided_by_id, comment=row.comment
+        )
+
+    def decide(
+        self, request_id: uuid.UUID, status: ApprovalStatus, by: uuid.UUID, comment: str | None = None
+    ) -> None:
+        """What the API does in the database when a person decides (first decision wins)."""
+        row = self.approvals[request_id]
+        if row.status is ApprovalStatus.PENDING:
+            row.status, row.decided_by_id, row.comment = status, by, comment
 
     def record_scheduled_execution(
         self,
@@ -246,6 +337,7 @@ class Harness:
     store: InMemoryExecutionStore
     registry: NodeRegistry
     task_queue: str
+    env: Any = None  # the time-skipping environment, when the test needs to skip time
 
     def request(
         self,
@@ -289,8 +381,11 @@ async def running_worker(
     store: InMemoryExecutionStore,
     registry: NodeRegistry,
     tools: ToolRunner | None = None,
+    approval_ttl_seconds: int = 86400,
 ) -> AsyncIterator[Harness]:
     task_queue = f"test-{uuid.uuid4().hex}"
-    worker: Worker = build_worker(client, task_queue, store, registry, tools)
+    worker: Worker = build_worker(
+        client, task_queue, store, registry, tools, approval_ttl_seconds
+    )
     async with worker:
         yield Harness(client, store, registry, task_queue)

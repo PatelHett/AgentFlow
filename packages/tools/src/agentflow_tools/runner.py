@@ -79,6 +79,13 @@ class ToolRunner:
             await self.record(request, "replayed" if replayed else "succeeded", started)
         return result
 
+    async def needs_approval(self, request: ToolRequest) -> bool:
+        """Whether this exact call is a sensitive side effect that needs a person's approval.
+        Raises like ``run`` for an unknown tool, a missing grant or invalid arguments."""
+        spec = self.registry.get(request.tool)
+        await self._authorize(request)
+        return spec.needs_approval(self._validate_input(spec, request.arguments))
+
     async def authorize(self, request: ToolRequest) -> None:
         """Raise unless the tool exists and the organization and execution may use it."""
         self.registry.get(request.tool)
@@ -149,7 +156,11 @@ class ToolRunner:
         grant = request.approval
         digest = arguments_digest(spec.name, request.arguments)
         if grant is None or not await self.approvals.verify(
-            request.identity.organization_id, grant, spec.name, digest
+            request.identity.organization_id,
+            grant,
+            spec.name,
+            digest,
+            request.identity.execution_id,
         ):
             raise ApprovalRequiredError(f"tool {spec.name!r} needs an approval for this action")
 

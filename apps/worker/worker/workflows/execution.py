@@ -6,6 +6,7 @@ results, which Temporal records in history and replays.
 """
 
 import asyncio
+import uuid
 from datetime import timedelta
 from typing import Any
 
@@ -17,9 +18,11 @@ from temporalio.exceptions import TimeoutError as TemporalTimeoutError
 
 with workflow.unsafe.imports_passed_through():
     from agentflow_execution import (
+        APPROVAL_SIGNAL,
         SIGNAL_NAME,
         STATUS_QUERY_NAME,
         WORKFLOW_NAME,
+        ApprovalStatus,
         ErrorType,
         ExecutionRequest,
         ExecutionResult,
@@ -27,6 +30,13 @@ with workflow.unsafe.imports_passed_through():
         SignalMessage,
     )
     from worker.activities import execution as acts
+    from worker.approvals import (
+        ApprovalNeeded,
+        ApprovalSettlement,
+        ApprovalTicket,
+        RequestApprovalInput,
+        SettleApprovalInput,
+    )
     from worker.messages import (
         BeginInput,
         CloseStepsInput,
@@ -49,6 +59,9 @@ STATE_RETRY = RetryPolicy(
     non_retryable_error_types=[ErrorType.EXECUTION_NOT_FOUND.value],
 )
 STATE_TIMEOUT = timedelta(seconds=30)
+# While waiting for a person, re-read the request this often even without a signal, so a lost
+# signal delays a resume by at most this long (the signal itself is only a fast wake-up).
+APPROVAL_RECHECK_SECONDS = 300.0
 
 
 class NodeFailedError(Exception):
@@ -63,6 +76,7 @@ class ExecutionWorkflow:
     def __init__(self) -> None:
         self._status = ExecutionStatus.PENDING
         self._signals: dict[str, SignalMessage] = {}  # by signal_id: redelivery is a no-op
+        self._decided: set[str] = set()  # approval request ids a decision signal arrived for
 
     @workflow.query(name=STATUS_QUERY_NAME)
     def execution_state(self) -> str:
@@ -72,6 +86,10 @@ class ExecutionWorkflow:
     def deliver_signal(self, message: SignalMessage) -> None:
         """Generic signal intake. Approval semantics (ADR-014) are layered on top of this."""
         self._signals.setdefault(message.signal_id, message)
+        if message.name == APPROVAL_SIGNAL:
+            request_id = message.payload.get("request_id")
+            if isinstance(request_id, str):
+                self._decided.add(request_id)  # a wake-up only: the decision is read from the DB
 
     @workflow.run
     async def run(self, request: ExecutionRequest) -> ExecutionResult:
@@ -172,10 +190,103 @@ class ExecutionWorkflow:
         trigger_input: dict[str, Any],
         upstream: dict[str, dict[str, Any]],
     ) -> NodeOutcome:
+        outcome = await self._call_node(ref, node, trigger_input, upstream, None)
+        if outcome.approval is None:
+            return outcome
+        request_id = await self._await_approval(ref, node, outcome.approval)
+        outcome = await self._call_node(ref, node, trigger_input, upstream, request_id)
+        if outcome.approval is not None:  # approved, yet the node still wants an approval
+            raise NodeFailedError(
+                node.id,
+                {
+                    "type": ErrorType.TOOL_DENIED.value,
+                    "message": "the approval did not cover this operation",
+                },
+            )
+        return outcome
+
+    async def _await_approval(
+        self, ref: ExecutionRef, node: PlanNode, needed: ApprovalNeeded
+    ) -> uuid.UUID:
+        """Create the request, then wait for the signal or the expiry timer. The database decides:
+        after every wake-up the request is read back, so a signal is never trusted on its own."""
+        ticket = await workflow.execute_activity(
+            acts.REQUEST_APPROVAL,
+            RequestApprovalInput(
+                organization_id=ref.organization_id,
+                execution_id=ref.execution_id,
+                node_id=node.id,
+                needed=needed,
+            ),
+            result_type=ApprovalTicket,
+            start_to_close_timeout=STATE_TIMEOUT,
+            retry_policy=STATE_RETRY,
+        )
+        self._status = ExecutionStatus.WAITING_APPROVAL
+        key = str(ticket.request_id)
+        deadline = workflow.time() + ticket.expires_in_seconds
+        while True:
+            remaining = deadline - workflow.time()
+            if remaining > 0:
+                try:
+                    await workflow.wait_condition(
+                        lambda: key in self._decided,
+                        timeout=min(remaining, APPROVAL_RECHECK_SECONDS),
+                    )
+                except TimeoutError:
+                    pass
+            self._decided.discard(key)
+            settled: ApprovalSettlement = await workflow.execute_activity(
+                acts.SETTLE_APPROVAL,
+                SettleApprovalInput(
+                    organization_id=ref.organization_id,
+                    execution_id=ref.execution_id,
+                    request_id=ticket.request_id,
+                    expire=deadline - workflow.time() <= 0,
+                ),
+                result_type=ApprovalSettlement,
+                start_to_close_timeout=STATE_TIMEOUT,
+                retry_policy=STATE_RETRY,
+            )
+            if settled.status is not ApprovalStatus.PENDING:
+                break
+        self._status = ExecutionStatus.RUNNING
+        if settled.status is ApprovalStatus.REJECTED:
+            raise NodeFailedError(
+                node.id,
+                {
+                    "type": ErrorType.APPROVAL_REJECTED.value,
+                    "message": "a person rejected the approval request",
+                },
+            )
+        if settled.status is not ApprovalStatus.APPROVED:
+            raise NodeFailedError(
+                node.id,
+                {
+                    "type": ErrorType.APPROVAL_EXPIRED.value,
+                    "message": "the approval request expired before anyone decided",
+                },
+            )
+        return ticket.request_id
+
+    async def _call_node(
+        self,
+        ref: ExecutionRef,
+        node: PlanNode,
+        trigger_input: dict[str, Any],
+        upstream: dict[str, dict[str, Any]],
+        approval_request_id: uuid.UUID | None,
+    ) -> NodeOutcome:
         try:
             outcome: NodeOutcome = await workflow.execute_activity(
                 acts.EXECUTE_NODE,
-                NodeRunInput(ref=ref, node=node, trigger_input=trigger_input, upstream=upstream),
+                NodeRunInput(
+                    ref=ref,
+                    node=node,
+                    trigger_input=trigger_input,
+                    upstream=upstream,
+                    approval_request_id=approval_request_id,
+                ),
                 result_type=NodeOutcome,
                 start_to_close_timeout=(
                     timedelta(seconds=node.timeout_seconds)

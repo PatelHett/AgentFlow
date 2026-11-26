@@ -243,7 +243,12 @@ class _Verifier:
         self.approved = approved  # token -> arguments digest it was issued for
 
     async def verify(
-        self, organization_id: uuid.UUID, grant: ApprovalGrant, tool: str, arguments_digest: str
+        self,
+        organization_id: uuid.UUID,
+        grant: ApprovalGrant,
+        tool: str,
+        arguments_digest: str,
+        execution_id: uuid.UUID | None,
     ) -> bool:
         return self.approved.get(grant.token) == arguments_digest
 
