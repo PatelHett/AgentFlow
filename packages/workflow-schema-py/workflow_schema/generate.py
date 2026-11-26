@@ -13,10 +13,18 @@ from typing import Any
 from pydantic.json_schema import models_json_schema
 
 from workflow_schema.models import WorkflowGraph, WorkflowVersion
+from workflow_schema.ports import PORT_CONTRACTS, PortContract
 from workflow_schema.validation_report import ValidationReport
 
 SCHEMA_PATH = (
     Path(__file__).resolve().parents[2] / "workflow-schema" / "schema" / "workflow.schema.json"
+)
+PORT_CONTRACTS_TS_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "workflow-schema"
+    / "src"
+    / "generated"
+    / "port-contracts.ts"
 )
 SCHEMA_ID = "urn:agentflow:schema:workflow:1.0"
 
@@ -60,13 +68,55 @@ def render() -> str:
     return json.dumps(build_schema(), indent=2, sort_keys=True) + "\n"
 
 
+def _ts_ports(contract: PortContract, side: str) -> str:
+    fields = contract.inputs if side == "inputs" else contract.outputs
+    items = ", ".join(
+        f'{{ name: "{p.name}", type: "{p.type.value}", required: {str(p.required).lower()} }}'
+        for p in fields
+    )
+    return f"[{items}]"
+
+
+def render_port_contracts_ts() -> str:
+    """The canonical port contracts (``ports.py``) as a typed TypeScript constant for the editor."""
+    lines = [
+        "/* GENERATED from workflow_schema/ports.py by `python -m workflow_schema.generate`. */",
+        "/* Do not edit. */",
+        'import type { DataType } from "./workflow";',
+        "",
+        "export interface PortContractField {",
+        "  name: string;",
+        "  type: DataType;",
+        "  required: boolean;",
+        "}",
+        "",
+        "export interface PortContract {",
+        "  inputs: PortContractField[];",
+        "  outputs: PortContractField[];",
+        "}",
+        "",
+        "export const PORT_CONTRACTS = {",
+    ]
+    for node_type, contract in PORT_CONTRACTS.items():
+        lines.append(
+            f'  "{node_type}": {{ inputs: {_ts_ports(contract, "inputs")}, '
+            f'outputs: {_ts_ports(contract, "outputs")} }},'
+        )
+    lines += ["} as const satisfies Record<string, PortContract>;", ""]
+    return "\n".join(lines)
+
+
 def main(argv: list[str]) -> int:
     if "--check" in argv:
         if SCHEMA_PATH.read_text() != render():
             sys.stderr.write("workflow.schema.json is stale: run `make schema`\n")
             return 1
+        if PORT_CONTRACTS_TS_PATH.read_text() != render_port_contracts_ts():
+            sys.stderr.write("port-contracts.ts is stale: run `make schema`\n")
+            return 1
         return 0
     SCHEMA_PATH.write_text(render())
+    PORT_CONTRACTS_TS_PATH.write_text(render_port_contracts_ts())
     return 0
 
 

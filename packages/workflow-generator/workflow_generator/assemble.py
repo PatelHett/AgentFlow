@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from workflow_generator.errors import InvalidModelOutputError
 from workflow_generator.registry import NODE_SPECS
 from workflow_generator.schemas import ModelNode, ModelOutput
+from workflow_schema.ports import PortContract, port_contract
 
 X_STEP = 280
 Y_STEP = 140
@@ -68,15 +69,15 @@ def assemble_graph(
         spec = NODE_SPECS[node.type]
         row = rows.get(depth[node.id], 0)
         rows[depth[node.id]] = row + 1
-        is_trigger = node.type.startswith("trigger.")
+        contract = port_contract(node.type)
         nodes.append(
             {
                 "id": node.id,
                 "type": node.type,
                 "category": spec.category.value,
                 "config": _config(node, allowed_tools),
-                "inputs": [] if is_trigger else [_port("payload", "any")],
-                "outputs": [_port("payload", "object" if is_trigger else "any")],
+                "inputs": _ports(contract, "inputs"),
+                "outputs": _ports(contract, "outputs"),
                 "metadata": {
                     "label": node.label,
                     "description": node.explanation,
@@ -101,5 +102,7 @@ def assemble_graph(
     return {"schema_version": "1.0", "nodes": nodes, "edges": edges}
 
 
-def _port(name: str, type_: str) -> dict[str, Any]:
-    return {"name": name, "type": type_, "required": True}
+def _ports(contract: PortContract, side: str) -> list[dict[str, Any]]:
+    """Ports come from the canonical contract (``workflow_schema.ports``), never from the model."""
+    fields = contract.inputs if side == "inputs" else contract.outputs
+    return [p.model_dump(mode="json") for p in fields]

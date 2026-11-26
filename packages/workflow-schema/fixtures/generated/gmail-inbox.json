@@ -1,0 +1,33 @@
+{
+  "edges": [],
+  "nodes": [
+    {
+      "category": "trigger",
+      "config": {},
+      "execution": {
+        "max_attempts": 1,
+        "retry_backoff_seconds": 0,
+        "timeout_seconds": null
+      },
+      "id": "n0",
+      "inputs": [],
+      "metadata": {
+        "description": "Performs step 0.",
+        "label": "Step 0",
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "outputs": [
+        {
+          "name": "payload",
+          "required": true,
+          "type": "object"
+        }
+      ],
+      "type": "trigger.manual"
+    }
+  ],
+  "schema_version": "1.0"
+}
