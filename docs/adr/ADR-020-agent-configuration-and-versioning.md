@@ -180,7 +180,7 @@ Full description in `docs/architecture/agents.md`.
 
 Actual runs on this branch (no final full-repo run exists; the shared Postgres was overloaded, so the lead runs the full suite after merging):
 
-- New API tests (agent API, playground, schema, legacy rows, tool catalogue): 39 passed. Earlier full `apps/api`: 593 passed, before the last UI-related changes. Re-run of `apps/api` is recorded in the completion record.
+- New API tests (agent API, playground, schema, legacy rows, tool catalogue): 39 passed. Earlier full `apps/api`: 593 passed, before the last UI-related changes. Final `uv run pytest apps/api` on the finished branch: 601 passed.
 - Worker `agent.run` (9) and persistence (2): passed. `packages/agent-runtime`: 53 passed, 1 pre-existing xfail.
 - Web: vitest 214 passed; lint, typecheck and check:cycles pass; `next build` passes; Playwright 6/6 passed.
 - ruff check and format, both mypy runs and lint-imports: clean. `make schema`: no drift.
