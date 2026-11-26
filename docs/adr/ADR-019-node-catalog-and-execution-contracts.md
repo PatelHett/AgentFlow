@@ -195,5 +195,5 @@ Run on branch `adr/019-node-catalog` (shared Postgres :5433, Temporal time-skipp
 
 ## Completion record
 
-- Commit hash: COMMIT_PLACEHOLDER
+- Commit hash: d2aaa00 (implementation and docs; a later commit only records this hash)
 - Result: READY
