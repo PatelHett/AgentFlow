@@ -206,16 +206,35 @@ services:
       AGENTFLOW_GOOGLE_CLIENT_ID: ${AGENTFLOW_GOOGLE_CLIENT_ID:-}
       AGENTFLOW_GOOGLE_CLIENT_SECRET: ${AGENTFLOW_GOOGLE_CLIENT_SECRET:-}
       AGENTFLOW_HTTP_ALLOWED_HOSTS: ${AGENTFLOW_HTTP_ALLOWED_HOSTS:-}
+      AGENTFLOW_SEARCH_PROVIDER: ${AGENTFLOW_SEARCH_PROVIDER:-searxng}
+      AGENTFLOW_SEARXNG_URL: http://searxng:8080
+      AGENTFLOW_SEARCH_CACHE_ENABLED: ${AGENTFLOW_SEARCH_CACHE_ENABLED:-true}
+      AGENTFLOW_REDIS_URL: redis://redis:6379/0
     secrets:
       - source: agentflow_database_url
         target: agentflow_database_url
       - source: agentflow_encryption_keys
         target: agentflow_encryption_keys
     tmpfs: *tmp
-    networks: [default, data]
+    networks: [default, data, search]
     depends_on:
       migrate:
         condition: service_completed_successfully
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512m, pids: 256 }
+
+  # Opt-in web search (ADR-021): `COMPOSE_PROFILES=search make up-prod`. Never published, and on
+  # its own network with the worker only (it needs internet egress, so it is not `internal`, but it
+  # cannot reach Postgres, Redis or Temporal). SEARXNG_SECRET comes from .env.prod.
+  searxng:
+    <<: *hardened
+    image: searxng/searxng:2026.11.17-b99cf7496@sha256:0b9f3ddd85efc8df189e6543d65702abfa8f3ed1c32229a53f7707cd12b554ef
+    user: "977:977"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777
+      - /var/cache/searxng:rw,noexec,nosuid,nodev,size=64m,uid=977,gid=977
+    networks: [search]
     deploy:
       resources:
         limits: { cpus: "1.0", memory: 512m, pids: 256 }
@@ -253,6 +272,8 @@ services:
         limits: { cpus: "0.5", memory: 128m, pids: 256 }
 
 networks:
+  # Search engine egress for SearXNG only (ADR-021); shared with the worker, nothing else.
+  search: {}
   # No route to the outside world: databases and Temporal cannot be reached from or call out to
   # the internet. api and worker are also on `default` (egress for LLM and HTTP tools).
   data:
