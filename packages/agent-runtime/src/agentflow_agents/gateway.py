@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 from collections.abc import Awaitable, Callable
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -62,11 +62,11 @@ class FakeToolGateway:
         self.invocations.append(call)
         handler = self._handlers[call.tool]
         if inspect.iscoroutinefunction(handler):
-            return await handler(call.arguments)
+            return cast("dict[str, Any]", await handler(call.arguments))
         result = await asyncio.to_thread(handler, call.arguments)
         if inspect.isawaitable(result):
             return await result
-        return result
+        return cast("dict[str, Any]", result)
 
     async def audit(self, agent: str, record: ToolAuditRecord) -> None:
         self.audit_log.append(record)

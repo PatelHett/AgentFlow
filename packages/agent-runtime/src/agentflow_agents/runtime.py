@@ -7,6 +7,7 @@ import re
 import unicodedata
 from typing import Any, Literal, TypedDict
 
+from langchain_core.runnables import RunnableConfig
 from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ValidationError
@@ -207,7 +208,7 @@ class Agent[I: BaseModel, O: BaseModel]:
         }
         # Each iteration is two supersteps (reason, act); leave headroom so max_iterations, not the
         # framework default, is what ends a looping run.
-        limits = {"recursion_limit": 2 * self._config.max_iterations + 5}
+        limits: RunnableConfig = {"recursion_limit": 2 * self._config.max_iterations + 5}
         try:
             async with asyncio.timeout(self._config.timeout_seconds):
                 final = await graph.compile().ainvoke(initial, limits)
