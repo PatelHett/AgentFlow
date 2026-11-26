@@ -95,6 +95,7 @@ async def stream_events(
     sleep: Sleep,
     interval: float,
     max_seconds: float,
+    on_close: Callable[[], None] | None = None,
 ) -> AsyncIterator[str]:
     def poll(cursor: int) -> tuple[str | None, list[EventResponse]]:
         with open_session() as session:
@@ -104,6 +105,21 @@ async def stream_events(
             rows = ExecutionEventRepository(session, scope).after(execution_id, cursor, limit=BATCH)
             return status, [event_response(r) for r in rows[:BATCH]]
 
+    try:
+        async for chunk in _tail(poll, after_seq, sleep, interval, max_seconds):
+            yield chunk
+    finally:
+        if on_close is not None:
+            on_close()  # frees the concurrency slot, also when the client disconnects
+
+
+async def _tail(
+    poll: Callable[[int], tuple[str | None, list[EventResponse]]],
+    after_seq: int,
+    sleep: Sleep,
+    interval: float,
+    max_seconds: float,
+) -> AsyncIterator[str]:
     cursor = after_seq
     started = time.monotonic()
     idle = 0.0

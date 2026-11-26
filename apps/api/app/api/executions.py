@@ -41,7 +41,10 @@ from app.services.execution_stream import (
     stream_events,
 )
 from app.services.executions import ExecutionDispatcher, ExecutionService
+from app.services.stream_leases import acquire_stream_slot, release_stream_slot
 from app.services.stream_tokens import StreamTokenSigner
+
+STREAM_SLOT_GRACE = 30  # seconds past stream_max_seconds before a lost slot frees itself
 
 # Every route echoes the request's trace id in the X-Trace-Id response header.
 router = APIRouter(
@@ -208,15 +211,34 @@ def stream_execution(
 
     Authenticate with ``?stream_token=`` (browsers) or a bearer access token (other clients).
     """
+    jti: str | None = None
     if stream_token is not None:
         claims = _signer(settings).verify(stream_token, now=clock())
         check_claims(claims, organization_id, execution_id)
         user_id = claims.user_id
+        jti = claims.jti
     elif credentials is not None:
         user_id = auth.authenticate(credentials.credentials).user_id
     else:
         raise AuthenticationError("missing stream token")
     scope = open_stream_scope(session, user_id, organization_id, execution_id)
+    now = clock()
+    slot = acquire_stream_slot(
+        session,
+        organization_id=organization_id,
+        user_id=user_id,
+        execution_id=execution_id,
+        now=now,
+        expires_at=now + dt.timedelta(seconds=settings.stream_max_seconds + STREAM_SLOT_GRACE),
+        jti=jti,
+        max_per_user=settings.stream_max_per_user,
+        max_per_org=settings.stream_max_per_org,
+    )
+
+    def release() -> None:
+        with open_session() as closing:
+            release_stream_slot(closing, slot, clock())
+
     events = stream_events(
         open_session,
         scope,
@@ -225,6 +247,7 @@ def stream_execution(
         sleep=sleep,
         interval=settings.stream_poll_interval_seconds,
         max_seconds=settings.stream_max_seconds,
+        on_close=release,
     )
     return StreamingResponse(
         events,
