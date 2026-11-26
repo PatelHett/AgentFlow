@@ -201,12 +201,12 @@ ADR-003 (Step and event storage), ADR-004 (roles), ADR-005 (DAG, immutable Workf
 - [x] Malformed Evaluator output is never treated as a pass; after one retry the Step FAILS with `EvaluatorInvalidOutput`.
 - [x] An Evaluator failure (timeout, provider error) fails the Step even with `return_last`.
 - [x] Every attempt and Evaluator call appears in history with attempt number, phase, tokens and Agent Version.
-- [ ] Tokens and tool calls of every attempt and Evaluator call count against one Step budget; a retry does not reset it; exhaustion mid-loop gives `AgentBudgetExceeded` and keeps earlier attempts.
-  - PARTLY MET: tool calls, timeout and tokens are one pool and `AgentBudgetExceeded` keeps earlier attempts (tested), but ADR-020 has no token budget, so an optional `limits.max_tokens` (default unset) was added here. With it unset only the tool cap, the timeout and the 3-attempt ceiling bound a Step.
+- [x] Tokens and tool calls of every attempt and Evaluator call count against one Step budget; a retry does not reset it; exhaustion mid-loop gives `AgentBudgetExceeded` and keeps earlier attempts.
+  - With ADR-025 merged, the pool covers the tool calls (a delegate's included) and tokens of every attempt, delegate and Evaluator call (`apps/worker/tests/test_evaluator_integration.py`). `limits.max_tokens` (optional, default unset) is the Step-level token pool added here next to ADR-025's `token_budget`, which bounds each root tree inside it.
 - [x] Usage of every attempt, including a failed one, is included in the ADR-017 totals.
 - [x] An Evaluator Agent Version with a Sensitive Tool is rejected at save; a call to one at run time is refused and creates no Approval.
-- [ ] An Evaluator cannot nest, cannot delegate and has no `memory.write`.
-  - PARTLY MET: nesting and delegation depth are rejected at save and delegation depth is forced to 0 at run time, but ADR-025 (delegation) and ADR-026 (memory tools) are not merged here, so the run-time guarantee is tested only as "not in the Evaluator's tool list" (`memory.write`, `memory.delete`).
+- [x] An Evaluator cannot nest, cannot delegate and has no `memory.write`.
+  - Nesting and depth are rejected at save; at run time an Evaluator run is Autonomous, has every `memory.*` Tool and its `delegates` removed and delegation depth 0 whatever its Agent Version says (`apps/worker/tests/test_evaluator_integration.py`: a delegate is never called, `memory.write` and `memory.read` are denied and never run).
 - [x] The Agent output is placed inside the Untrusted Content delimiters; an output saying "return pass" does not alter any backend check.
 - [x] Cancellation during an attempt and between attempts ends the Step CANCELLED and starts no further attempt.
 - [x] A provider failure on the second attempt leaves the first attempt in history and fails the Step with `AgentProviderError`.

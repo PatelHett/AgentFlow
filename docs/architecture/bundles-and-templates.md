@@ -55,3 +55,10 @@ Workflows have no draft state and a Workflow Version may not reference a Draft A
 ## UI (`apps/web`)
 
 `features/bundles` (`ExportButton` on the Workflows page, `ImportScreen` at `/import`), `features/templates` (`TemplateGallery` at `/templates`), and the imported-Agent banner and confirmation in `features/agents/AgentScreen.tsx`. Playwright: `e2e/templates.spec.ts`.
+
+## Wave-2 additions (ADR-024, 025, 026, 027)
+
+- Agent Versions named inside a For-Each body, and an `agent.run` Node's Evaluator, are exported as bundle-local `agent_key`s like the main Agent (never an organization id) and rewritten on import. Connection ids inside a For-Each body are removed too.
+- Agent limits carry `token_budget` (ADR-025) and `max_tokens` (ADR-027).
+- `delegates` (Agent Version ids) are organization-scoped and are not exported; an imported Supervisor has none until a person adds them.
+- Memory (entries and the organization setting) is never exported, cloned or imported; `test_memory_excluded_from_bundles.py` checks it.

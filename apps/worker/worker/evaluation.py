@@ -169,6 +169,17 @@ class _Usage:
         }
 
 
+def tool_call_count(calls: Any) -> int:  # noqa: ANN401 - JSON value
+    """Tool calls of an attempt including those its delegates made (ADR-025: one pool)."""
+    total = 0
+    for entry in calls if isinstance(calls, list) else []:
+        total += 1
+        delegate = entry.get("delegate") if isinstance(entry, dict) else None
+        if isinstance(delegate, dict):
+            total += tool_call_count(delegate.get("tool_calls"))
+    return total
+
+
 def _count(value: Any) -> int:  # noqa: ANN401 - JSON value
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
@@ -271,7 +282,8 @@ class _Loop:
         self._usage.add(details)
         self._tool_calls += record["tool_calls"]
         self._budget.charge(
-            record["prompt_tokens"] + record["completion_tokens"], len(record["tool_calls"])
+            record["prompt_tokens"] + record["completion_tokens"],
+            tool_call_count(record["tool_calls"]),
         )
         return record
 
@@ -282,7 +294,7 @@ class _Loop:
             self._tool_calls += record.get("tool_calls", [])
             self._budget.charge(
                 _count(record.get("prompt_tokens")) + _count(record.get("completion_tokens")),
-                len(record.get("tool_calls", [])),
+                tool_call_count(record.get("tool_calls", [])),
             )
         return record
 

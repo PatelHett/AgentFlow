@@ -39,7 +39,7 @@ Stack: Next.js + TypeScript + React Flow, Python + FastAPI + SQLAlchemy + Alembi
 | Automation and operations | 015–017 | Cron schedules with time zones and daylight saving, live execution history and cost tracking, usage quotas and billing with signed webhooks             |
 | Local AWS                 | (extra) | A local AWS emulator (S3, Secrets Manager, SNS, SES) and database backups to local S3, guarded so it can never touch real AWS by accident               |
 
-In progress or pending: **ADR-014** human approvals (being built), **ADR-018** Docker-only production setup. **ADR-019 to 032** (reusable node catalog, configurable agents, web search, local model, control flow, delegation, memory, webhooks, templates, export and import, untrusted-content policy, execution timeline) are being written as documents; no code yet.
+In progress or pending: **ADR-014** human approvals (being built), **ADR-018** Docker-only production setup. **ADR-019 to 032** (reusable node catalog, configurable agents, web search, local model, control flow, delegation, memory, evaluator, webhooks, templates, export and import, untrusted-content policy, execution timeline) are built and marked "Implemented (pending approval)" in `docs/adr/README.md`, awaiting review. Bundles carry no memory and no delegates (those reference organization-scoped ids); an Agent's Evaluator is exported as a bundle key like its main Agent.
 
 ## What you can do today
 
@@ -73,7 +73,7 @@ At the last full check of the merged code: about 817 Python tests (including rea
 ## Roadmap
 
 1. Finish ADR-014 (approvals) and ADR-018 (Docker-only production hardening, CI definition, backups, runbooks).
-2. Agent platform (ADR-019 to 032), in groups: node catalog and configurable agents; web search (self-hosted SearXNG), safe web fetching, local model (Ollama), untrusted-content policy; control flow (branch, parallel, bounded loops) with an execution timeline; delegation, memory, evaluator; webhooks, templates, export and import.
+2. Review and approve the Agent platform (ADR-019 to 032), built in groups: node catalog and configurable agents; web search (self-hosted SearXNG), safe web fetching, local model (Ollama), untrusted-content policy; control flow (branch, parallel, bounded loops) with an execution timeline; delegation, memory, evaluator; webhooks, templates, export and import.
 3. Deferred ideas: MCP integration, social-media, data-analysis, document, meeting and developer agents.
 
 ## Where review or help is most useful

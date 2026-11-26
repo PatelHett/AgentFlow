@@ -45,6 +45,7 @@ from app.services.bundle_check import (
 )
 from app.services.bundle_format import (
     BundleError,
+    agent_refs,
     bundle_hash,
     check_limits,
     derive_tools,
@@ -130,30 +131,32 @@ def build_bundle(
     keys: dict[str, str] = {}
     agents: list[dict[str, Any]] = []
     for node in nodes_of(stripped):
-        config = node["config"]
-        if node.get("type") != "agent.run":
-            continue
-        version_id = config.pop("agent_version_id")
-        if version_id not in keys:
-            row = agent_versions.get(version_id)
-            if row is None:
-                raise BundleError(
-                    422,
-                    "bundle_validation_failed",
-                    "an Agent Version of this Workflow is not available",
-                    issues=[
-                        BundleIssue(
-                            code="UNKNOWN_AGENT_VERSION",
-                            severity="error",
-                            message=f"Node {node.get('id')!r} references an unknown Agent Version.",
-                            node_id=str(node.get("id")),
-                            suggested_resolution="Select an Agent Version of this organization.",
-                        )
-                    ],
-                )
-            keys[version_id] = agent_key_for(str(row.config.get("name", "agent")), taken)
-            agents.append(_agent_entry(keys[version_id], row.config))
-        config["agent_key"] = keys[version_id]
+        for ref in agent_refs(node):
+            version_id = ref.pop("agent_version_id")
+            if version_id not in keys:
+                row = agent_versions.get(version_id)
+                if row is None:
+                    raise BundleError(
+                        422,
+                        "bundle_validation_failed",
+                        "an Agent Version of this Workflow is not available",
+                        issues=[
+                            BundleIssue(
+                                code="UNKNOWN_AGENT_VERSION",
+                                severity="error",
+                                message=(
+                                    f"Node {node.get('id')!r} references an unknown Agent Version."
+                                ),
+                                node_id=str(node.get("id")),
+                                suggested_resolution=(
+                                    "Select an Agent Version of this organization."
+                                ),
+                            )
+                        ],
+                    )
+                keys[version_id] = agent_key_for(str(row.config.get("name", "agent")), taken)
+                agents.append(_agent_entry(keys[version_id], row.config))
+            ref["agent_key"] = keys[version_id]
     unsealed: dict[str, Any] = {
         "bundle_schema_version": BUNDLE_SCHEMA_VERSION,
         "workflow": {"name": name, "description": description, "definition": stripped},
@@ -199,10 +202,9 @@ class BundleExporter:
     def agent_versions_of(self, definition: dict[str, Any]) -> dict[str, AgentVersion]:
         ids: list[uuid.UUID] = []
         for node in nodes_of(definition):
-            config = node.get("config")
-            if node.get("type") == "agent.run" and isinstance(config, dict):
+            for ref in agent_refs(node):
                 try:
-                    ids.append(uuid.UUID(str(config.get("agent_version_id"))))
+                    ids.append(uuid.UUID(str(ref.get("agent_version_id"))))
                 except ValueError:
                     continue
         return {str(r.id): r for r in self._agent_versions.by_ids(ids)}

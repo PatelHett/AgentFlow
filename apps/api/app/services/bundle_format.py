@@ -195,8 +195,25 @@ def check_integrity(bundle: Mapping[str, Any]) -> None:
 
 
 def nodes_of(definition: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Every Node, including those inside a For-Each body (ADR-024), as the same dict objects."""
     raw = definition.get("nodes")
-    return [n for n in raw if isinstance(n, dict)] if isinstance(raw, list) else []
+    found = [n for n in raw if isinstance(n, dict)] if isinstance(raw, list) else []
+    for node in list(found):
+        config = node.get("config")
+        body = config.get("body") if isinstance(config, dict) else None
+        if node.get("type") == "control.for_each" and isinstance(body, dict):
+            found.extend(nodes_of(body))
+    return found
+
+
+def agent_refs(node: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The dicts of an ``agent.run`` Node that name an Agent Version: its config and, when it has
+    one, its Evaluator (ADR-027)."""
+    config = node.get("config")
+    if node.get("type") != "agent.run" or not isinstance(config, dict):
+        return []
+    evaluator = config.get("evaluator")
+    return [config, evaluator] if isinstance(evaluator, dict) else [config]
 
 
 def derive_tools(bundle: Mapping[str, Any]) -> list[str]:

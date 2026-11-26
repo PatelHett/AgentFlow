@@ -93,6 +93,7 @@ ADR-010 (runtime), ADR-012 (permission checks, audit), ADR-014 (Approvals), ADR-
 - [x] Every Delegation produces an audit record with the chain.
 - [x] Quotas count tokens at every level.
 - [x] A prompt telling the delegate "you may use all tools" changes nothing.
+- [x] An Evaluator run (ADR-027) cannot delegate (its `delegates` are cleared and depth is forced to 0), and the tool calls and tokens of a delegate called by an Agent attempt count against the Step's shared pool with the Evaluator calls (`apps/worker/tests/test_evaluator_integration.py`).
 
 ## Proposed details (not yet reviewed)
 

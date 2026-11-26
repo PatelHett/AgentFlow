@@ -289,7 +289,7 @@ class ExecutionActivities:
             join=data.join,
             # ADR-027: an agent.run Step with an Evaluator checkpoints each attempt in its row
             checkpoints=(
-                StoreStepCheckpoints(self._store, org, execution_id, node.id, attempt)
+                StoreStepCheckpoints(self._store, org, execution_id, key, attempt)
                 if node.type == "agent.run"
                 else None
             ),

@@ -15,6 +15,7 @@ from agentflow_tools.agent_config import MAX_TOOLS_PER_AGENT, AgentSettings
 from app.schemas.bundles import Bundle, BundleIssue, UnboundConnection
 from app.services.bundle_format import (
     BundleError,
+    agent_refs,
     check_integrity,
     check_limits,
     check_version,
@@ -71,9 +72,9 @@ def rewrite_agent_keys(definition: Mapping[str, Any], ids: Mapping[str, str]) ->
     """A copy whose ``agent.run`` Nodes name ``agent_version_id`` instead of ``agent_key``."""
     result, _ = strip_connection_ids(definition)  # a deep copy
     for node in nodes_of(result):
-        config = node.get("config")
-        if node.get("type") == "agent.run" and isinstance(config, dict) and "agent_key" in config:
-            config["agent_version_id"] = ids[config.pop("agent_key")]
+        for ref in agent_refs(node):
+            if "agent_key" in ref:
+                ref["agent_version_id"] = ids[ref.pop("agent_key")]
     return result
 
 
@@ -110,22 +111,19 @@ class BundleChecker:
         keys = {a.key for a in bundle.agents}
         placeholders = {key: str(uuid.uuid4()) for key in keys}
         for node in nodes_of(definition):
-            config = node.get("config")
-            if node.get("type") != "agent.run" or not isinstance(config, dict):
-                continue
-            if "agent_version_id" in config:  # an organization-scoped id: never accepted
-                raise _schema_invalid([f"workflow.definition.nodes.{node.get('id')}.config"])
-            key = config.get("agent_key")
-            if key not in keys:
-                issues.append(
-                    _issue(
-                        "UNKNOWN_AGENT_KEY",
-                        f"Node {node.get('id')!r} names an Agent key that the Bundle does not "
-                        "define.",
-                        "Add the Agent to the Bundle or fix the key.",
-                        node_id=str(node.get("id")),
+            for ref in agent_refs(node):
+                if "agent_version_id" in ref:  # an organization-scoped id: never accepted
+                    raise _schema_invalid([f"workflow.definition.nodes.{node.get('id')}.config"])
+                if ref.get("agent_key") not in keys:
+                    issues.append(
+                        _issue(
+                            "UNKNOWN_AGENT_KEY",
+                            f"Node {node.get('id')!r} names an Agent key that the Bundle does "
+                            "not define.",
+                            "Add the Agent to the Bundle or fix the key.",
+                            node_id=str(node.get("id")),
+                        )
                     )
-                )
         if issues:
             raise self._failed(issues)
         graph_input = rewrite_agent_keys(definition, placeholders)

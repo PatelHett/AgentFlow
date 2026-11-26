@@ -160,3 +160,48 @@ async def test_a_worker_retry_does_not_run_the_recorded_attempts_again(rig: Rig)
     ]
     carried = [a for a in second.details["evaluation"]["attempts"] if a.get("carried")]
     assert len(carried) == 2
+
+
+async def test_for_each_iterations_keep_their_attempts_apart(rig: Rig) -> None:
+    """ADR-024 x ADR-027: every iteration reuses the node id ``write``; the checkpoint of an
+    iteration is read and written under its own Step key (``loop[i]/write``), so a retry resumes
+    its own attempts and a later iteration never picks up an earlier one's."""
+    body = node(
+        "write",
+        "agent.run",
+        {
+            "agent_version_id": str(rig.writer),
+            "evaluator": {"agent_version_id": str(rig.judge), "rubric": "Be polite."},
+        },
+        max_attempts=2,
+        retry_backoff_seconds=1,
+    )
+    loop = node(
+        "loop",
+        "control.for_each",
+        {"items": "{{ payload.items }}", "concurrency": 1, "body": {"nodes": [body], "edges": []}},
+    )
+    rig.llm.enqueue(final(answer="rude"))  # item 0, attempt 1
+    rig.llm.enqueue(verdict("fail", ["rude"]))
+    rig.llm.enqueue_error(LLMTransientError("down"))  # item 0, attempt 2: fails, Temporal retries
+    rig.llm.enqueue_error(LLMTransientError("down"))
+    rig.llm.enqueue(final(answer="polite"))  # item 0 resumes at its second generation
+    rig.llm.enqueue(verdict("pass"))
+    rig.llm.enqueue(final(answer="other"))  # item 1 starts from nothing
+    rig.llm.enqueue(verdict("pass"))
+
+    request, result = await rig.harness.run(linear(loop), trigger_input={"items": ["x", "y"]})
+
+    assert result.status == ExecutionStatus.COMPLETED
+    assert len(rig.llm.requests) == 8  # item 0's recorded attempts were not repeated
+    steps = rig.harness.store.steps
+    resumed = steps[(request.execution_id, "loop[0]/write", 2)]
+    assert resumed.details is not None
+    assert len([a for a in resumed.details["evaluation"]["attempts"] if a.get("carried")]) == 2
+    second = steps[(request.execution_id, "loop[1]/write", 1)]
+    assert second.status is StepStatus.COMPLETED
+    assert second.details is not None
+    attempts = second.details["evaluation"]["attempts"]
+    assert [(a["attempt"], a["phase"]) for a in attempts] == [(1, "generation"), (1, "evaluation")]
+    assert not any(a.get("carried") for a in attempts)
+    assert second.output is not None and second.output["answer"] == "other"

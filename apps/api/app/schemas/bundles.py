@@ -26,6 +26,8 @@ class BundleAgentLimits(_Strict):
     max_retries: int = Field(default=2, ge=0, le=5)
     timeout_seconds: int = Field(default=120, ge=1, le=600)
     delegation_depth: int = Field(default=1, ge=0, le=2)
+    token_budget: int = Field(default=50_000, ge=1, le=1_000_000)  # ADR-025
+    max_tokens: int | None = Field(default=None, ge=1, le=5_000_000)  # ADR-027
 
 
 class BundleAgentConfig(_Strict):
