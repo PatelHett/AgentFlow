@@ -45,7 +45,7 @@ def groq(
         name=name,
         base_url="https://api.groq.com/openai/v1",
         default_model=model,
-        api_key="gsk-org-secret",  # type: ignore[arg-type]
+        api_key="gsk-org-secret",
         is_default=default,
     )
 

@@ -233,7 +233,7 @@ class OllamaHarness(OpenAIHarness):
             sleep=fake_sleep,
         )
 
-    def respond_with(  # type: ignore[override]
+    def respond_with(
         self, text: str, *, prompt_tokens: int = 7, completion_tokens: int = 3, **_: Any
     ) -> None:
         body = ollama_body(text, prompt_tokens, completion_tokens)

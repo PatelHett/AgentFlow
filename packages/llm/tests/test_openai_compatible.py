@@ -33,7 +33,7 @@ class Ticket(BaseModel):
 
 
 def request(**kw: object) -> LLMRequest:
-    return LLMRequest(messages=[Message(role="user", content="hi")], correlation_id="req-1", **kw)  # type: ignore[arg-type]
+    return LLMRequest(messages=[Message(role="user", content="hi")], correlation_id="req-1", **kw)
 
 
 def error_response(status: int) -> httpx.Response:
@@ -106,8 +106,8 @@ async def test_structured_output_gives_up_after_one_retry() -> None:
 
 async def test_free_router_models_cost_nothing_and_unknown_models_have_no_price() -> None:
     harness = CompatHarness()
-    harness.respond_with("ok", model="meta-llama/llama-3.3-70b-instruct:free")  # type: ignore[call-arg]
-    harness.respond_with("ok", model="some-future-model")  # type: ignore[call-arg]
+    harness.respond_with("ok", model="meta-llama/llama-3.3-70b-instruct:free")
+    harness.respond_with("ok", model="some-future-model")
 
     free = await harness.provider.complete(request())
     unknown = await harness.provider.complete(request())
