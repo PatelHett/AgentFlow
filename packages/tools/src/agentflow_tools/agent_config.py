@@ -27,6 +27,7 @@ MAX_TOOL_CALLS = 25
 MAX_RETRIES = 5
 MAX_TIMEOUT_SECONDS = 600
 MAX_DELEGATION_DEPTH = 2
+MAX_STEP_TOKENS = 5_000_000
 
 ExecutionMode = Literal["approval", "autonomous"]
 
@@ -38,6 +39,9 @@ class AgentLimits(BaseModel):
     max_retries: int = Field(default=2, ge=0, le=MAX_RETRIES)  # malformed output, transient errors
     timeout_seconds: int = Field(default=120, ge=1, le=MAX_TIMEOUT_SECONDS)  # whole run
     delegation_depth: int = Field(default=1, ge=0, le=MAX_DELEGATION_DEPTH)  # ADR-025
+    # ADR-027: the Step's token pool (prompt + completion of every attempt and Evaluator call);
+    # None keeps the Step bounded only by the tool-call cap, the timeout and the attempt ceiling
+    max_tokens: int | None = Field(default=None, ge=1, le=MAX_STEP_TOKENS)
 
 
 class AgentSettings(BaseModel):

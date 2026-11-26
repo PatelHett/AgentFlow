@@ -55,6 +55,7 @@ from agentflow_tools.agent_config import AgentSettings, effective_tools
 from worker.agent_versions import AgentVersionLoader
 from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
+from worker.evaluation import EVALUATOR_BLOCKED_TOOLS, run_with_evaluator
 from worker.registry import (
     AgentRunRequest,
     AgentRunResult,
@@ -167,7 +168,7 @@ def _snapshot(
         "provider": resolved_provider,
         "model": resolved_model,
         "temperature": settings.temperature,
-        "limits": settings.limits.model_dump(),
+        "limits": settings.limits.model_dump(exclude_none=True),
         "execution_mode": settings.execution_mode,
         "effective_tools": effective,
     }
@@ -204,6 +205,8 @@ class AgentVersionExecutor:
         return self._runner.registry
 
     async def run(self, request: AgentRunRequest) -> AgentRunResult:
+        if request.evaluator is not None and request.role == "agent":
+            return await run_with_evaluator(self, request)  # ADR-027: a bounded loop over run()
         try:
             version_id = uuid.UUID(request.agent_version_id)
         except ValueError:
@@ -227,6 +230,16 @@ class AgentVersionExecutor:
                 ErrorType.AGENT_FAILED, "the Agent's model provider is not available"
             ) from None
 
+        if request.role == "evaluator":  # ADR-027: decided here, whatever the Agent Version says
+            settings = settings.model_copy(
+                update={
+                    "execution_mode": "autonomous",  # a sensitive Tool is denied, never an Approval
+                    "allowed_tools": [
+                        t for t in settings.allowed_tools if t not in EVALUATOR_BLOCKED_TOOLS
+                    ],
+                    "limits": settings.limits.model_copy(update={"delegation_depth": 0}),
+                }
+            )
         granted = await self._runner.permissions.granted_tools(request.organization_id)
         effective = effective_tools(settings.allowed_tools, granted)
         separation = check_agent_tool_separation(  # ADR-031, checked again at run time
@@ -259,6 +272,11 @@ class AgentVersionExecutor:
             force_egress_approval=separation.force_egress_approval,
         )
         limits = settings.limits
+        budget = request.budget  # ADR-027: every attempt and Evaluator call draws from one pool
+        if budget is not None:
+            budget.bind(limits)
+        tool_cap = limits.max_tool_calls if budget is None else budget.remaining_tool_calls()
+        seconds = float(limits.timeout_seconds if budget is None else budget.remaining_seconds())
         agent = Agent(
             config=AgentConfig(
                 name=request.node_id,
@@ -267,19 +285,19 @@ class AgentVersionExecutor:
                 allowed_tools=settings.allowed_tools,  # per call, the runner checks live Grants
                 # a tool call is one iteration; one more for the final answer, one so that the
                 # tool-call cap (a typed error of its own) is what stops a looping Agent
-                max_iterations=limits.max_tool_calls + 2,
-                timeout_seconds=float(limits.timeout_seconds),
-                tool_timeout_seconds=float(limits.timeout_seconds),  # the Tool's own timeout rules
+                max_iterations=tool_cap + 2,
+                timeout_seconds=seconds,
+                tool_timeout_seconds=seconds,  # the Tool's own timeout rules
                 model=resolved.model or settings.model,
                 temperature=settings.temperature,
-                max_tool_calls=limits.max_tool_calls,
+                max_tool_calls=tool_cap,
                 max_retries=limits.max_retries,
                 input_source=request.input_source,
             ),
             provider=resolved.provider,
             gateway=gateway,
             input_schema=_AgentInput,
-            output_schema=_AgentOutput,
+            output_schema=request.output_model or _AgentOutput,
         )
         try:
             result = await agent.run(
