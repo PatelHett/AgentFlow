@@ -4,7 +4,8 @@
 
 x-db-credentials: &db-credentials
   POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER must be set}
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+  # Required in dev (docker-compose.dev.yml); production supplies POSTGRES_PASSWORD_FILE instead.
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
 
 x-app-depends: &app-depends
   postgres:

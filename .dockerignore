@@ -12,3 +12,9 @@
 docs
 .claude
 .agents
+apps/api/tests
+apps/worker/tests
+packages/*/tests
+.github
+secrets
+.env.prod

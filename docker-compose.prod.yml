@@ -1,26 +1,271 @@
-# Production overlay: production build targets, restart policies, no infrastructure ports published.
-# Secrets must be injected by the environment/secret manager (see ADR-018); none are defined here.
+# Production overlay (ADR-018): the hardened stack that runs on one Docker host.
+#
+#   make up-prod        (creates .env.prod and ./secrets on first use, builds, waits for health)
+#
+# What this overlay guarantees (tests in infrastructure/tests/test_prod_compose.py):
+#   - the reverse proxy (TLS, `tls internal`) is the ONLY published port; databases, Temporal and
+#     Redis are on an internal network and never published;
+#   - every container: no-new-privileges, all Linux capabilities dropped (only what a third-party
+#     image's entrypoint needs is added back), read-only root filesystem with tmpfs scratch space,
+#     CPU/memory/PID limits, log rotation, third-party images pinned by tag AND digest;
+#   - secrets come from Docker secrets (files under /run/secrets), never from literal values or
+#     the environment of the application containers;
+#   - migrations run once, as a job, before the API and the worker start.
+# Never use the development values from .env.example here: the services refuse to start with them.
+
+x-hardened: &hardened
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-tmp: &tmp
+  - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+
+x-api-environment: &api-environment
+  AGENTFLOW_ENVIRONMENT: production
+  AGENTFLOW_LOG_LEVEL: ${AGENTFLOW_LOG_LEVEL:-INFO}
+  AGENTFLOW_SECRETS_DIR: /run/secrets
+  AGENTFLOW_AUTH_PROVIDER: local
+  AGENTFLOW_TEMPORAL_ADDRESS: temporal:7233
+  AGENTFLOW_TEMPORAL_NAMESPACE: ${AGENTFLOW_TEMPORAL_NAMESPACE:-default}
+  AGENTFLOW_CORS_ALLOWED_ORIGINS: ${AGENTFLOW_CORS_ALLOWED_ORIGINS:-}
+  AGENTFLOW_HSTS_ENABLED: "true"
+  AGENTFLOW_TRUST_FORWARDED_FOR: "true"
+  AGENTFLOW_GOOGLE_CLIENT_ID: ${AGENTFLOW_GOOGLE_CLIENT_ID:-}
+  AGENTFLOW_GOOGLE_CLIENT_SECRET: ${AGENTFLOW_GOOGLE_CLIENT_SECRET:-}
+  AGENTFLOW_GOOGLE_REDIRECT_URI: ${AGENTFLOW_GOOGLE_REDIRECT_URI:-https://localhost:8443/integrations/gmail/callback}
+
+x-api-secrets: &api-secrets
+  - source: agentflow_database_url
+    target: agentflow_database_url
+  - source: agentflow_auth_signing_key
+    target: agentflow_auth_signing_key
+  - source: agentflow_local_users
+    target: agentflow_local_users
+  - source: agentflow_billing_webhook_secret
+    target: agentflow_billing_webhook_secret
+  - source: agentflow_encryption_keys
+    target: agentflow_encryption_keys
+
 services:
   postgres:
-    restart: unless-stopped
-  redis:
-    restart: unless-stopped
-  temporal:
-    restart: unless-stopped
-  temporal-ui:
-    restart: unless-stopped
-  api:
-    build:
-      target: prod
-    restart: unless-stopped
+    <<: *hardened
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    user: "70:70"
     environment:
-      AGENTFLOW_AUTH_SIGNING_KEY: ${AGENTFLOW_AUTH_SIGNING_KEY:?AGENTFLOW_AUTH_SIGNING_KEY must be set}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+      - /var/run/postgresql:rw,nosuid,nodev,size=8m,uid=70,gid=70
+    networks: [data]
+    deploy:
+      resources:
+        limits: {cpus: "1.5", memory: 1g, pids: 256}
+
+  redis:
+    <<: *hardened
+    image: redis:8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483
+    user: redis
+    tmpfs: *tmp
+    networks: [data]
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256m, pids: 256}
+
+  temporal-schema:
+    <<: *hardened
+    image: temporalio/admin-tools:1.32.2@sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754
+    restart: "no"
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      HOME: /tmp
+    secrets: [postgres_password]
+    tmpfs: *tmp
+    networks: [data]
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256m, pids: 256}
+
+  temporal:
+    <<: *hardened
+    image: temporalio/server:1.32.2@sha256:7bf69188a6232fea14869b9cef3d94aa82a1601d99517f7e86c71f22da4e0670
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    tmpfs: *tmp
+    networks: [data]
+    deploy:
+      resources:
+        limits: {cpus: "1.5", memory: 1g, pids: 256}
+
+  temporal-namespace:
+    <<: *hardened
+    image: temporalio/admin-tools:1.32.2@sha256:4a95866efba29d7e17ab012df5232795e8b0ad0f7d5f9d1ec4df321f7792a754
+    restart: "no"
+    environment:
+      HOME: /tmp
+    tmpfs: *tmp
+    networks: [data]
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256m, pids: 256}
+
+  # Not published and not behind authentication: reach it with `docker compose exec` / port-forward
+  # only when debugging. It is part of the stack because operators need it to inspect workflows.
+  temporal-ui:
+    <<: *hardened
+    image: temporalio/ui:2.58.1@sha256:ac3c13eddb4547d830991bb5eee93a5d97140134522b7297fdb2be1fe25ef925
+    tmpfs: *tmp
+    networks: [data]
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256m, pids: 256}
+
+  # One-shot job: applies Alembic migrations once, before the API and worker start (ADR-018).
+  migrate:
+    <<: *hardened
+    restart: "no"
+    image: ${AGENTFLOW_API_IMAGE:-agentflow-api:prod}
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+      target: prod
+    working_dir: /app/apps/api
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      AGENTFLOW_ENVIRONMENT: production
+      AGENTFLOW_SECRETS_DIR: /run/secrets
+      AGENTFLOW_AUTH_PROVIDER: local
+    secrets: *api-secrets
+    tmpfs: *tmp
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256m, pids: 256}
+
+  api:
+    <<: *hardened
+    image: ${AGENTFLOW_API_IMAGE:-agentflow-api:prod}
+    build:
+      target: prod
+    environment: !override
+      <<: *api-environment
+    secrets: *api-secrets
+    tmpfs: *tmp
+    networks: [default, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512m, pids: 256}
+
   web:
+    <<: *hardened
+    image: agentflow-web:prod
     build:
       target: prod
-    restart: unless-stopped
-    ports: ["${WEB_HOST_PORT:-3000}:3000"]
+    ports: !reset []
+    environment:
+      API_URL: http://api:8000
+      COOKIE_SECURE: "true"
+      HSTS_ENABLED: "true"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+      - /app/apps/web/.next/cache:rw,noexec,nosuid,nodev,size=128m,uid=10001,gid=10001
+    networks: [default]
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512m, pids: 256}
+
   worker:
+    <<: *hardened
+    image: agentflow-worker:prod
     build:
       target: prod
-    restart: unless-stopped
+    environment: !override
+      AGENTFLOW_ENVIRONMENT: production
+      AGENTFLOW_LOG_LEVEL: ${AGENTFLOW_LOG_LEVEL:-INFO}
+      AGENTFLOW_SECRETS_DIR: /run/secrets
+      AGENTFLOW_TEMPORAL_ADDRESS: temporal:7233
+      AGENTFLOW_TEMPORAL_NAMESPACE: ${AGENTFLOW_TEMPORAL_NAMESPACE:-default}
+      AGENTFLOW_OPENAI_API_KEY: ${AGENTFLOW_OPENAI_API_KEY:-}
+      AGENTFLOW_LLM_MODEL: ${AGENTFLOW_LLM_MODEL:-gpt-4o-mini}
+      AGENTFLOW_GOOGLE_CLIENT_ID: ${AGENTFLOW_GOOGLE_CLIENT_ID:-}
+      AGENTFLOW_GOOGLE_CLIENT_SECRET: ${AGENTFLOW_GOOGLE_CLIENT_SECRET:-}
+      AGENTFLOW_HTTP_ALLOWED_HOSTS: ${AGENTFLOW_HTTP_ALLOWED_HOSTS:-}
+    secrets:
+      - source: agentflow_database_url
+        target: agentflow_database_url
+      - source: agentflow_encryption_keys
+        target: agentflow_encryption_keys
+    tmpfs: *tmp
+    networks: [default, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 512m, pids: 256}
+
+  # The only published port: TLS termination (Caddy internal CA) and routing to web and API.
+  proxy:
+    <<: *hardened
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "10001:10001"
+    ports: ["${PROXY_BIND:-127.0.0.1}:${PROXY_HTTPS_PORT:-8443}:8443"]
+    environment:
+      PROXY_SITE_ADDRESS: ${PROXY_SITE_ADDRESS:-localhost}
+      XDG_DATA_HOME: /data
+      XDG_CONFIG_HOME: /config
+    volumes:
+      - ./infrastructure/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /data:rw,noexec,nosuid,nodev,size=32m,uid=10001,gid=10001,mode=0700
+      - /config:rw,noexec,nosuid,nodev,size=8m,uid=10001,gid=10001,mode=0700
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    networks: [default]
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 128m, pids: 256}
+
+networks:
+  # No route to the outside world: databases and Temporal cannot be reached from or call out to
+  # the internet. api and worker are also on `default` (egress for LLM and HTTP tools).
+  data:
+    internal: true
+
+secrets:
+  postgres_password:
+    file: ${SECRETS_PATH:-./secrets}/postgres_password
+  agentflow_database_url:
+    file: ${SECRETS_PATH:-./secrets}/agentflow_database_url
+  agentflow_auth_signing_key:
+    file: ${SECRETS_PATH:-./secrets}/agentflow_auth_signing_key
+  agentflow_local_users:
+    file: ${SECRETS_PATH:-./secrets}/agentflow_local_users
+  agentflow_billing_webhook_secret:
+    file: ${SECRETS_PATH:-./secrets}/agentflow_billing_webhook_secret
+  agentflow_encryption_keys:
+    file: ${SECRETS_PATH:-./secrets}/agentflow_encryption_keys

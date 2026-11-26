@@ -24,3 +24,7 @@ __pycache__/
 .claude/settings.local.json
 .import_linter_cache/
 .claude/worktrees/
+
+# production stack
+!.env.prod.example
+secrets/

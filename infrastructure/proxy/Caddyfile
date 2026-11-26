@@ -1,0 +1,49 @@
+# TLS-terminating reverse proxy for the production Compose stack (ADR-018).
+#
+# The only published port of the stack. `tls internal` uses Caddy's own local CA, so no public
+# certificate authority, domain or credentials are involved: browsers must trust the Caddy root
+# (docs/architecture/production-readiness.md explains how to export it). Replace `tls internal`
+# with a real certificate when the host has a public name.
+{
+	admin 127.0.0.1:2019
+	# Only HTTPS is served: no port-80 listener and no redirects.
+	auto_https disable_redirects
+	skip_install_trust
+	log {
+		output stdout
+		format json
+		level WARN
+	}
+}
+
+{$PROXY_SITE_ADDRESS:localhost}:8443 {
+	tls internal
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+	}
+
+	# Larger bodies never reach the application (the API enforces its own limit as well).
+	request_body {
+		max_size 2MB
+	}
+
+	# Callbacks from outside systems that go straight to the API: the billing provider's webhook
+	# and the OAuth redirect. Everything else is the web app, whose server-side routes (BFF) call
+	# the API on the internal network.
+	@api path /billing/webhooks/* /integrations/*/callback
+	handle @api {
+		reverse_proxy api:8000 {
+			# Caddy overwrites X-Forwarded-For with the client address it sees.
+			health_uri /health
+			health_interval 10s
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}

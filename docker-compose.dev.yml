@@ -1,10 +1,17 @@
 # Development overlay: dev build targets, source bind mounts, ports bound to localhost only.
+x-dev-password: &dev-password
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+
 services:
   postgres:
+    environment: *dev-password
     ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"]
   redis:
     ports: ["127.0.0.1:${REDIS_HOST_PORT:-6380}:6379"]
+  temporal-schema:
+    environment: *dev-password
   temporal:
+    environment: *dev-password
     ports: ["127.0.0.1:${TEMPORAL_HOST_PORT:-7233}:7233"]
   temporal-ui:
     ports: ["127.0.0.1:${TEMPORAL_UI_HOST_PORT:-8233}:8080"]

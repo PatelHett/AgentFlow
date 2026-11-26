@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM node:24-slim AS base
+FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS base
 ENV NEXT_TELEMETRY_DISABLED=1 CI=true
 RUN npm install --global pnpm@12.3.4
 WORKDIR /app
@@ -19,13 +19,19 @@ COPY packages packages
 COPY apps/web apps/web
 RUN pnpm --filter @agentflow/web build
 
-FROM node:24-slim AS prod
+FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS prod
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 WORKDIR /app
-RUN useradd --system --uid 10001 agentflow
-COPY --from=builder --chown=agentflow /app/apps/web/.next/standalone ./
-COPY --from=builder --chown=agentflow /app/apps/web/.next/static apps/web/.next/static
-COPY --from=builder --chown=agentflow /app/apps/web/public apps/web/public
+# No package managers in the runtime image (npm, npx, corepack, yarn), and an unprivileged user.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+      /opt/yarn* /usr/local/bin/yarn* \
+ && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin agentflow \
+ && mkdir -p /app/apps/web/.next/cache && chown agentflow /app/apps/web/.next/cache
+# Application files stay root-owned: the process cannot modify its own code. Only the Next.js
+# cache directory is writable (a tmpfs in production).
+COPY --from=builder /app/apps/web/.next/standalone ./
+COPY --from=builder /app/apps/web/.next/static apps/web/.next/static
+COPY --from=builder /app/apps/web/public apps/web/public
 USER agentflow
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
