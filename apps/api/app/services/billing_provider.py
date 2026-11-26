@@ -67,14 +67,22 @@ def sign_payload(secret: str, timestamp: int, raw_body: bytes) -> str:
     return mac.hexdigest()
 
 
+def _reject(reason: str) -> WebhookRejectedError:
+    """One uniform error for every authenticity failure, so the response (and the exception text)
+    does not tell a caller whether the MAC, the timestamp or the format was wrong. The reason is
+    logged for operators; the header, MAC and secret never are."""
+    logger.warning("billing webhook rejected: %s", reason)
+    return WebhookRejectedError("invalid webhook signature")
+
+
 def _parse_header(header: str | None) -> tuple[int, str]:
     if not header or len(header) > 512:
-        raise WebhookRejectedError("missing signature")
+        raise _reject("missing_signature")
     fields = dict(part.split("=", 1) for part in header.split(",") if "=" in part)
     try:
         return int(fields["t"]), fields["v1"]
     except (KeyError, ValueError) as exc:
-        raise WebhookRejectedError("malformed signature") from exc
+        raise _reject("malformed_signature") from exc
 
 
 class MockBillingProvider:
@@ -96,9 +104,9 @@ class MockBillingProvider:
         timestamp, mac = _parse_header(signature_header)
         expected = sign_payload(self._secret, timestamp, raw_body)
         if not hmac.compare_digest(expected.encode(), mac.encode()):
-            raise WebhookRejectedError("bad signature")
+            raise _reject("bad_signature")
         if abs(now.timestamp() - timestamp) > self._tolerance:
-            raise WebhookRejectedError("stale signature")
+            raise _reject("stale_signature")
         return _parse_event(raw_body)
 
 
