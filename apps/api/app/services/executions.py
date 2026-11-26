@@ -3,7 +3,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from sqlalchemy.orm import Session
 
@@ -54,6 +54,14 @@ class ExecutionDispatcher(Protocol):
     def cancel(self, workflow_id: str) -> bool:
         """Request cancellation. False if the engine has no such workflow (never started)."""
         ...
+
+
+@runtime_checkable
+class WorkflowInspector(Protocol):
+    """Optional capability of a dispatcher: ask the engine whether a workflow id exists. Used to
+    resolve an ambiguous start (a timeout may come after the engine accepted the workflow)."""
+
+    def is_started(self, workflow_id: str) -> bool: ...
 
 
 class ExecutionService:
@@ -154,6 +162,14 @@ class ExecutionService:
         try:
             self._dispatcher.start(request)
         except Exception as exc:
+            # The start may have succeeded even though the call failed (a timeout after the
+            # engine accepted it): ask before failing, so no workflow runs behind a FAILED row.
+            started = self._workflow_started(row.temporal_workflow_id)
+            if started is True:
+                return self._response(row)  # it runs; its worker moves the row on from PENDING
+            if started is None:
+                # Cannot tell: leave the row PENDING; reconciliation settles it from Temporal.
+                raise DispatchError("could not confirm the execution was started") from exc
             row.status = ExecutionStatus.FAILED.value
             row.error = {
                 "type": ErrorType.DISPATCH_FAILED.value,
@@ -163,6 +179,16 @@ class ExecutionService:
             self._db.commit()
             raise DispatchError("could not start the execution") from exc
         return self._response(row)
+
+    def _workflow_started(self, temporal_workflow_id: str) -> bool | None:
+        """True/False when the engine says; None when it cannot be asked or does not answer. A
+        dispatcher that cannot inspect keeps the earlier behaviour (False: the start failed)."""
+        if not isinstance(self._dispatcher, WorkflowInspector):
+            return False
+        try:
+            return self._dispatcher.is_started(temporal_workflow_id)
+        except Exception:  # noqa: BLE001 - any failure to ask means "unknown"
+            return None
 
     def get(self, execution_id: uuid.UUID) -> ExecutionResponse:
         require(self._scope, Permission.EXECUTION_READ)

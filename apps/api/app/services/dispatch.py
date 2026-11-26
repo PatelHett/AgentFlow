@@ -64,6 +64,20 @@ class TemporalExecutionDispatcher:
 
         self.run_call(go())
 
+    def is_started(self, workflow_id: str) -> bool:
+        """Whether Temporal knows the workflow id (describe); False only on NOT_FOUND."""
+
+        async def go() -> bool:
+            try:
+                await (await self.connected()).get_workflow_handle(workflow_id).describe()
+            except RPCError as exc:
+                if exc.status is RPCStatusCode.NOT_FOUND:
+                    return False
+                raise
+            return True
+
+        return self.run_call(go())
+
     def cancel(self, workflow_id: str) -> bool:
         async def go() -> bool:
             try:
