@@ -2,6 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import {
   apiUrl,
+  bodyTooLarge,
+  forwardedHeaders,
   isTokenPair,
   readTokens,
   sameOrigin,
@@ -22,7 +24,10 @@ async function forward(
   body: string | undefined,
   token: string | undefined,
 ): Promise<Response> {
-  const headers: Record<string, string> = { accept: "application/json" };
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    ...forwardedHeaders(request),
+  };
   if (token) headers["authorization"] = `Bearer ${token}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   return fetch(`${apiUrl()}/${path}${request.nextUrl.search}`, {
@@ -56,6 +61,9 @@ async function handle(request: NextRequest, { params }: Context): Promise<Respon
   }
   if (request.method !== "GET" && !sameOrigin(request)) {
     return NextResponse.json({ detail: "forbidden" }, { status: 403 });
+  }
+  if (bodyTooLarge(request)) {
+    return NextResponse.json({ detail: "request too large" }, { status: 413 });
   }
   const body = request.method === "GET" ? undefined : await request.text();
   const { access, refresh: refreshToken } = await readTokens();

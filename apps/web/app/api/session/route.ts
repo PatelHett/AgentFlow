@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 
 import {
   apiUrl,
+  bodyTooLarge,
   clearTokens,
+  forwardedHeaders,
   isTokenPair,
   readTokens,
   sameOrigin,
@@ -11,18 +13,31 @@ import {
 
 const EMAIL = /^[^\s:@]+@[^\s:@]+\.[^\s:@]+$/;
 
-/** Log in. Only the dev identity provider exists (ADR-004): the credential is `dev:<email>`. */
+/**
+ * Log in. With a password the credential is `local:<email>:<password>` (the production provider,
+ * operator-provisioned users); without one it is the development provider's `dev:<email>`, which
+ * the API refuses in production.
+ */
 export async function POST(request: Request): Promise<NextResponse> {
   if (!sameOrigin(request)) return NextResponse.json({ detail: "forbidden" }, { status: 403 });
-  const body = (await request.json().catch(() => null)) as { email?: unknown } | null;
+  if (bodyTooLarge(request)) {
+    return NextResponse.json({ detail: "request too large" }, { status: 413 });
+  }
+  const body = (await request.json().catch(() => null)) as {
+    email?: unknown;
+    password?: unknown;
+  } | null;
   const email = typeof body?.email === "string" ? body.email.trim() : "";
+  const password = typeof body?.password === "string" ? body.password : "";
   if (!EMAIL.test(email) || email.length > 254) {
     return NextResponse.json({ detail: "Enter a valid email address" }, { status: 400 });
   }
   const upstream = await fetch(`${apiUrl()}/auth/login`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ credential: `dev:${email}` }),
+    headers: { "content-type": "application/json", ...forwardedHeaders(request) },
+    body: JSON.stringify({
+      credential: password ? `local:${email}:${password}` : `dev:${email}`,
+    }),
     cache: "no-store",
   }).catch(() => null);
   if (upstream === null) {

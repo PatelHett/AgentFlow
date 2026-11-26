@@ -50,8 +50,12 @@ export async function readTokens(): Promise<{
   return { access: jar.get(ACCESS_COOKIE)?.value, refresh: jar.get(REFRESH_COOKIE)?.value };
 }
 
-/** Rejects cross-site writes: an Origin header, when present, must be this site. */
+/**
+ * Rejects cross-site writes (CSRF), on top of SameSite=Strict cookies: the browser's
+ * Sec-Fetch-Site must not say cross-site, and an Origin header, when present, must be this site.
+ */
 export function sameOrigin(request: Request): boolean {
+  if (request.headers.get("sec-fetch-site") === "cross-site") return false;
   const origin = request.headers.get("origin");
   if (origin === null) return true;
   try {
@@ -69,4 +73,27 @@ export function isTokenPair(value: unknown): value is TokenPair {
     typeof v["refresh_token"] === "string" &&
     typeof v["expires_in"] === "number"
   );
+}
+
+export const MAX_BODY_BYTES = 1024 * 1024;
+
+/** True when the declared body size exceeds the cap (checked before the body is read). */
+export function bodyTooLarge(request: Request): boolean {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  return Number.isFinite(declared) && declared > MAX_BODY_BYTES;
+}
+
+/**
+ * The address the reverse proxy saw: only the LAST X-Forwarded-For hop, which our own proxy
+ * appended; earlier entries are client-supplied. Forwarded so the API can rate limit per client.
+ */
+export function clientAddress(request: Request): string | undefined {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const last = forwarded?.split(",").pop()?.trim();
+  return last ? last : undefined;
+}
+
+export function forwardedHeaders(request: Request): Record<string, string> {
+  const address = clientAddress(request);
+  return address === undefined ? {} : { "x-forwarded-for": address };
 }
