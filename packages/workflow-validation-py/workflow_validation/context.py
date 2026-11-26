@@ -34,6 +34,16 @@ class ToolInfo(BaseModel):
     egress: bool = False  # ADR-031: input leaves the platform (web, http, send)
 
 
+class AgentVersionInfo(BaseModel):
+    """An Agent Version (ADR-020) the caller found for a reference. ``visible`` is False when it
+    exists but belongs to another organization. Built by the caller; the engine never looks up."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: str
+    visible: bool = True
+
+
 class ValidationContext(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -42,3 +52,6 @@ class ValidationContext(BaseModel):
     # Node types that require a connection, mapped to the providers it may come from. Types
     # absent here need no connection (a connection_id given on them is still checked).
     node_connection_providers: dict[str, tuple[str, ...]] = {}
+    # ADR-019: the Agent Versions the `agent.run` nodes may name. ``None`` means the caller cannot
+    # look them up (before ADR-020 exists), so the existence rules are skipped.
+    agent_versions: tuple[AgentVersionInfo, ...] | None = None

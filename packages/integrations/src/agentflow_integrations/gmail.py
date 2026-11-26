@@ -220,6 +220,16 @@ class GmailConnector(MailConnector):
         refs = listing.get("messages", []) if isinstance(listing, dict) else []
         return [_metadata(self._message(tokens, ref["id"], "metadata")) for ref in refs[:limit]]
 
+    def list_recent(
+        self, tokens: TokenSet, *, limit: int, unread_only: bool
+    ) -> list[EmailMetadata]:
+        params: dict[str, str | list[str]] = {"labelIds": "INBOX", "maxResults": str(limit)}
+        if unread_only:
+            params["q"] = "is:unread"
+        listing = self._get(tokens, "/messages", params)
+        refs = listing.get("messages", []) if isinstance(listing, dict) else []
+        return [_metadata(self._message(tokens, ref["id"], "metadata")) for ref in refs[:limit]]
+
     def get_message(self, tokens: TokenSet, message_id: str) -> EmailMessage:
         raw = self._message(tokens, message_id, "full")
         payload = raw.get("payload", {})

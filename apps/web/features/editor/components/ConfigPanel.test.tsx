@@ -77,4 +77,31 @@ describe("ConfigPanel", () => {
 
     expect(screen.getByText(/no settings/i)).toBeInTheDocument();
   });
+
+  describe("the deprecated agent.llm node (ADR-019)", () => {
+    const llm = () => buildNode("agent.llm", "llm_1", { x: 0, y: 0 });
+
+    it("says it is deprecated and offers a one-click upgrade when Agents are available", async () => {
+      const onUpgrade = vi.fn();
+      render(<ConfigPanel node={llm()} {...handlers()} onUpgrade={onUpgrade} />);
+
+      expect(screen.getByRole("note")).toHaveTextContent(/deprecated/i);
+      await userEvent.setup().click(screen.getByRole("button", { name: /upgrade to agent/i }));
+
+      expect(onUpgrade).toHaveBeenCalledWith("llm_1");
+    });
+
+    it("explains the deprecation without a button when upgrading is not possible", () => {
+      render(<ConfigPanel node={llm()} {...handlers()} />);
+
+      expect(screen.getByRole("note")).toHaveTextContent(/deprecated/i);
+      expect(screen.queryByRole("button", { name: /upgrade/i })).not.toBeInTheDocument();
+    });
+
+    it("shows no deprecation note on other nodes", () => {
+      render(<ConfigPanel node={httpNode()} {...handlers()} onUpgrade={vi.fn()} />);
+
+      expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    });
+  });
 });

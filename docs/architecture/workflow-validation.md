@@ -65,3 +65,23 @@ Type compatibility: equal types, `any` on either side, or `integer` produced for
 ## Not implemented yet
 
 `POST /organizations/{org}/workflows/{workflow_id}/validate` (added with ADR-006) runs the engine on a posted raw definition and returns the `ValidationReport`. Viewer and above may call it; it is organization-scoped and stores nothing. The context holds the organization's active connections and (ADR-012) the registered tools with the organization's grants (`ToolInfo`). Validating a stored version by id is not offered.
+
+## Node catalog and References (ADR-019)
+
+| Code                                                                   | Severity | Meaning                                                                                                                                                    |
+| ---------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEPRECATED_NODE`                                                      | warning  | `agent.llm`; the resolution says to upgrade to `agent.run`                                                                                                 |
+| `MULTIPLE_OUTPUT_NODES` / `OUTPUT_NODE_HAS_SUCCESSOR` / `OUTPUT_UNFED` | error    | More than one `output` node; an edge leaves an `output` node; an `output` node has no incoming edge                                                        |
+| `UNKNOWN_AGENT_VERSION` / `AGENT_VERSION_NOT_VISIBLE`                  | error    | `agent.run` names a version that does not exist / belongs to another organization. Skipped when `ValidationContext.agent_versions` is `None` (the default) |
+| `UNKNOWN_REFERENCE_ROOT`                                               | error    | Root is not `nodes`, `item` or `payload`                                                                                                                   |
+| `REFERENCE_UNKNOWN_NODE` / `REFERENCE_UNKNOWN_PORT`                    | error    | Node does not exist / is not `nodes.<id>.output.<port>` / the port is not declared                                                                         |
+| `REFERENCE_FORWARD`                                                    | error    | Node is not upstream, is one of several triggers (use `payload`), or may be skipped (not on every path after a Branch)                                     |
+| `REFERENCE_NOT_PURE`                                                   | error    | Anything but a path: operator, call, filter, computed or negative index, unterminated `{{`, uppercase field name                                           |
+| `REFERENCE_TOO_DEEP`                                                   | error    | More than 8 segments under `.output` (or under `payload`)                                                                                                  |
+| `REFERENCE_TYPE_MISMATCH`                                              | error    | A whole-value Reference to a declared port whose type does not fit the tool argument's JSON Schema `type`                                                  |
+| `REFERENCE_LIMIT_EXCEEDED`                                             | error    | More than 20 References in one node, or one Reference longer than 256 characters (a code added by this implementation)                                     |
+| `ITEM_OUTSIDE_FOR_EACH`                                                | error    | `item` used outside a For-Each body (`check_references(for_each_body=...)` is ADR-024's extension point; today it is always empty)                         |
+
+References are scanned only in `action.tool.arguments` and `agent.run.inputs` (strings, also nested in lists and objects; `{"expr": ...}` values are the Expression language and skipped). Implementation: `workflow_validation/references.py` (grammar `parse_reference`, shared with the worker) and `catalog_rules.py`.
+
+Declared ports: a node's `outputs` are _closed_ when they name ports other than the uniform `payload` (Presets, `agent.run` presets, the `output` node which has none); referencing an undeclared port is `REFERENCE_UNKNOWN_PORT`. Nodes with only the uniform `payload` port (or none) are _open_: their output is free-form data and any first key is accepted. An input named `payload` counts as fed by any incoming edge, so named-port sources do not raise `UNFED_INPUT`. Literal arguments are schema-checked as before; arguments holding a Reference are treated like `{"expr"}` ones.

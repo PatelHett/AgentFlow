@@ -199,6 +199,7 @@ class ExecutionActivities:
             node=node,
             trigger_input=data.trigger_input,
             upstream=data.upstream,
+            referenced=data.referenced,
             attempt=attempt,
             trace_id=data.ref.trace_id,
             approval_request_id=data.approval_request_id,

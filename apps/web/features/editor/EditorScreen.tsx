@@ -8,6 +8,7 @@ import {
   ApiError,
   getLatestVersion,
   getWorkflow,
+  listTools,
   saveVersion,
   validateDefinition,
 } from "@/lib/apiClient";
@@ -19,7 +20,9 @@ import { useEditorShortcuts } from "./components/shortcuts";
 import { Toolbar } from "./components/Toolbar";
 import { ValidationResults } from "./components/ValidationResults";
 import type { NodeType, Position } from "./model/catalog";
+import { AGENT_PRESETS, buildPresetNode, presetsFromTools, type Preset } from "./model/presets";
 import {
+  addBuiltNode,
   addNode,
   autoLayout,
   canRedo,
@@ -39,6 +42,7 @@ import {
   setViewport,
   undo,
   updateNodeConfig,
+  upgradeLlmNode,
   type EditorState,
 } from "./model/editorState";
 import { loadWorkflowGraph, serializeWorkflow } from "./model/serialization";
@@ -54,12 +58,25 @@ type LoadState =
   | { status: "error"; message: string; details?: string[] }
   | { status: "ready"; loaded: Loaded };
 
+/**
+ * What the editor needs from the Agents feature (ADR-020). Absent until Agents exist: the built-in
+ * Agent presets stay disabled and the agent.llm upgrade button is not shown.
+ */
+export interface AgentGateway {
+  /** Copy the built-in Agent into the organization on first use; returns an Agent Version id. */
+  ensureBuiltinAgent: (presetId: string) => Promise<string>;
+  /** Create an Agent from an inline prompt (agent.llm upgrade); returns its Agent Version id. */
+  createAgentFromPrompt: (prompt: string, model: string | null) => Promise<string>;
+}
+
 export function EditorScreen({
   organizationId,
   workflowId,
+  agents,
 }: {
   organizationId: string;
   workflowId: string;
+  agents?: AgentGateway;
 }) {
   const router = useRouter();
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
@@ -134,6 +151,7 @@ export function EditorScreen({
       organizationId={organizationId}
       workflowId={workflowId}
       initial={load.loaded}
+      {...(agents ? { agents } : {})}
       onUnauthorized={() => {
         router.replace("/login");
       }}
@@ -145,11 +163,13 @@ function Editor({
   organizationId,
   workflowId,
   initial,
+  agents,
   onUnauthorized,
 }: {
   organizationId: string;
   workflowId: string;
   initial: Loaded;
+  agents?: AgentGateway;
   onUnauthorized: () => void;
 }) {
   const [state, setState] = useState<EditorState>(initial.state);
@@ -158,6 +178,25 @@ function Editor({
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState<string[]>([]);
   const [report, setReport] = useState<ValidationReport | null>(null);
+
+  const [presets, setPresets] = useState<Preset[]>([]);
+
+  useEffect(() => {
+    const guard = { cancelled: false };
+    void (async () => {
+      try {
+        const tools = await listTools(organizationId);
+        if (!guard.cancelled && Array.isArray(tools)) {
+          setPresets([...presetsFromTools(tools), ...AGENT_PRESETS]);
+        }
+      } catch {
+        // Presets are a convenience: without the catalogue the plain palette still works.
+      }
+    })();
+    return () => {
+      guard.cancelled = true;
+    };
+  }, [organizationId]);
 
   const dirty = isDirty(state);
   const selectedNode = useMemo(
@@ -269,6 +308,48 @@ function Editor({
     );
   };
 
+  const viewportPosition = (): Position => {
+    const { viewport } = state.view;
+    const count = state.document.graph.nodes.length;
+    return {
+      x: Math.round((-viewport.x + 120) / viewport.zoom + (count % 5) * 24),
+      y: Math.round((-viewport.y + 120) / viewport.zoom + (count % 5) * 24),
+    };
+  };
+
+  const addPreset = async (preset: Preset) => {
+    const position = viewportPosition();
+    let agentVersionId: string | undefined;
+    if (preset.kind === "agent") {
+      if (!agents) return;
+      try {
+        agentVersionId = await agents.ensureBuiltinAgent(preset.id);
+      } catch {
+        setProblem(["The built-in Agent could not be prepared. Try again."]);
+        return;
+      }
+    }
+    const prefix = preset.kind === "agent" ? "agent" : (preset.tool ?? "tool").replace(".", "_");
+    edit((s) =>
+      addBuiltNode(s, (id) => buildPresetNode(preset, id, position, agentVersionId), prefix),
+    );
+  };
+
+  const upgrade = async (id: string) => {
+    const node = state.document.graph.nodes.find((n) => n.id === id);
+    if (!agents || node?.type !== "agent.llm") return;
+    try {
+      const versionId = await agents.createAgentFromPrompt(
+        node.config.prompt,
+        node.config.model ?? null,
+      );
+      edit((s) => upgradeLlmNode(s, id, versionId));
+      setNotice("Upgraded to an Agent. Save to create a new workflow version.");
+    } catch {
+      setProblem(["The Agent could not be created. Try again."]);
+    }
+  };
+
   const doUndo = () => {
     edit(undo);
   };
@@ -320,7 +401,12 @@ function Editor({
         </div>
       )}
       <div className="flex min-h-0 flex-1">
-        <NodePalette onAdd={addAtViewportCenter} />
+        <NodePalette
+          onAdd={addAtViewportCenter}
+          presets={presets}
+          onAddPreset={(preset) => void addPreset(preset)}
+          agentPresetsAvailable={agents !== undefined}
+        />
         <main className="flex min-w-0 flex-1 flex-col" aria-label="Workflow canvas area">
           <div className="min-h-0 flex-1" data-testid="canvas">
             <Canvas
@@ -364,6 +450,7 @@ function Editor({
           onDelete={(id) => {
             edit((s) => removeNodes(s, [id]));
           }}
+          {...(agents ? { onUpgrade: (id: string) => void upgrade(id) } : {})}
         />
       </div>
     </div>

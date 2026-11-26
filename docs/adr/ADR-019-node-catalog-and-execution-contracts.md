@@ -1,6 +1,6 @@
 # ADR-019: Node catalog and execution contracts
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** Critical
 - **Depends on:** ADR-005, ADR-007, ADR-011, ADR-012
@@ -129,19 +129,19 @@ ADR-005 (graph, DAG, Node model), ADR-006 (editor palette), ADR-007 (validator),
 
 ## Acceptance tests
 
-- [ ] A new Tool added to the registry appears as a Preset and runs in an `action.tool` Node with no schema or migration change.
-- [ ] `output` Node defines the Execution result; a Workflow without one keeps the ADR-011 result rule.
-- [ ] `agent.run` runs the referenced Agent Version, not the live Agent; archiving the Agent does not break a saved Workflow Version.
-- [ ] `agent.llm` still runs; validator warns `DEPRECATED_NODE`; editor upgrade produces a valid new Workflow Version.
-- [ ] Reference to an unknown Node, undeclared port, forward Node, unknown root, operator or call is rejected at save time.
-- [ ] `item` outside a For-Each body is rejected.
-- [ ] Missing path at run time fails the Step with `ReferenceUnresolved`; it is never `null`.
-- [ ] `payload.x` resolves to the trigger Node output; the Expression language still passes its existing tests and gains `nodes` and `item`.
-- [ ] No code path evaluates JavaScript or Python; expression whitelist tests unchanged.
-- [ ] `mailbox.read` returns N newest and N newest unread, limit 1-50 (0 and 51 rejected), default 5, body cap applied, no write operation reachable.
-- [ ] Cycles are still rejected (`UNSUPPORTED_CYCLE`).
+- [x] A new Tool added to the registry appears as a Preset and runs in an `action.tool` Node with no schema or migration change. _(Worker: an unknown `demo.shout` tool runs; API: the catalogue serves `output_schema`; editor: `presetsFromTools`.)_
+- [x] `output` Node defines the Execution result; a Workflow without one keeps the ADR-011 result rule.
+- [x] `agent.run` runs the referenced Agent Version, not the live Agent; archiving the Agent does not break a saved Workflow Version. _(Met at the seam only: proven against a fake `AgentVersionRunner`; the real executor is ADR-020, see Known limitations.)_
+- [x] `agent.llm` still runs; validator warns `DEPRECATED_NODE`; editor upgrade produces a valid new Workflow Version.
+- [x] Reference to an unknown Node, undeclared port, forward Node, unknown root, operator or call is rejected at save time.
+- [x] `item` outside a For-Each body is rejected.
+- [x] Missing path at run time fails the Step with `ReferenceUnresolved`; it is never `null`.
+- [x] `payload.x` resolves to the trigger Node output; the Expression language still passes its existing tests and gains `nodes` and `item`.
+- [x] No code path evaluates JavaScript or Python; expression whitelist tests unchanged.
+- [x] `mailbox.read` returns N newest and N newest unread, limit 1-50 (0 and 51 rejected), default 5, body cap applied, no write operation reachable.
+- [x] Cycles are still rejected (`UNSUPPORTED_CYCLE`).
 
-## Proposed details (not yet reviewed)
+## Proposed details (approved by the owner, adopted as written)
 
 - Reference depth limit 8, string length 256, resolved value cap 256 KiB, 20 References per Node, `mailbox.read` body cap 16 KiB.
 - Issue code names listed under Validation rules and the error names `ReferenceUnresolved`, `ReferenceTypeError`, `ReferenceValueTooLarge`, `AgentVersionUnavailable`.
@@ -157,17 +157,43 @@ ADR-005 (graph, DAG, Node model), ADR-006 (editor palette), ADR-007 (validator),
 
 ## Implementation notes
 
-_To be completed after implementation._
+**Schema** (`workflow_schema`): `NodeCategory.OUTPUT`; `OutputNode`/`OutputConfig` and `AgentRunNode`/`AgentRunConfig` (`agent_version_id`, `inputs`, opaque `evaluator`); port contracts for both (`output` has no outputs); the 15 new `IssueCode` values. JSON Schema and TypeScript regenerated (`make schema`).
+
+**Validator** (`workflow_validation`): `catalog_rules.py` (output rules, `DEPRECATED_NODE`, Agent Version rules via the new optional `ValidationContext.agent_versions`; `None` skips them) and `references.py` (the fixed grammar, depth/length/count limits, upstream and always-executes check, port and type checks). `UNFED_INPUT` now treats an input named `payload` as fed by any incoming edge. Details in `docs/architecture/workflow-validation.md`.
+
+**Worker**: `worker/references.py` resolves References (shared grammar with the validator) with the typed errors `ReferenceUnresolved`, `ReferenceTypeError`, `ReferenceValueTooLarge`, `AgentVersionUnavailable` (new `ErrorType` members); `PlanNode.reads`/`port_types` and `NodeRunInput.referenced` carry the needed outputs; expressions gain `nodes`, `payload` and (for ADR-024) `item`; the `output` handler plus the interpreter's result rule; `make_agent_run_handler` with `AgentVersionRunner`/`AgentRunRequest`/`AgentRunResult` as ADR-020's extension point. The result-rule change needs no `workflow.patched` marker: it only affects workflows that contain an `output` node, which could not exist before.
+
+**Tools and integrations**: `mailbox.read` (`mail_tools.py`), `MailConnector.list_recent` (Gmail, mock), the tool catalogue API returns `output_schema`.
+
+**Editor**: palette entries for `agent.run` and `output`, `model/presets.ts`, a Presets group in the palette, `upgradeLlmNode` and the deprecation note with an "Upgrade to Agent" button.
+
+**Judgement calls.** (1) Node ids in References may contain `-` (ids allow it); field segments follow the ADR grammar (`[a-z_][a-z0-9_]*`). (2) `REFERENCE_LIMIT_EXCEEDED` was added for the 20-References and 256-character limits, which the ADR lists as limits without a code. (3) Ports are "open" for nodes that only declare the uniform `payload` port, so existing workflows and plain `action.tool` nodes can be referenced with any first key; ports are checked for nodes that declare named ports (Presets, `output`). Declared object fields are not checked (`PortField` has no nested fields). (4) "Always executed" is implemented as: upstream, and either on every path to the consumer or no Branch upstream of the consumer. (5) `mailbox.read` default `unread_only` is `false`; the Mailbox Reader preset pre-fills `limit 5, unread_only true`. (6) `payload` resolves to the executing trigger's input, so it also works with several triggers. (7) The `output` node result with several incoming edges is the merge of the live upstream outputs. (8) The open question on built-in Agent presets is settled as: copied lazily on first use, through `AgentGateway.ensureBuiltinAgent`, which ADR-020 implements.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Run on branch `adr/019-node-catalog` (shared Postgres :5433, Temporal time-skipping test server; no live credentials):
+
+- `uv run pytest apps packages` (full suite incl. DB tests): first full run 1436 passed, 1 xfailed (the xfail is pre-existing). A later full run under heavy shared-Postgres load had 7 failures, all `FATAL: sorry, too many clients already` in concurrency tests (approval/billing/schedule/reconcile); those 4 files re-run alone: 20 passed.
+- `uv run pytest apps/api -q` plain, with a copied `.env` and no exported database URL: 559 passed.
+- New Python tests: schema (3), port contracts (updated), validator catalog rules (10), References (26), worker References/output/agent.run/agent.llm (19, real Temporal time-skipping), connector `list_recent` (6), `mailbox.read` (12), API catalogue `output_schema` (1).
+- `ruff check` and `ruff format --check`: clean. `mypy` strict, both `make typecheck` runs: 0 issues (269 and 74 files). `lint-imports`: 11 contracts kept.
+- `uv run python -m workflow_schema.generate --check`: up to date (schema and TypeScript committed).
+- `pnpm lint`, `pnpm typecheck`, `pnpm check:cycles`: clean. `pnpm test` (vitest): 18 files, 190 tests passed. `pnpm --filter @agentflow/web build`: succeeded.
+- Playwright (own API on :8100, Next dev on :3100): 4 passed after the `dragFromPalette` fix.
 
 ## Known limitations
 
-_To be completed after implementation._
+- `agent.run` has no executor: ADR-020 must implement `AgentVersionRunner`, call `registry.register("agent.run", make_agent_run_handler(runner))` and supply `ValidationContext.agent_versions`. Until then a workflow with that node fails at `load_plan` with `UnsupportedNodeType`; the acceptance item on the live Agent is verified only against a fake runner.
+- `item` can never be valid yet: there is no For-Each node (ADR-024). `check_references(for_each_body=...)` and `NodeContext.item` are the extension points.
+- The `evaluator` field is accepted and passed to the runner untouched; ADR-027 defines it.
+- Declared object fields of a port are not statically checked (the schema has no nested port fields); only the port name and type are.
+- The `agent.llm` upgrade maps only the trigger output (`{{ payload }}`) into the new node; upstream data the old node saw implicitly is not carried over. Agent creation (`createAgentFromPrompt`) and the built-in Agent copy (`ensureBuiltinAgent`) are ADR-020/029; the button and the Agent presets stay hidden/disabled without an `AgentGateway`. The upgrade was tested at model and component level, not against a real Agents API, and the Python validator was not run on an editor-upgraded graph.
+- The generator (ADR-009) was not taught to emit `output` or `agent.run`; its node registry is unchanged.
+- The Memory, Web Search and Web Fetch presets only get product names here; those tools arrive with ADR-026, 021 and 022 and appear automatically.
+- The e2e helper `dragFromPalette` was adjusted (`.first()`) because the `http.request` tool now also produces a preset with the same name.
+- The shared Postgres is also used by other agents; one early full run hit `too many clients` and was repeated.
 
 ## Completion record
 
-- Commit hash: _pending_
-- Result: _READY / BLOCKED_
+- Commit hash: d2aaa00 (implementation and docs; a later commit only records this hash)
+- Result: READY

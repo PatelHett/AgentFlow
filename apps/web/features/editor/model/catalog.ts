@@ -6,7 +6,8 @@ export type NodeCategory = WorkflowNode["category"];
 export type Position = WorkflowNode["metadata"]["position"];
 
 /** Sidebar grouping. Independent of the schema category: approvals are "action" nodes there. */
-export type PaletteGroup = "triggers" | "agents" | "actions" | "conditions" | "approvals";
+export type PaletteGroup =
+  "triggers" | "agents" | "actions" | "conditions" | "approvals" | "outputs";
 
 export interface NodeSpec {
   type: NodeType;
@@ -21,6 +22,7 @@ export const PALETTE_GROUPS: { id: PaletteGroup; label: string }[] = [
   { id: "actions", label: "Actions" },
   { id: "conditions", label: "Conditions" },
   { id: "approvals", label: "Approvals" },
+  { id: "outputs", label: "Outputs" },
 ];
 
 export const NODE_SPECS: NodeSpec[] = [
@@ -37,10 +39,16 @@ export const NODE_SPECS: NodeSpec[] = [
     description: "Start the workflow on a cron schedule",
   },
   {
-    type: "agent.llm",
-    label: "LLM agent",
+    type: "agent.run",
+    label: "Agent",
     group: "agents",
-    description: "Reason over the input with a language model",
+    description: "Run a published Agent Version",
+  },
+  {
+    type: "agent.llm",
+    label: "LLM agent (deprecated)",
+    group: "agents",
+    description: "Inline prompt; upgrade it to an Agent",
   },
   {
     type: "action.http",
@@ -72,6 +80,12 @@ export const NODE_SPECS: NodeSpec[] = [
     group: "approvals",
     description: "Pause until a person approves",
   },
+  {
+    type: "output",
+    label: "Output",
+    group: "outputs",
+    description: "Name the result of the execution",
+  },
 ];
 
 export function specFor(type: NodeType): NodeSpec {
@@ -92,8 +106,12 @@ export function contractFor(type: NodeType): NodeContract {
   return { inputs: inputs.map((p) => ({ ...p })), outputs: outputs.map((p) => ({ ...p })) };
 }
 
-/** Outgoing handles of a node: conditions branch on `true` / `false`, others have one output. */
+/**
+ * Outgoing handles of a node: conditions branch on `true` / `false`, an output node (ADR-019)
+ * ends the workflow and has none, others have one output.
+ */
 export function sourceHandles(type: NodeType): (string | null)[] {
+  if (type === "output") return [];
   return type === "condition.branch" ? ["true", "false"] : [null];
 }
 
@@ -152,6 +170,18 @@ export function configFieldsFor(type: NodeType): ConfigField[] {
       ];
     case "approval.human":
       return [{ key: "prompt", label: "Approval prompt", kind: "textarea", required: true }];
+    case "agent.run":
+      return [
+        {
+          key: "agent_version_id",
+          label: "Agent Version",
+          kind: "text",
+          required: true,
+          help: "The immutable Agent Version to run (never the live Agent)",
+        },
+      ];
+    case "output":
+      return [];
   }
 }
 
@@ -176,5 +206,9 @@ export function buildNode(type: NodeType, id: string, position: Position): Workf
       return { ...base, type, category: "agent", config: { prompt: "" } };
     case "approval.human":
       return { ...base, type, category: "action", config: { prompt: "" } };
+    case "agent.run":
+      return { ...base, type, category: "agent", config: { agent_version_id: "", inputs: {} } };
+    case "output":
+      return { ...base, type, category: "output", config: {} };
   }
 }

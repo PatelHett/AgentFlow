@@ -40,6 +40,7 @@ class NodeRunInput(_Message):
     node: PlanNode
     trigger_input: dict[str, Any]
     upstream: dict[str, dict[str, Any]]
+    referenced: dict[str, dict[str, Any]] = Field(default_factory=dict)  # ADR-019: node.reads
     approval_request_id: uuid.UUID | None = None  # set when re-running after an approval (ADR-014)
 
 

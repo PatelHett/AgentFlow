@@ -8,7 +8,7 @@ fails the execution with ``UnsupportedNodeType`` instead of being skipped.
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel, ConfigDict
 
@@ -37,6 +37,7 @@ from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
 from worker.expressions import ExpressionError, evaluate
 from worker.plan import PlanNode
+from worker.references import _MISSING, ReferenceScope, resolve_argument
 
 
 @dataclass(frozen=True)
@@ -49,11 +50,32 @@ class NodeContext:
     attempt: int
     trace_id: str | None = None  # correlates this step with the API request and LLM calls
     approval_request_id: uuid.UUID | None = None  # the approved request, when re-run after one
+    # ADR-019: outputs of the nodes this node reads by reference (any upstream node, not only the
+    # live predecessors), and the current For-Each element (ADR-024) when inside a body.
+    referenced: dict[str, dict[str, Any]] = field(default_factory=dict)
+    item: Any = _MISSING
 
     @property
     def variables(self) -> dict[str, Any]:
-        """Names visible to expressions: ``input``, ``upstream`` and the flattened outputs."""
-        return {**self.flattened, "input": self.trigger_input, "upstream": self.upstream}
+        """Names visible to expressions. The shared roots (ADR-019) are ``nodes``, ``payload``
+        (the trigger output) and, inside a For-Each body, ``item``; ``input``, ``upstream`` and
+        the flattened outputs stay for workflow versions written before them."""
+        shared: dict[str, Any] = {
+            "nodes": {node_id: {"output": out} for node_id, out in self.referenced.items()},
+            "payload": self.trigger_input,
+        }
+        if self.item is not _MISSING:
+            shared["item"] = self.item
+        return {**self.flattened, **shared, "input": self.trigger_input, "upstream": self.upstream}
+
+    @property
+    def scope(self) -> ReferenceScope:
+        return ReferenceScope(
+            trigger_input=self.trigger_input,
+            nodes=self.referenced,
+            port_types=self.node.port_types,
+            item=self.item,
+        )
 
     @property
     def flattened(self) -> dict[str, Any]:
@@ -232,7 +254,8 @@ def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandl
 
 def _resolve_arguments(arguments: dict[str, Any], ctx: NodeContext) -> dict[str, Any]:
     """Literal values pass through; ``{"expr": "..."}`` is evaluated against the upstream data
-    with the same whitelisted evaluator as transform nodes (no code execution)."""
+    with the same whitelisted evaluator as transform nodes (no code execution); References
+    (``{{ nodes.<id>.output.<port> }}``, ``{{ payload.<field> }}``) are pure path lookups."""
     resolved: dict[str, Any] = {}
     for name, value in arguments.items():
         if isinstance(value, dict) and set(value) == {"expr"} and isinstance(value["expr"], str):
@@ -243,7 +266,7 @@ def _resolve_arguments(arguments: dict[str, Any], ctx: NodeContext) -> dict[str,
                     ErrorType.EXPRESSION_ERROR, f"argument {name!r}: {exc}"
                 ) from exc
         else:
-            resolved[name] = value
+            resolved[name] = resolve_argument(name, value, ctx.scope)
     return resolved
 
 
@@ -317,6 +340,83 @@ def make_tool_handler(runner: ToolRunner) -> NodeHandler:
     return tool_handler
 
 
+async def output_handler(ctx: NodeContext) -> NodeResult:
+    """``output`` (ADR-019): its input is the Execution result. The interpreter reads this
+    node's output as the result; with several incoming edges the live outputs are merged."""
+    return NodeResult(output=ctx.flattened)
+
+
+class AgentVersionUnavailableError(Exception):
+    """The Agent Version named by an ``agent.run`` node is archived or removed (ADR-020)."""
+
+
+@dataclass(frozen=True)
+class AgentRunRequest:
+    """What the Agent Version executor (ADR-020) is asked to run. It is addressed by the immutable
+    Agent Version id only: the live Agent is never consulted."""
+
+    organization_id: uuid.UUID
+    execution_id: uuid.UUID
+    node_id: str
+    agent_version_id: str
+    inputs: dict[str, Any]
+    evaluator: dict[str, Any] | None = None  # ADR-027
+    trace_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentRunResult:
+    output: dict[str, Any]
+    details: dict[str, Any] | None = None  # usage and the settings snapshot (ADR-016, ADR-020)
+
+
+class AgentVersionRunner(Protocol):
+    """The extension point ADR-020 implements. It raises ``AgentVersionUnavailableError`` before
+    any model call when the version cannot be run, and may raise ``NodeExecutionError``."""
+
+    async def run(self, request: AgentRunRequest) -> AgentRunResult: ...
+
+
+def make_agent_run_handler(runner: AgentVersionRunner) -> NodeHandler:
+    """``agent.run``: resolve the References in ``inputs``, then hand the Agent Version id and
+    the resolved inputs to the runner. Nothing here reads a prompt, a tool list or a model."""
+
+    async def agent_run_handler(ctx: NodeContext) -> NodeResult:
+        config = ctx.node.config
+        version_id = config.get("agent_version_id")
+        if not isinstance(version_id, str):
+            raise NodeExecutionError(
+                ErrorType.AGENT_VERSION_UNAVAILABLE, f"node {ctx.node.id!r} names no Agent Version"
+            )
+        raw_inputs = config.get("inputs")
+        inputs = {
+            name: resolve_argument(name, value, ctx.scope)
+            for name, value in (raw_inputs if isinstance(raw_inputs, dict) else {}).items()
+        }
+        evaluator = config.get("evaluator")
+        try:
+            result = await runner.run(
+                AgentRunRequest(
+                    organization_id=ctx.organization_id,
+                    execution_id=ctx.execution_id,
+                    node_id=ctx.node.id,
+                    agent_version_id=version_id,
+                    inputs=inputs,
+                    evaluator=evaluator if isinstance(evaluator, dict) else None,
+                    trace_id=ctx.trace_id,
+                )
+            )
+        except AgentVersionUnavailableError:
+            raise NodeExecutionError(
+                ErrorType.AGENT_VERSION_UNAVAILABLE, f"Agent Version {version_id!r} is unavailable"
+            ) from None
+        return NodeResult(
+            output=result.output, details={**(result.details or {}), "agent_version_id": version_id}
+        )
+
+    return agent_run_handler
+
+
 def default_registry(
     provider_factory: Callable[[], LLMProvider], tools: ToolRunner | None = None
 ) -> NodeRegistry:
@@ -327,6 +427,7 @@ def default_registry(
     registry.register("condition.branch", branch_handler)
     registry.register("agent.llm", make_agent_handler(provider_factory))
     registry.register("approval.human", approval_handler)
+    registry.register("output", output_handler)
     if tools is not None:
         registry.register("action.tool", make_tool_handler(tools))
     return registry

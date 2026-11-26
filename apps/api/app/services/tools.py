@@ -37,6 +37,7 @@ def _response(descriptor: ToolDescriptor, enabled: bool) -> ToolResponse:
         side_effects=descriptor.side_effects,
         connection_kind=descriptor.connection_kind,
         input_schema=descriptor.input_schema,
+        output_schema=descriptor.output_schema,
     )
 
 

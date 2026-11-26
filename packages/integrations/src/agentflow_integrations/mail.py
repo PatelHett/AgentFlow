@@ -48,5 +48,12 @@ class MailConnector(Connector):
         """Metadata of up to `limit` unread messages the granted scope permits reading."""
 
     @abstractmethod
+    def list_recent(
+        self, tokens: TokenSet, *, limit: int, unread_only: bool
+    ) -> list[EmailMetadata]:
+        """Metadata of up to `limit` of the newest inbox messages, read or unread (or only the
+        unread ones when `unread_only`). Read-only; no search, no paging (ADR-019)."""
+
+    @abstractmethod
     def get_message(self, tokens: TokenSet, message_id: str) -> EmailMessage:
         """Retrieve one message including its content (untrusted: see module docstring)."""

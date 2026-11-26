@@ -25,6 +25,7 @@ class NodeCategory(StrEnum):
     ACTION = "action"
     CONDITION = "condition"
     AGENT = "agent"
+    OUTPUT = "output"
 
 
 class DataType(StrEnum):
@@ -110,6 +111,22 @@ class HumanApprovalConfig(_Model):
     prompt: Annotated[str, Field(min_length=1)]
 
 
+class AgentRunConfig(_Model):
+    """Run an immutable Agent Version (ADR-019, ADR-020), never the live Agent.
+
+    ``inputs`` maps input names to literals or References (``{{ nodes.<id>.output.<port> }}``).
+    The Node holds no Tool list: the Agent Version decides. ``evaluator`` is defined by ADR-027.
+    """
+
+    agent_version_id: Annotated[str, Field(min_length=1)]
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    evaluator: dict[str, Any] | None = None
+
+
+class OutputConfig(_Model):
+    """The ``output`` node names the Execution result (ADR-019): it has no configuration."""
+
+
 class _NodeBase(_Model):
     id: Identifier
     inputs: tuple[PortField, ...] = ()
@@ -168,6 +185,18 @@ class HumanApprovalNode(_NodeBase):
     config: HumanApprovalConfig
 
 
+class AgentRunNode(_NodeBase):
+    type: Literal["agent.run"]
+    category: Literal[NodeCategory.AGENT]
+    config: AgentRunConfig
+
+
+class OutputNode(_NodeBase):
+    type: Literal["output"]
+    category: Literal[NodeCategory.OUTPUT]
+    config: OutputConfig
+
+
 WorkflowNode = Annotated[
     ManualTriggerNode
     | ScheduleTriggerNode
@@ -176,7 +205,9 @@ WorkflowNode = Annotated[
     | TransformActionNode
     | BranchConditionNode
     | LlmAgentNode
-    | HumanApprovalNode,
+    | HumanApprovalNode
+    | AgentRunNode
+    | OutputNode,
     Field(discriminator="type"),
 ]
 

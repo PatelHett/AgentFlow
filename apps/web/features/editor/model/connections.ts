@@ -43,6 +43,9 @@ export function checkConnection(graph: WorkflowGraph, request: ConnectionRequest
   if (source === target) return "A node cannot be connected to itself";
   if (!acceptsInput(to.type)) return "A trigger starts a workflow and cannot receive a connection";
 
+  if (from.type === "output")
+    return "An output node ends the workflow and cannot be connected onward";
+
   const handles = sourceHandles(from.type);
   if (!handles.includes(handle)) {
     return from.type === "condition.branch"

@@ -33,7 +33,12 @@ def _llm(config: dict[str, Any]) -> dict[str, Any]:
 
 def _summary(definition: dict[str, Any], context: ValidationContext) -> list[tuple[str, str, str]]:
     report = validate(definition, context)
-    return [(i.code.value, i.severity.value, i.node_id or "") for i in report.issues]
+    # agent.llm carries these connection cases; its ADR-019 deprecation warning is tested elsewhere
+    return [
+        (i.code.value, i.severity.value, i.node_id or "")
+        for i in report.issues
+        if i.code.value != "DEPRECATED_NODE"
+    ]
 
 
 REQUIRING = {"agent.llm": ("openai",)}

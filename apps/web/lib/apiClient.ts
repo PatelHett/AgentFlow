@@ -1,5 +1,7 @@
 import type { ValidationReport } from "@agentflow/workflow-schema";
 
+import type { ToolDescriptor } from "@/features/editor/model/presets";
+
 /** Browser-side API client. Calls go to the Next.js proxy, which attaches the session cookie. */
 export class ApiError extends Error {
   constructor(
@@ -91,6 +93,10 @@ export const validateDefinition = (
     method: "POST",
     body: JSON.stringify({ definition }),
   });
+
+/** The tool catalogue of the organization (ADR-012); the editor derives its Presets from it. */
+export const listTools = (organizationId: string) =>
+  apiFetch<ToolDescriptor[]>(`/organizations/${organizationId}/tools`);
 
 export async function createWorkflow(
   organizationId: string,

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { AGENT_PRESETS, presetsFromTools, type ToolDescriptor } from "../model/presets";
 import { DRAG_MIME, NodePalette } from "./NodePalette";
 
 describe("NodePalette", () => {
@@ -47,5 +48,68 @@ describe("NodePalette", () => {
     });
 
     expect(setData).toHaveBeenCalledWith(DRAG_MIME, "agent.llm");
+  });
+
+  it("offers the output node and the agent.run node (ADR-019)", () => {
+    render(<NodePalette onAdd={vi.fn()} />);
+
+    const outputs = screen.getByRole("group", { name: "Outputs" });
+    expect(within(outputs).getByRole("button", { name: /^output/i })).toBeInTheDocument();
+    const agents = screen.getByRole("group", { name: "AI Agents" });
+    expect(within(agents).getByRole("button", { name: /^agent/i })).toBeInTheDocument();
+    expect(
+      within(agents).getByRole("button", { name: /llm agent \(deprecated\)/i }),
+    ).toBeInTheDocument();
+  });
+
+  describe("Presets", () => {
+    const mailbox: ToolDescriptor = {
+      name: "mailbox.read",
+      description: "Read the newest messages",
+      enabled: true,
+      requires_approval: false,
+      idempotent: false,
+      side_effects: "read",
+      connection_kind: "mail",
+      input_schema: { type: "object", properties: {} },
+      output_schema: { type: "object", properties: {} },
+    };
+
+    it("lists a preset per catalogue tool and adds it on click", async () => {
+      const onAddPreset = vi.fn();
+      const presets = presetsFromTools([mailbox]);
+      render(<NodePalette onAdd={vi.fn()} presets={presets} onAddPreset={onAddPreset} />);
+
+      const group = screen.getByRole("group", { name: "Presets" });
+      await userEvent.setup().click(within(group).getByRole("button", { name: /mailbox reader/i }));
+
+      expect(onAddPreset).toHaveBeenCalledWith(presets[0]);
+    });
+
+    it("shows no Presets group when the catalogue is empty", () => {
+      render(<NodePalette onAdd={vi.fn()} presets={[]} onAddPreset={vi.fn()} />);
+
+      expect(screen.queryByRole("group", { name: "Presets" })).not.toBeInTheDocument();
+    });
+
+    it("keeps the built-in Agent presets disabled until Agents are available", () => {
+      const presets = [...presetsFromTools([mailbox]), ...AGENT_PRESETS];
+      const { rerender } = render(
+        <NodePalette onAdd={vi.fn()} presets={presets} onAddPreset={vi.fn()} />,
+      );
+
+      expect(screen.getByRole("button", { name: /summarizer/i })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /mailbox reader/i })).toBeEnabled();
+
+      rerender(
+        <NodePalette
+          onAdd={vi.fn()}
+          presets={presets}
+          onAddPreset={vi.fn()}
+          agentPresetsAvailable
+        />,
+      );
+      expect(screen.getByRole("button", { name: /summarizer/i })).toBeEnabled();
+    });
   });
 });

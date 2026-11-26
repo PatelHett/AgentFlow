@@ -103,6 +103,17 @@ class MockMailConnector(MailConnector):
             )
         return unread[:limit]
 
+    def list_recent(
+        self, tokens: TokenSet, *, limit: int, unread_only: bool
+    ) -> list[EmailMetadata]:
+        self._maybe_fail()
+        floor = dt.datetime.min.replace(tzinfo=dt.UTC)
+        chosen = [
+            m.metadata for m, is_unread in self._messages.values() if is_unread or not unread_only
+        ]
+        chosen.sort(key=lambda m: m.date or floor, reverse=True)  # newest first, like the inbox
+        return chosen[:limit]
+
     def get_message(self, tokens: TokenSet, message_id: str) -> EmailMessage:
         self._maybe_fail()
         found = self._messages.get(message_id)

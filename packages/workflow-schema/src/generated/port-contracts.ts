@@ -22,4 +22,6 @@ export const PORT_CONTRACTS = {
   "approval.human": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "boolean", required: true }] },
   "condition.branch": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
   "agent.llm": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "string", required: true }] },
+  "agent.run": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
+  "output": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [] },
 } as const satisfies Record<string, PortContract>;

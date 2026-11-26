@@ -29,7 +29,22 @@ export type IssueCode =
   | "MALFORMED_ENTRY"
   | "INVALID_TOOL_SCHEMA"
   | "PRIVATE_DATA_REACHES_EGRESS"
-  | "AGENT_PRIVATE_AND_EGRESS_TOOLS";
+  | "AGENT_PRIVATE_AND_EGRESS_TOOLS"
+  | "UNKNOWN_REFERENCE_ROOT"
+  | "REFERENCE_UNKNOWN_NODE"
+  | "REFERENCE_UNKNOWN_PORT"
+  | "REFERENCE_FORWARD"
+  | "REFERENCE_NOT_PURE"
+  | "REFERENCE_TOO_DEEP"
+  | "REFERENCE_TYPE_MISMATCH"
+  | "REFERENCE_LIMIT_EXCEEDED"
+  | "ITEM_OUTSIDE_FOR_EACH"
+  | "MULTIPLE_OUTPUT_NODES"
+  | "OUTPUT_NODE_HAS_SUCCESSOR"
+  | "OUTPUT_UNFED"
+  | "UNKNOWN_AGENT_VERSION"
+  | "AGENT_VERSION_NOT_VISIBLE"
+  | "DEPRECATED_NODE";
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "Severity".
@@ -47,6 +62,8 @@ export interface WorkflowGraph {
     | BranchConditionNode
     | LlmAgentNode
     | HumanApprovalNode
+    | AgentRunNode
+    | OutputNode
   )[];
   schema_version?: "1.0";
 }
@@ -312,9 +329,72 @@ export interface ExecutionConfig7 {
 }
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "AgentRunNode".
+ */
+export interface AgentRunNode {
+  category: "agent";
+  config: AgentRunConfig;
+  execution?: ExecutionConfig8;
+  id: string;
+  inputs?: PortField[];
+  metadata: NodeMetadata;
+  outputs?: PortField[];
+  type: "agent.run";
+}
+/**
+ * Run an immutable Agent Version (ADR-019, ADR-020), never the live Agent.
+ *
+ * ``inputs`` maps input names to literals or References (``{{ nodes.<id>.output.<port> }}``).
+ * The Node holds no Tool list: the Agent Version decides. ``evaluator`` is defined by ADR-027.
+ *
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "AgentRunConfig".
+ */
+export interface AgentRunConfig {
+  agent_version_id: string;
+  evaluator?: {
+    [k: string]: unknown;
+  } | null;
+  inputs?: {
+    [k: string]: unknown;
+  };
+}
+export interface ExecutionConfig8 {
+  max_attempts?: number;
+  retry_backoff_seconds?: number;
+  timeout_seconds?: number | null;
+}
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "OutputNode".
+ */
+export interface OutputNode {
+  category: "output";
+  config: OutputConfig;
+  execution?: ExecutionConfig9;
+  id: string;
+  inputs?: PortField[];
+  metadata: NodeMetadata;
+  outputs?: PortField[];
+  type: "output";
+}
+/**
+ * The ``output`` node names the Execution result (ADR-019): it has no configuration.
+ *
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "OutputConfig".
+ */
+export interface OutputConfig {}
+export interface ExecutionConfig9 {
+  max_attempts?: number;
+  retry_backoff_seconds?: number;
+  timeout_seconds?: number | null;
+}
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "ExecutionConfig".
  */
-export interface ExecutionConfig8 {
+export interface ExecutionConfig10 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -356,6 +436,8 @@ export interface WorkflowGraph1 {
     | BranchConditionNode
     | LlmAgentNode
     | HumanApprovalNode
+    | AgentRunNode
+    | OutputNode
   )[];
   schema_version?: "1.0";
 }

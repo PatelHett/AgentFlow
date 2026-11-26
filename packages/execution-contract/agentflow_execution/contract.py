@@ -66,6 +66,11 @@ class ErrorType(StrEnum):
     WORKFLOW_MISSING = "WorkflowMissing"  # reconciled: the row is open but Temporal has no workflow
     WORKFLOW_CLOSED = "WorkflowClosed"  # reconciled: the workflow closed without recording a result
     PAYLOAD_TOO_LARGE = "PayloadTooLarge"  # ADR-011: a node output or activity input over the cap
+    # ADR-019: References and agent.run
+    REFERENCE_UNRESOLVED = "ReferenceUnresolved"  # a path is missing or null at run time
+    REFERENCE_TYPE_ERROR = "ReferenceTypeError"  # the resolved value does not match its port type
+    REFERENCE_VALUE_TOO_LARGE = "ReferenceValueTooLarge"  # a resolved value over 256 KiB
+    AGENT_VERSION_UNAVAILABLE = "AgentVersionUnavailable"  # the Agent Version is archived/removed
 
 
 # Largest JSON payload (a node output, or all the upstream outputs of one node) that travels

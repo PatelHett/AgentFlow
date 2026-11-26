@@ -9,11 +9,13 @@ from jsonschema.exceptions import SchemaError
 from pydantic import BaseModel, ValidationError
 
 from workflow_schema.models import (
+    AgentRunConfig,
     BranchConditionConfig,
     HttpActionConfig,
     HumanApprovalConfig,
     LlmAgentConfig,
     ManualTriggerConfig,
+    OutputConfig,
     ScheduleTriggerConfig,
     ToolActionConfig,
     TransformActionConfig,
@@ -31,6 +33,8 @@ CONFIG_MODELS: dict[str, type[BaseModel]] = {
     "approval.human": HumanApprovalConfig,
     "condition.branch": BranchConditionConfig,
     "agent.llm": LlmAgentConfig,
+    "agent.run": AgentRunConfig,
+    "output": OutputConfig,
 }
 
 
@@ -272,6 +276,7 @@ def _str_id(node: Mapping[str, Any]) -> str | None:
 NODE_KEYS = {"id", "type", "category", "config", "inputs", "outputs", "metadata", "execution"}
 CATEGORY_OF = {t: t.split(".")[0] for t in CONFIG_MODELS}
 CATEGORY_OF["approval.human"] = "action"
+CATEGORY_OF["output"] = "output"
 
 
 def _check_node_shape(
@@ -446,7 +451,9 @@ def check_edge_types(definition: Mapping[str, Any]) -> list[ValidationIssue]:
         if source is None or target is None:
             continue
         outputs, inputs = _ports(source, "outputs"), _ports(target, "inputs")
-        fed.setdefault(target["id"], set()).update(outputs)
+        # `payload` is the whole upstream data: any incoming edge feeds it (ADR-019 presets
+        # declare named output ports, e.g. `messages`, instead of the uniform `payload`)
+        fed.setdefault(target["id"], set()).update({*outputs, "payload"})
         for name, expected in sorted(inputs.items()):
             produced = outputs.get(name)
             if produced is not None and not _types_compatible(produced, expected):
@@ -550,10 +557,25 @@ def _is_expression(value: Any) -> bool:  # noqa: ANN401
     return isinstance(value, Mapping) and set(value) == {"expr"} and isinstance(value["expr"], str)
 
 
+def contains_reference(value: Any) -> bool:  # noqa: ANN401
+    """Whether any string inside ``value`` (recursively) holds a ``{{`` Reference (ADR-019).
+    ``{"expr": ...}`` values are the Expression language and never count."""
+    if isinstance(value, str):
+        return "{{" in value
+    if isinstance(value, Mapping):
+        return set(value) != {"expr"} and any(contains_reference(v) for v in value.values())
+    if isinstance(value, list | tuple):
+        return any(contains_reference(v) for v in value)
+    return False
+
+
 def _argument_errors(tool: ToolInfo, arguments: Mapping[str, Any]) -> list[str]:
     """Schema violations of the literal arguments, described without echoing any value.
-    Expression arguments are resolved at run time, so they count as present and are not checked."""
-    literal = {k: v for k, v in arguments.items() if not _is_expression(v)}
+    Expression and Reference arguments are resolved at run time, so they count as present and
+    are not checked."""
+    literal = {
+        k: v for k, v in arguments.items() if not (_is_expression(v) or contains_reference(v))
+    }
     dynamic = set(arguments) - set(literal)
     schema = dict(tool.input_schema)
     schema["required"] = [r for r in schema.get("required", []) if r not in dynamic]

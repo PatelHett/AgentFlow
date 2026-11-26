@@ -13,6 +13,8 @@ export interface ConfigPanelProps {
   onConfigChange: (id: string, patch: Record<string, unknown>) => void;
   onRename: (id: string, label: string) => void;
   onDelete: (id: string) => void;
+  /** One-click upgrade of a deprecated agent.llm node; absent when Agents are not available. */
+  onUpgrade?: (id: string) => void;
 }
 
 const CONTROL =
@@ -80,7 +82,13 @@ function FieldControl({
   );
 }
 
-export function ConfigPanel({ node, onConfigChange, onRename, onDelete }: ConfigPanelProps) {
+export function ConfigPanel({
+  node,
+  onConfigChange,
+  onRename,
+  onDelete,
+  onUpgrade,
+}: ConfigPanelProps) {
   if (!node) {
     return (
       <aside aria-label="Node configuration" className="w-80 shrink-0 border-l bg-card p-4">
@@ -103,6 +111,29 @@ export function ConfigPanel({ node, onConfigChange, onRename, onDelete }: Config
           <code>{node.type}</code> · id <code>{node.id}</code>
         </p>
       </div>
+
+      {node.type === "agent.llm" && (
+        <div
+          role="note"
+          className="space-y-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-xs"
+        >
+          <p>
+            <strong>Deprecated.</strong> The LLM agent node has an inline prompt and cannot use
+            tools. Upgrade it to an Agent; existing workflow versions keep running unchanged.
+          </p>
+          {onUpgrade && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                onUpgrade(node.id);
+              }}
+            >
+              Upgrade to Agent
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="space-y-1.5">
         <Label htmlFor={fieldId("label")}>Label</Label>

@@ -96,3 +96,7 @@ Worker: `AGENTFLOW_ENCRYPTION_KEYS`, `AGENTFLOW_GOOGLE_CLIENT_ID/SECRET` (Gmail 
 ## Tests
 
 `packages/tools/tests` (four seams: registry and validation, permissions and isolation, network and secret safety, audit and idempotency, plus the agent gateway), `packages/workflow-validation-py/tests/test_tool_rules.py`, `packages/workflow-generator/tests/test_generator_tools.py`, `apps/api/tests/db/test_tool_grants.py`, `apps/worker/tests/test_tool_execution.py` (target use case on Temporal's time-skipping environment) and `apps/worker/tests/persistence/test_tool_persistence.py` (real Postgres adapters), `apps/worker/tests/persistence/test_tool_usage_metering.py` (summarize usage in step details, organization totals and quota, end to end) and `packages/tools/tests/test_netguard_addresses.py`, `test_http_secrets_and_redirects.py`. Limitations are in [ADR-012](../adr/ADR-012-tool-registry-and-permissions.md).
+
+## `mailbox.read` (ADR-019)
+
+`mailbox.read(limit, unread_only)` (read-only, `connection_kind="mail"`): the N newest Messages, or the N newest unread ones; `limit` 1-50 (default 5), `unread_only` default `false`; extra arguments (search, paging, sender, label) are rejected. Each body is cut at 16 KiB (UTF-8 bytes) with `truncated: true` on that message; every message carries `content_trust: "untrusted"`. It uses the new `MailConnector.list_recent(limit, unread_only)` and the existing `get_message` only. `email.search` stays registered. The tool catalogue endpoint now also returns each tool's `output_schema`, from which the editor derives Preset ports.
