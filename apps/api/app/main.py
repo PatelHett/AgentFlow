@@ -16,6 +16,7 @@ from app.api import (
     integrations,
     invitations,
     llm_providers,
+    memory,
     organizations,
     schedules,
     tools,
@@ -87,6 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(agents.router)
     app.include_router(webhooks.org_router)
     app.include_router(webhooks.hooks_router)
+    app.include_router(memory.router)
     return app
 
 
