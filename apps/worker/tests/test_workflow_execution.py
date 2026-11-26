@@ -1,6 +1,8 @@
 """Seam 1: workflow logic on Temporal's in-process time-skipping test environment (no Docker)."""
 
 import asyncio
+import threading
+from typing import Any
 from collections.abc import AsyncIterator
 
 import pytest
@@ -397,3 +399,31 @@ async def test_upstream_outputs_that_together_exceed_the_cap_fail_the_next_node(
     store = harness.store
     assert (store.errors[request.execution_id] or {})["type"] == "PayloadTooLarge"
     assert store.statuses[request.execution_id] is ExecutionStatus.FAILED
+
+
+async def test_cancelling_while_the_execution_is_beginning_still_ends_cancelled(
+    harness: Harness,
+) -> None:
+    entered, release = threading.Event(), threading.Event()
+    begin = harness.store.mark_running
+
+    def slow_begin(*args: Any) -> ExecutionStatus:  # noqa: ANN401
+        entered.set()
+        release.wait(timeout=30)
+        return begin(*args)
+
+    harness.store.mark_running = slow_begin  # type: ignore[method-assign]
+    request = harness.request(linear(node("n", "action.transform", {"expression": "1"})))
+    handle = await harness.start(request)
+    assert await asyncio.to_thread(entered.wait, 30)
+
+    await handle.cancel()
+    try:
+        with pytest.raises(WorkflowFailureError):
+            await asyncio.wait_for(handle.result(), timeout=30)
+    finally:
+        release.set()  # the blocked BEGIN finishes only afterwards: it must not revive the row
+
+    store = harness.store
+    assert store.statuses[request.execution_id] is ExecutionStatus.CANCELLED
+    assert (store.errors[request.execution_id] or {})["type"] == "ExecutionCancelled"
