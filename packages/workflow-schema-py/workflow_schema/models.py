@@ -121,14 +121,12 @@ class BranchConditionConfig(_Model):
     """Either the two-way form (``expression``: handles ``true``/``false``) or, ADR-024, ordered
     ``cases`` evaluated top to bottom with a mandatory ``else`` edge."""
 
-    expression: Annotated[str, Field(min_length=1, exclude_if=lambda v: v is None)] | None = None
-    cases: (
-        Annotated[
-            tuple[BranchCase, ...],
-            Field(min_length=1, max_length=MAX_BRANCH_CASES, exclude_if=lambda v: v is None),
-        ]
-        | None
-    ) = None
+    expression: Annotated[str, Field(min_length=1)] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    cases: tuple[BranchCase, ...] | None = Field(
+        default=None, min_length=1, max_length=MAX_BRANCH_CASES, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def _one_form(self) -> "BranchConditionConfig":

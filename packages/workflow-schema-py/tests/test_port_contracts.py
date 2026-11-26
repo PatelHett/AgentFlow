@@ -4,6 +4,8 @@ from workflow_schema.generate import PORT_CONTRACTS_TS_PATH, render_port_contrac
 from workflow_schema.ports import PORT_CONTRACTS, port_contract
 
 NODE_TYPES = {
+    "control.join",
+    "control.for_each",
     "trigger.manual",
     "trigger.schedule",
     "trigger.webhook",
