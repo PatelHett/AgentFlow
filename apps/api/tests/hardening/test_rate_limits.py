@@ -5,6 +5,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.dependencies import get_settings
 from app.core.config import Settings
 from app.core.rate_limit import RateLimiter
 from app.main import create_app
@@ -20,9 +21,16 @@ class FakeClock:
         return self.now
 
 
+def no_database(settings: Settings) -> TestClient:
+    """The app with these settings and no database: protected routes answer 503, not 5xx noise."""
+    app = create_app(settings)
+    app.dependency_overrides[get_settings] = lambda: settings
+    return TestClient(app)
+
+
 def make_client(**overrides: object) -> TestClient:
-    settings = Settings(_env_file=None, rate_limit_enabled=True, **overrides)  # type: ignore[arg-type]
-    return TestClient(create_app(settings))
+    settings = Settings(_env_file=None, database_url=None, rate_limit_enabled=True, **overrides)  # type: ignore[arg-type]
+    return no_database(settings)
 
 
 # --- the limiter itself ------------------------------------------------------------------------
@@ -182,7 +190,7 @@ def test_one_account_cannot_be_hammered_from_many_addresses() -> None:
 
 
 def test_rate_limiting_is_off_by_default_outside_production() -> None:
-    client = TestClient(create_app(Settings(_env_file=None)))
+    client = no_database(Settings(_env_file=None, database_url=None))
 
     codes = {client.post("/auth/login", json=LOGIN).status_code for _ in range(30)}
 

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 from fastapi.testclient import TestClient
 
+from app.api.dependencies import get_settings
 from app.core.config import Settings
 from app.main import create_app
 
@@ -11,8 +12,10 @@ ALLOWED = "https://app.example.org"
 
 
 def client_for(**overrides: object) -> TestClient:
-    settings = Settings(_env_file=None, **overrides)  # type: ignore[arg-type]
-    return TestClient(create_app(settings))
+    settings = Settings(_env_file=None, database_url=None, **overrides)  # type: ignore[arg-type]
+    app = create_app(settings)
+    app.dependency_overrides[get_settings] = lambda: settings
+    return TestClient(app)
 
 
 def test_every_response_carries_the_security_headers() -> None:
