@@ -6,6 +6,7 @@ The tool registry runs with the worker's Postgres adapters; rows are read back w
 import datetime as dt
 import uuid
 
+import httpx
 import pytest
 from cryptography.fernet import Fernet
 from pg_fixtures import engine, store, throwaway_database  # noqa: F401
@@ -18,9 +19,11 @@ from agentflow_llm import MockProvider
 from agentflow_tools import (
     BuiltinDependencies,
     ConnectionUnavailableError,
+    ToolRegistry,
     ToolRunner,
     default_tool_registry,
 )
+from agentflow_tools.http_tool import HttpPolicy, http_request_tool
 from agentflow_tools.ports import StoredResult, ToolIdentity, ToolRequest
 from worker.config import WorkerSettings
 from worker.tool_adapters import (
@@ -219,6 +222,85 @@ async def test_idempotency_records_survive_and_are_scoped_to_the_organization(wo
     )  # the first write wins
     assert await store.get(world.org_b, "http.request", "k1") is None
     assert await store.get(world.org_a, "http.request", "other-key") is None
+
+
+async def test_idempotency_records_expire_and_can_be_purged(world: World) -> None:
+    store = PostgresIdempotencyStore(world.engine, ttl=dt.timedelta(days=7))
+    await store.put(world.org_a, "http.request", "old", StoredResult("h1", {"status_code": 200}))
+    await store.put(world.org_a, "http.request", "new", StoredResult("h2", {"status_code": 200}))
+    with world.engine.begin() as conn:
+        conn.execute(
+            text(
+                "update tool_idempotency_records set created_at = now() - interval '8 days' "
+                "where idempotency_key = 'old' and organization_id = :o"
+            ),
+            {"o": world.org_a},
+        )
+
+    assert await store.get(world.org_a, "http.request", "old") is None  # expired: not replayed
+    assert await store.get(world.org_a, "http.request", "new") is not None
+    # a new call with the expired key stores its own result instead of colliding with the old row
+    await store.put(world.org_a, "http.request", "old", StoredResult("h3", {"status_code": 201}))
+    assert await store.get(world.org_a, "http.request", "old") == StoredResult(
+        "h3", {"status_code": 201}
+    )
+
+    with world.engine.begin() as conn:
+        conn.execute(
+            text(
+                "update tool_idempotency_records set created_at = now() - interval '9 days' "
+                "where organization_id = :o"
+            ),
+            {"o": world.org_a},
+        )
+    assert await store.purge_expired() == 2
+    assert await store.get(world.org_a, "http.request", "new") is None
+
+
+async def test_a_secret_in_a_response_is_not_stored_in_the_idempotency_record(
+    world: World,
+) -> None:
+    world.grant(world.org_a, "http.request")
+    registry = ToolRegistry()
+    registry.register(
+        http_request_tool(
+            HttpPolicy(allowed_hosts=frozenset({"api.example.com"})),
+            resolver=_public_resolver,
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(200, text='{"access_token": "tok-stored-777", "ok": 1}')
+            ),
+        )
+    )
+    registry.seal()
+    runner = ToolRunner(
+        registry,
+        PostgresToolPermissions(world.engine),
+        PostgresAuditSink(world.engine),
+        idempotency=PostgresIdempotencyStore(world.engine),
+    )
+
+    await runner.run(
+        _request(
+            world.org_a,
+            "http.request",
+            {"method": "GET", "url": "https://api.example.com/", "headers": {"X-Auth": "hdr-888"}},
+            idempotency_key="k-secret",
+        )
+    )
+
+    with world.engine.connect() as conn:
+        stored = str(
+            conn.execute(
+                text("select result from tool_idempotency_records where organization_id = :o"),
+                {"o": world.org_a},
+            ).all()
+        )
+    assert "tok-stored-777" not in stored
+    assert "hdr-888" not in str(world.audit_rows(world.org_a))
+
+
+async def _public_resolver(host: str, port: int) -> list[str]:
+    return ["93.184.216.34"]
 
 
 async def test_a_mail_connection_resolves_for_its_own_organization_only(world: World) -> None:

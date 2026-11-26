@@ -6,12 +6,12 @@ Usage is metered per organization and quotas are enforced server-side, behind a 
 
 Defined in code (`app/services/plans.py`); the plan an organization is on is its `organization_subscriptions` row (created lazily as `free`; migration `0007` backfills existing organizations).
 
-| Limit                  | Free    | Pro       | Measured from                                                  |
-| ---------------------- | ------- | --------- | -------------------------------------------------------------- |
-| Executions per month   | 100     | 10,000    | `workflow_executions.created_at` in the UTC month              |
-| AI tokens per month    | 100,000 | 5,000,000 | `execution_steps.details` prompt + completion tokens (ADR-016) |
-| Connected integrations | 2       | 20        | `integration_connections` whose status is not `revoked`        |
-| Concurrent executions  | 2       | 20        | executions in `PENDING`, `RUNNING` or `WAITING_APPROVAL`       |
+| Limit                  | Free    | Pro       | Measured from                                                                                                                              |
+| ---------------------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Executions per month   | 100     | 10,000    | `workflow_executions.created_at` in the UTC month                                                                                          |
+| AI tokens per month    | 100,000 | 5,000,000 | `execution_steps.details` prompt + completion tokens (ADR-016), from agent steps and from tool steps that call a model (`email.summarize`) |
+| Connected integrations | 2       | 20        | `integration_connections` whose status is not `revoked`                                                                                    |
+| Concurrent executions  | 2       | 20        | executions in `PENDING`, `RUNNING` or `WAITING_APPROVAL`                                                                                   |
 
 Usage is derived from those tables on demand (no counters that could drift). Runs that failed to reach the engine (`DispatchFailed`) do not count against the monthly limit.
 

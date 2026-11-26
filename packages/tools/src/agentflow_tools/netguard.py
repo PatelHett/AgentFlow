@@ -7,6 +7,7 @@ validated here, so a second DNS answer can never swap in a private address (DNS 
 
 import asyncio
 import ipaddress
+import re
 import socket
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -19,6 +20,10 @@ Resolver = Callable[[str, int], Awaitable[list[str]]]
 
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# IPv4-compatible IPv6 (deprecated): ``::127.0.0.1`` is_global on some Python versions.
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+# integer, octal, hex and short IPv4 spellings that getaddrinfo/inet_aton accept
+_NUMERIC_HOST = re.compile(r"^(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+))*$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,8 @@ def is_blocked_address(address: str) -> bool:
     metadata, carrier-grade NAT, multicast, reserved, unspecified), unwrapping IPv4-in-IPv6."""
     ip = ipaddress.ip_address(address.split("%", 1)[0])
     if isinstance(ip, ipaddress.IPv6Address):
+        if ip in _IPV4_COMPATIBLE:
+            return True
         if ip.ipv4_mapped is not None:
             ip = ip.ipv4_mapped
         elif ip in _NAT64:
@@ -83,7 +90,13 @@ def _literal_ip(host: str) -> str | None:
     try:
         return str(ipaddress.ip_address(host))
     except ValueError:
-        return None
+        pass
+    if _NUMERIC_HOST.match(host):
+        try:  # 2130706433, 0x7f.0.0.1, 0177.0.0.1, 127.1: the resolver would read these as IPs
+            return socket.inet_ntoa(socket.inet_aton(host))
+        except OSError:
+            return None
+    return None
 
 
 async def validate_destination(url: str, policy: HttpPolicy, resolver: Resolver) -> Destination:
@@ -95,7 +108,7 @@ async def validate_destination(url: str, policy: HttpPolicy, resolver: Resolver)
         raise ToolPermissionError(f"URL scheme {parsed.scheme!r} is not allowed")
     if parsed.userinfo:
         raise ToolPermissionError("credentials in a URL are not allowed")
-    host = parsed.host.lower().rstrip(".")
+    host = parsed.raw_host.decode("ascii").lower().rstrip(".")  # IDN names as punycode
     if not host:
         raise ToolInputError("the URL has no host")
     port = parsed.port or _DEFAULT_PORTS[parsed.scheme]

@@ -4,6 +4,7 @@ import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -31,6 +32,36 @@ class ResolvedConnection:
     tokens: TokenSet = field(repr=False)
 
 
+@dataclass
+class ToolUsage:
+    """Language-model usage of ONE tool call, reported by handlers that call a model so that the
+    step's usage (ADR-016) and the organization's quotas (ADR-017) include it."""
+
+    llm_calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    estimated_cost_usd: Decimal | None = Decimal(0)  # None once any call had an unknown price
+    correlation_ids: list[str] = field(default_factory=list)
+
+    def add(
+        self,
+        prompt_tokens: int,
+        completion_tokens: int,
+        cost: Decimal | None,
+        correlation_id: str | None = None,
+    ) -> None:
+        self.llm_calls += 1
+        self.prompt_tokens += prompt_tokens
+        self.completion_tokens += completion_tokens
+        self.estimated_cost_usd = (
+            None
+            if self.estimated_cost_usd is None or cost is None
+            else self.estimated_cost_usd + cost
+        )
+        if correlation_id:
+            self.correlation_ids.append(correlation_id)
+
+
 @dataclass(frozen=True)
 class ToolContext:
     """What a handler may use besides its validated input."""
@@ -38,6 +69,7 @@ class ToolContext:
     organization_id: uuid.UUID
     execution_id: uuid.UUID | None
     connection: ResolvedConnection | None = None
+    usage: ToolUsage = field(default_factory=ToolUsage)  # a handler that calls a model adds here
 
 
 ToolHandler = Callable[[ToolContext, Any], Awaitable[BaseModel]]

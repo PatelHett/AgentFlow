@@ -1,5 +1,11 @@
+from agentflow_tools.approval_view import (
+    MAX_APPROVAL_ARGUMENT_BYTES,
+    ApprovalArguments,
+    approval_arguments,
+)
 from agentflow_tools.builtin import BUILTIN_TOOL_NAMES, BuiltinDependencies, default_tool_registry
 from agentflow_tools.errors import (
+    ApprovalArgumentsTooLargeError,
     ApprovalRequiredError,
     ConnectionUnavailableError,
     DuplicateToolError,
@@ -35,11 +41,21 @@ from agentflow_tools.ports import (
 )
 from agentflow_tools.redaction import REDACTED, redact, redact_text
 from agentflow_tools.registry import ToolRegistry
-from agentflow_tools.runner import ToolRunner, arguments_digest
-from agentflow_tools.spec import ResolvedConnection, ToolContext, ToolDescriptor, ToolSpec
+from agentflow_tools.runner import ToolRun, ToolRunner, arguments_digest
+from agentflow_tools.spec import (
+    ResolvedConnection,
+    ToolContext,
+    ToolDescriptor,
+    ToolSpec,
+    ToolUsage,
+)
 from agentflow_tools.testing import MockTool, mock_tool
 
 __all__ = [
+    "MAX_APPROVAL_ARGUMENT_BYTES",
+    "ApprovalArguments",
+    "ApprovalArgumentsTooLargeError",
+    "approval_arguments",
     "BUILTIN_TOOL_NAMES",
     "REDACTED",
     "BuiltinDependencies",
@@ -76,9 +92,11 @@ __all__ = [
     "ToolPermissions",
     "ToolRegistry",
     "ToolRequest",
+    "ToolRun",
     "ToolRunner",
     "ToolSpec",
     "ToolTimeoutError",
+    "ToolUsage",
     "UnknownToolError",
     "arguments_digest",
     "default_tool_registry",

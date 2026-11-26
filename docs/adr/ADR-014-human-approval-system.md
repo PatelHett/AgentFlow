@@ -63,12 +63,13 @@ Run in this worktree against the shared dev Postgres (throwaway databases) and T
 
 ## Known limitations
 
-- A grant is consumed when the tool call starts. If the handler then fails retryably, the retry finds the grant used and the Execution fails with `ToolDenied`; a new approval needs a new run (safe over convenient).
+- A grant is consumed when the tool call starts. If the handler then fails retryably BEFORE a result is stored, the retry finds the grant used and the Execution fails with `ToolDenied`; a new approval needs a new run (safe over convenient). If the call succeeded and its idempotent result was stored, a retry replays that result without needing the grant (the runner checks the replay first), so an approved POST is exactly-once across a worker crash. The window between consuming the grant and storing the result remains: the side effect may have happened and is not repeated.
+- The approver sees the complete arguments (credentials redacted, never truncated) together with the digest and byte size of the full arguments the grant binds. Arguments above 64 KiB are refused with `ApprovalArgumentsTooLargeError` (the execution fails as `ToolDenied`, no request is created). Redacted values (secret-looking keys, non-allow-listed header values) cannot be reviewed by the approver.
 - A grant is valid until the request's `expires_at`, not for a separate shorter window.
 - Approval waits are re-checked every 5 minutes, so a lost signal can delay a resume by up to 5 minutes. The API-to-Temporal signal path is tested with a fake signaler; the worker side is tested on Temporal's time-skipping environment, not on a live server with the API.
-- A pending request past `expires_at` is shown as `expired` but only recorded as such by the workflow timer (or cancellation).
+- A pending request past `expires_at` is shown as `expired` but only recorded as such by the workflow timer (or cancellation). Expiry in the API (list, read, decide, `decided_at`) uses the database clock like the worker; the application clock no longer takes part in the decision.
 - No approver routing, delegation, quorum or notification (email/Slack); no UI (frontend not in scope). Request context is stored redacted but still holds upstream data until retention exists.
-- The concurrent-decision race is protected by a row lock and covered sequentially in tests, not with parallel connections.
+- The concurrent-decision race is protected by a row lock and tested with parallel connections on a throwaway Postgres (exactly one winner, the rest get `approval_already_decided`); the test drives `ApprovalService` directly, not the HTTP layer.
 - Approval history has no retention job.
 
 ## Completion record

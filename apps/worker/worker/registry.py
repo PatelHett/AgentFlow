@@ -24,8 +24,14 @@ from agentflow_agents import (
 )
 from agentflow_execution import ErrorType
 from agentflow_llm import LLMError, LLMProvider
-from agentflow_tools import ApprovalGrant, ToolError, ToolIdentity, ToolRequest, ToolRunner
-from agentflow_tools.runner import arguments_digest
+from agentflow_tools import (
+    ApprovalGrant,
+    ToolError,
+    ToolIdentity,
+    ToolRequest,
+    ToolRunner,
+    approval_arguments,
+)
 from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
 from worker.expressions import ExpressionError, evaluate
@@ -268,20 +274,35 @@ def make_tool_handler(runner: ToolRunner) -> NodeHandler:
         )
         try:
             if ctx.approval_request_id is None and await runner.needs_approval(request):
+                # the approver sees the complete arguments (secrets redacted); too large -> error
+                view = approval_arguments(tool, arguments)
                 raise ApprovalNeededError(
                     ApprovalNeeded(
                         kind="tool_call",
                         tool=tool,
-                        arguments=arguments,
-                        arguments_digest=arguments_digest(tool, arguments),
+                        arguments=view.shown,
+                        arguments_digest=view.digest,
+                        arguments_size_bytes=view.size_bytes,
                         context=ctx.upstream,
                     )
                 )
-            output = await runner.run(request)
+            run = await runner.run_metered(request)
         except ToolError as exc:
             kind = ErrorType.TOOL_DENIED if exc.outcome == "denied" else ErrorType.TOOL_FAILED
             raise NodeExecutionError(kind, str(exc), retryable=exc.retryable) from exc
-        return NodeResult(output=output, details={"tool": tool})
+        details: dict[str, Any] = {"tool": tool}
+        usage = run.usage
+        if usage.llm_calls:  # a tool that calls a model reports it like an agent step does
+            details |= {
+                "llm_calls": usage.llm_calls,
+                "prompt_tokens": usage.prompt_tokens,
+                "completion_tokens": usage.completion_tokens,
+                "estimated_cost_usd": (
+                    None if usage.estimated_cost_usd is None else str(usage.estimated_cost_usd)
+                ),
+                "llm_correlation_ids": usage.correlation_ids,
+            }
+        return NodeResult(output=run.output, details=details)
 
     return tool_handler
 

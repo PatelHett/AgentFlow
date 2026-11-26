@@ -183,3 +183,28 @@ def test_every_tool_exposes_json_schemas_and_flags() -> None:
     assert by_name["http.request"].idempotent is True
     assert by_name["email.search"].input_schema["properties"]["limit"]["default"] == 5
     assert dt.timedelta(seconds=by_name["email.summarize"].timeout_seconds) > dt.timedelta(0)
+
+
+async def test_one_summarize_call_is_capped_at_ten_model_calls() -> None:
+    llm = MockProvider()
+    rig = builtin_rig(llm=llm)
+    emails = [{"message_id": f"m{n}", "body_text": "hello"} for n in range(11)]
+
+    with pytest.raises(ToolInputError):
+        await rig.runner.run(rig.request("email.summarize", {"messages": emails}))
+
+    assert llm.requests == []  # refused before any model call is paid for
+
+
+async def test_summarize_reports_the_usage_of_its_model_calls() -> None:
+    llm = MockProvider()
+    llm.enqueue('{"summary": "a"}', prompt_tokens=100, completion_tokens=7)
+    llm.enqueue('{"summary": "b"}', prompt_tokens=200, completion_tokens=9)
+    rig = builtin_rig(llm=llm)
+    emails = [{"message_id": f"m{n}", "body_text": "hello"} for n in (1, 2)]
+
+    run = await rig.runner.run_metered(rig.request("email.summarize", {"messages": emails}))
+
+    usage = run.usage
+    assert (usage.llm_calls, usage.prompt_tokens, usage.completion_tokens) == (2, 300, 16)
+    assert len(usage.correlation_ids) == 2

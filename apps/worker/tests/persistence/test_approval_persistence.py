@@ -29,7 +29,8 @@ from agentflow_execution import (
     workflow_id_for,
 )
 from agentflow_llm import MockProvider
-from agentflow_tools import ApprovalGrant
+from agentflow_tools import ApprovalGrant, approval_arguments
+from worker.approvals import ApprovalNeeded
 from worker.postgres_store import PostgresExecutionStore
 from worker.registry import default_registry
 from worker.runtime import build_worker
@@ -315,3 +316,39 @@ async def test_a_grant_is_bound_to_its_execution_tool_arguments_and_organization
     assert await verify(engine, grants, request_id, org=uuid.uuid4()) is False
     assert await verify(engine, grants, "not-a-uuid") is False
     assert await verify(engine, grants, request_id) is True  # none of the above used it up
+
+
+def test_the_stored_request_holds_the_complete_arguments_with_digest_and_size(
+    seeded: Any,  # noqa: ANN401
+    store: PostgresExecutionStore,
+    engine: Engine,
+) -> None:
+    request = seeded.execution(linear(node("n", "action.transform", {"expression": "1"})))
+    body = "a long message line\n" * 500  # 10 000 characters
+    arguments = {
+        "method": "POST",
+        "url": "https://api.example.com/x",
+        "headers": {"X-Auth": "super-secret", "Content-Type": "text/plain"},
+        "body": body,
+    }
+    view = approval_arguments("http.request", arguments)
+
+    ticket = store.create_approval_request(
+        request.organization_id,
+        request.execution_id,
+        "n",
+        ApprovalNeeded(
+            kind="tool_call",
+            tool="http.request",
+            arguments=view.shown,
+            arguments_digest=view.digest,
+            arguments_size_bytes=view.size_bytes,
+        ),
+        900,
+    )
+
+    action = approval_row(engine, ticket.request_id)["requested_action"]
+    assert action["arguments"]["body"] == body  # not truncated, not dropped
+    assert action["arguments"]["headers"] == {"X-Auth": "[REDACTED]", "Content-Type": "text/plain"}
+    assert action["arguments_digest"] == view.digest
+    assert action["arguments_size_bytes"] == view.size_bytes

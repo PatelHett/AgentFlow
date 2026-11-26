@@ -1,5 +1,6 @@
 """Credential redaction for everything that is logged or audited."""
 
+import json
 import re
 from typing import Any
 
@@ -23,32 +24,93 @@ _SECRET_ASSIGNMENT = re.compile(
 )
 
 
-def redact_text(text: str) -> str:
+# Header names whose values are harmless. Every other header value is redacted: a key-name blocklist
+# misses ``X-Auth``, ``X-Session``, ``X-Amz-Security-Token`` and whatever a provider invents next.
+SAFE_HEADERS = frozenset(
+    {
+        "accept",
+        "accept-charset",
+        "accept-encoding",
+        "accept-language",
+        "cache-control",
+        "content-type",
+        "content-language",
+        "if-match",
+        "if-none-match",
+        "if-modified-since",
+        "if-unmodified-since",
+        "user-agent",
+        "x-request-id",
+    }
+)
+
+
+def redact_text(text: str, *, truncate: bool = True) -> str:
     for pattern in _SECRET_IN_TEXT:
         text = pattern.sub(REDACTED, text)
     text = _SECRET_IN_URL.sub(lambda m: m.group(1) + REDACTED, text)
     text = _SECRET_ASSIGNMENT.sub(lambda m: m.group(1) + m.group(2) + REDACTED, text)
-    return text if len(text) <= MAX_STRING else text[:MAX_STRING] + "...[truncated]"
+    if truncate and len(text) > MAX_STRING:
+        return text[:MAX_STRING] + "...[truncated]"
+    return text
 
 
-def redact(value: Any, *, known_secrets: tuple[str, ...] = (), depth: int = 0) -> Any:  # noqa: ANN401
-    """A JSON-safe copy of ``value`` with credentials removed and long strings truncated."""
-    if depth > 8:
+def _redact_headers(headers: dict[Any, Any]) -> dict[str, Any]:
+    return {
+        str(name): value
+        if str(name).lower() in SAFE_HEADERS and isinstance(value, str)
+        else REDACTED
+        for name, value in headers.items()
+    }
+
+
+def _redact_string(value: str, complete: bool, depth: int) -> str:
+    """Text, or a JSON document held in a string (an HTTP body), with credentials removed."""
+    if value.lstrip()[:1] in ("{", "["):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict | list):
+            redacted = redact(parsed, complete=complete, depth=depth + 1)
+            return json.dumps(redacted, ensure_ascii=False)
+    return redact_text(value, truncate=not complete)
+
+
+def redact(
+    value: Any,  # noqa: ANN401
+    *,
+    known_secrets: tuple[str, ...] = (),
+    depth: int = 0,
+    complete: bool = False,
+) -> Any:  # noqa: ANN401
+    """A JSON-safe copy of ``value`` with credentials removed and long strings truncated.
+
+    ``complete=True`` is for what a person must see in full before approving it: credentials are
+    still removed, but nothing is truncated and no list is cut short.
+    """
+    if depth > (32 if complete else 8):
         return REDACTED
     if isinstance(value, dict):
         return {
             str(key): REDACTED
             if _SENSITIVE_KEY.search(str(key))
-            else redact(item, known_secrets=known_secrets, depth=depth + 1)
+            else _redact_headers(item)
+            if str(key).lower() == "headers" and isinstance(item, dict)
+            else redact(item, known_secrets=known_secrets, depth=depth + 1, complete=complete)
             for key, item in value.items()
         }
     if isinstance(value, list | tuple | set | frozenset):
-        return [redact(item, known_secrets=known_secrets, depth=depth + 1) for item in value][:50]
+        items = [
+            redact(item, known_secrets=known_secrets, depth=depth + 1, complete=complete)
+            for item in value
+        ]
+        return items if complete else items[:50]
     if isinstance(value, str):
         for secret in known_secrets:
             if secret:
                 value = value.replace(secret, REDACTED)
-        return redact_text(value)
+        return _redact_string(value, complete, depth)
     if value is None or isinstance(value, bool | int | float):
         return value
-    return redact_text(str(value))
+    return redact_text(str(value), truncate=not complete)

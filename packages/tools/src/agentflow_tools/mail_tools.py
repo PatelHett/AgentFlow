@@ -28,6 +28,7 @@ from agentflow_tools.spec import ToolContext, ToolSpec, narrow
 SEARCH_TOOL = "email.search"
 SUMMARIZE_TOOL = "email.summarize"
 MAX_PROMPT_BODY_CHARS = 4000
+MAX_SUMMARIZE_MESSAGES = 10  # one model call per email: bounds the spend of one node
 _RETRYABLE = {ErrorCode.UNAVAILABLE, ErrorCode.RATE_LIMITED}
 
 
@@ -49,7 +50,7 @@ class EmailItem(BaseModel):
 class EmailSearchInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    limit: int = Field(default=5, ge=1, le=20)  # the N newest unread messages
+    limit: int = Field(default=5, ge=1, le=MAX_SUMMARIZE_MESSAGES)  # the N newest unread messages
     include_body: bool = True
     max_body_chars: int = Field(default=4000, ge=100, le=20_000)
 
@@ -127,7 +128,7 @@ def email_search_tool() -> ToolSpec:
 class EmailSummarizeInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    messages: list[EmailItem] = Field(max_length=20)
+    messages: list[EmailItem] = Field(max_length=MAX_SUMMARIZE_MESSAGES)
 
 
 class EmailSummary(BaseModel):
@@ -201,6 +202,13 @@ def email_summarize_tool(provider_factory: Callable[[], LLMProvider] | None) -> 
                 ) from None
             except LLMError as exc:
                 raise ToolExecutionError(f"summarization failed: {type(exc).__name__}") from None
+            usage = reply.response.usage
+            context.usage.add(
+                usage.prompt_tokens,
+                usage.completion_tokens,
+                usage.estimated_cost_usd,
+                reply.response.correlation_id,
+            )
             summaries.append(
                 EmailSummary(
                     message_id=item.message_id, subject=item.subject, summary=reply.data.summary
