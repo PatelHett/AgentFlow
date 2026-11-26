@@ -75,7 +75,7 @@ test("Agent page: edit the Draft, publish versions, restore one and see the safe
   );
 });
 
-test("a Viewer sees the Agent page read-only", async ({ page }) => {
+test("a Viewer cannot create Agents and is told why", async ({ page }) => {
   await login(page, "viewer@agentflow.dev");
   await page.getByRole("link", { name: "Agents" }).click();
   await expect(page.getByRole("heading", { name: "Agents" })).toBeVisible();

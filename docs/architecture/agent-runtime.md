@@ -10,7 +10,7 @@ agent = Agent(config=AgentConfig(...), provider=LLMProvider, gateway=ToolGateway
 result = await agent.run({"...": "..."})      # AgentRunResult[OutModel], serializable
 ```
 
-- `AgentConfig`: name, system prompt, task prompt, `allowed_tools`, `max_iterations` (LLM reasoning steps, default 5), `timeout_seconds` (whole run, default 60), `tool_timeout_seconds` (per tool call, default 10), optional model.
+- `AgentConfig`: name, system prompt, task prompt, `allowed_tools`, `max_iterations` (LLM reasoning steps, default 5), `timeout_seconds` (whole run, default 60), `tool_timeout_seconds` (per tool call, default 10), optional model. ADR-020 adds optional `temperature`, `max_tool_calls` (a call beyond it raises `AgentMaxToolCallsError` before the tool runs; default none) and `max_retries` (re-ask after a malformed reply or a transient provider error, never a Tool call; default 0). The `agent.run` executor sets them from the Agent Version (see `agents.md`).
 - The model answers every step with JSON: `{"action":"tool","tool":...,"arguments":{...}}` or `{"action":"final","output":{...}}`, validated through `LLMProvider.complete_structured`. The final output is validated against the agent's output schema.
 - LangGraph graph per run: `reason -> (tool? act -> reason : end)`. Bounds are enforced around and inside the graph.
 - `AgentRunResult`: status, validated output, iterations, aggregated `AgentUsage` (calls, prompt/completion tokens, estimated cost; cost becomes `None` if any call had an unknown price) and the tool audit records. Restore with `AgentRunResult[OutModel].model_validate_json(...)`.
@@ -50,6 +50,7 @@ All derive from `AgentError`, which carries `state` (an `AgentRunState` snapshot
 | `AgentToolPermissionError`                 | tool not allowed, not registered, or denied by the gateway         |
 | `AgentToolTimeoutError` / `AgentToolError` | tool exceeded its timeout / raised                                 |
 | `AgentMaxIterationsError`                  | no final output within `max_iterations` LLM calls                  |
+| `AgentMaxToolCallsError`                   | more tool calls than the Agent's `max_tool_calls` (ADR-020)        |
 | `AgentTimeoutError`                        | overall run timeout                                                |
 | `AgentProviderError`                       | LLM provider failed (after the provider's own retries)             |
 | `AgentInternalError`                       | any other unexpected exception inside the run                      |
