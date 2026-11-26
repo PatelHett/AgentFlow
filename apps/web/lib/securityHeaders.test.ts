@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 
-import { contentSecurityPolicy, securityHeaders } from "./securityHeaders";
+import {
+  contentSecurityPolicy,
+  executionsContentSecurityPolicy,
+  securityHeaders,
+} from "./securityHeaders";
 
 describe("security headers", () => {
   const headers = Object.fromEntries(securityHeaders(false).map((h) => [h.key, h.value]));
@@ -33,6 +37,28 @@ describe("security headers", () => {
   it("allows unsafe-eval only for the development server", () => {
     expect(contentSecurityPolicy(true)).toContain("'unsafe-eval'");
     expect(contentSecurityPolicy(false)).not.toContain("'unsafe-eval'");
+  });
+
+  it("serves the Execution routes under a stricter CSP: no images, frames, media or workers", async () => {
+    const csp = executionsContentSecurityPolicy(false);
+    for (const directive of [
+      "default-src 'none'",
+      "img-src 'none'",
+      "frame-src 'none'",
+      "media-src 'none'",
+      "worker-src 'none'",
+      "connect-src 'self'",
+      "frame-ancestors 'none'",
+    ]) {
+      expect(csp).toContain(directive);
+    }
+    expect(csp).not.toContain("data:");
+    const config = (await import("../next.config")).default;
+    const rules = (await config.headers?.()) ?? [];
+    const rule = rules.find((r) => r.source === "/executions/:path*");
+    expect(rule?.headers.find((h) => h.key === "Content-Security-Policy")?.value).toBe(
+      executionsContentSecurityPolicy(process.env.NODE_ENV !== "production"),
+    );
   });
 
   it("adds HSTS only when the deployment is behind TLS", () => {

@@ -2,7 +2,7 @@ import path from "node:path";
 
 import type { NextConfig } from "next";
 
-import { securityHeaders } from "./lib/securityHeaders";
+import { executionsContentSecurityPolicy, securityHeaders } from "./lib/securityHeaders";
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@agentflow/shared-types", "@agentflow/workflow-schema"],
@@ -15,6 +15,15 @@ const nextConfig: NextConfig = {
     const behindTls = process.env["HSTS_ENABLED"] === "true";
     return Promise.resolve([
       { source: "/:path*", headers: securityHeaders(development, behindTls) },
+      {
+        source: "/executions/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: executionsContentSecurityPolicy(development),
+          },
+        ],
+      },
     ]);
   },
 };

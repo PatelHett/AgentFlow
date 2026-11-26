@@ -27,6 +27,31 @@ export function contentSecurityPolicy(development: boolean): string {
   ].join("; ");
 }
 
+/**
+ * The Execution routes render untrusted content (ADR-032), so they get a stricter policy on top
+ * of the global one (both are enforced, the intersection applies): nothing but this origin's
+ * scripts, styles, fonts and fetches; no images, frames, media, workers or manifests at all.
+ */
+export function executionsContentSecurityPolicy(development: boolean): string {
+  const script = ["'self'", "'unsafe-inline'", ...(development ? ["'unsafe-eval'"] : [])];
+  return [
+    "default-src 'none'",
+    `script-src ${script.join(" ")}`,
+    "style-src 'self' 'unsafe-inline'",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "img-src 'none'",
+    "frame-src 'none'",
+    "media-src 'none'",
+    "worker-src 'none'",
+    "manifest-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
 export function securityHeaders(development: boolean, behindTls = false): Header[] {
   const headers: Header[] = [
     { key: "Content-Security-Policy", value: contentSecurityPolicy(development) },

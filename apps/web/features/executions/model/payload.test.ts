@@ -22,7 +22,7 @@ describe("payload text", () => {
 
   it("shows control and bidirectional override characters escaped", () => {
     expect(escapeText("a\u0000b\u001bc‮d⁦e‏f")).toBe(
-      "a\\u0000b\\u001bc\\u202Ed\\u2066e\\u200Ff",
+      "a\\u0000b\\u001Bc\\u202Ed\\u2066e\\u200Ff",
     );
     expect(escapeText("line1\nline2\ttab")).toBe("line1\nline2\ttab"); // layout whitespace stays
     expect(escapeText("<script>alert(1)</script> **x** https://a.example")).toBe(
