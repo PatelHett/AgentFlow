@@ -27,7 +27,9 @@ from app.schemas.executions import (
     ExecutionCreate,
     ExecutionPage,
     ExecutionResponse,
+    PayloadResponse,
     StepPage,
+    StepResponse,
     StreamToken,
 )
 from app.services.auth import AuthService, Clock
@@ -134,6 +136,36 @@ def list_steps(
 ) -> StepPage:
     service = _service(session, scope, clock, dispatcher, settings)
     return service.list_steps(execution_id, limit=limit, cursor=cursor, node_id=node_id)
+
+
+@router.get("/{execution_id}/steps/{step_id}", response_model=StepResponse)
+def get_step(
+    execution_id: uuid.UUID,
+    step_id: uuid.UUID,
+    scope: ScopeDep,
+    session: SessionDep,
+    clock: ClockDep,
+    dispatcher: DispatcherDep,
+    settings: SettingsDep,
+) -> StepResponse:
+    """One Step with its redacted payloads (a payload over 64 KiB is previewed, see ``payload``)."""
+    return _service(session, scope, clock, dispatcher, settings).get_step(execution_id, step_id)
+
+
+@router.get("/{execution_id}/steps/{step_id}/payload", response_model=PayloadResponse)
+def get_step_payload(
+    execution_id: uuid.UUID,
+    step_id: uuid.UUID,
+    scope: ScopeDep,
+    session: SessionDep,
+    clock: ClockDep,
+    dispatcher: DispatcherDep,
+    settings: SettingsDep,
+    part: Annotated[str, Query(pattern="^(input|output|error)$")],
+) -> PayloadResponse:
+    """The full redacted content of one payload of a Step."""
+    service = _service(session, scope, clock, dispatcher, settings)
+    return service.get_step_payload(execution_id, step_id, part)
 
 
 @router.get("/{execution_id}/logs", response_model=EventPage)

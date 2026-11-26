@@ -12,8 +12,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from sqlalchemy import Select, and_, func, or_, select
-from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy import Select, String, and_, case, cast, func, literal_column, or_, select
+from sqlalchemy.orm import InstrumentedAttribute, Session, defer
 
 from app.models import (
     AgentDefinition,
@@ -194,6 +194,68 @@ class ExecutionStepRepository(ScopedRepository[ExecutionStep]):
         )
         return self.session.scalars(query).all()
 
+    def summaries_for_execution(
+        self, execution_id: uuid.UUID, *, limit: int
+    ) -> Sequence[tuple[ExecutionStep, int | None, int | None, dict[str, Any]]]:
+        """Steps without their payloads (ADR-032): each row is (step, input bytes, output bytes,
+        the few ``details`` keys the Timeline needs). ``input``/``output``/``details`` are not
+        loaded, so an Execution of many large Steps stays cheap to list."""
+        keys = ("model", "skip_reason", "parent_step_id", "iteration_index", "iteration_total")
+        keys += ("llm_calls", "prompt_tokens", "completion_tokens", "estimated_cost_usd")
+        keys += ("llm_correlation_ids", "trace_id")
+        columns = [ExecutionStep.details[k].label(k) for k in keys]
+        calls = func.jsonb_array_length(
+            func.coalesce(
+                case(
+                    (
+                        func.jsonb_typeof(ExecutionStep.details["tool_calls"]) == "array",
+                        ExecutionStep.details["tool_calls"],
+                    ),
+                    else_=literal_column("'[]'::jsonb"),
+                ),
+                literal_column("'[]'::jsonb"),
+            )
+        ).label("tool_call_count")
+        query = (
+            select(
+                ExecutionStep,
+                func.octet_length(cast(ExecutionStep.input, String)),
+                func.octet_length(cast(ExecutionStep.output, String)),
+                calls,
+                *columns,
+            )
+            .options(
+                defer(ExecutionStep.input),
+                defer(ExecutionStep.output),
+                defer(ExecutionStep.details),
+            )
+            .where(
+                ExecutionStep.organization_id == self.scope.organization_id,
+                ExecutionStep.execution_id == execution_id,
+            )
+            .order_by(ExecutionStep.created_at, ExecutionStep.node_id, ExecutionStep.attempt)
+            .limit(limit)
+        )
+        rows = []
+        for row in self.session.execute(query):
+            lite = {k: v for k, v in zip(keys, row[4:], strict=True) if v is not None}
+            lite["tool_call_count"] = row[3]
+            rows.append((row[0], row[1], row[2], lite))
+        return rows
+
+    def count_for_execution(self, execution_id: uuid.UUID) -> int:
+        return (
+            self.session.scalar(
+                select(func.count())
+                .select_from(ExecutionStep)
+                .where(
+                    ExecutionStep.organization_id == self.scope.organization_id,
+                    ExecutionStep.execution_id == execution_id,
+                )
+            )
+            or 0
+        )
+
     def page_for_execution(
         self,
         execution_id: uuid.UUID,
@@ -231,6 +293,18 @@ class ExecutionEventRepository(AppendOnlyRepository[ExecutionEvent]):
     """Append-only structured logs and status changes; ``seq`` is the pagination cursor."""
 
     model = ExecutionEvent
+
+    def last_seq(self, execution_id: uuid.UUID) -> int:
+        """The highest committed ``seq`` of the execution (0 when it has no events yet)."""
+        return (
+            self.session.scalar(
+                select(func.max(ExecutionEvent.seq)).where(
+                    ExecutionEvent.organization_id == self.scope.organization_id,
+                    ExecutionEvent.execution_id == execution_id,
+                )
+            )
+            or 0
+        )
 
     def after(
         self,

@@ -225,7 +225,10 @@ def make_agent_handler(provider_factory: Callable[[], LLMProvider]) -> NodeHandl
             raise NodeExecutionError(
                 ErrorType.AGENT_FAILED, str(exc), details=_failed_usage(exc)
             ) from exc
-        return NodeResult(output=result.output.model_dump(), details=_usage_details(result.usage))
+        details = _usage_details(result.usage)
+        if isinstance(model, str):
+            details["model"] = model
+        return NodeResult(output=result.output.model_dump(), details=details)
 
     return agent_handler
 

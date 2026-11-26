@@ -69,6 +69,7 @@ MAX_EVENTS_PER_EXECUTION = 1000
 MAX_EVENT_DATA_BYTES = 8 * 1024
 MAX_EVENT_MESSAGE_CHARS = 1000
 DEFAULT_EVENT_RETENTION_DAYS = 30
+SKIP_REASON_BRANCH = "branch not taken"  # the only skip today; ADR-024 adds more
 _USAGE_KEYS = ("llm_calls", "prompt_tokens", "completion_tokens", "estimated_cost_usd")
 _INSERT_EVENT = text(
     "INSERT INTO execution_events (organization_id, execution_id, node_id, attempt, kind, level, "
@@ -296,6 +297,13 @@ class PostgresExecutionStore:
         state change it describes). Everything is redacted before it is written (ADR-016) and
         bounded: oversized data is replaced by a marker, and an execution past the event cap gets
         one final "events truncated" record and no more."""
+        # One writer per execution at a time, until its transaction ends: ``seq`` is assigned at
+        # insert, so without this a parallel step could commit a lower ``seq`` after a higher one
+        # was already visible and a tail by ``seq`` would skip it (ADR-032).
+        conn.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"execution_events:{execution_id}"},
+        )
         payload = json.dumps(redact(data, email_bodies=True))
         if len(payload.encode()) > MAX_EVENT_DATA_BYTES:
             kept = {"status": data["status"]} if "status" in data else {}
@@ -553,6 +561,7 @@ class PostgresExecutionStore:
                 "node_id": node_id,
                 "attempt": 1,
                 "status": StepStatus.SKIPPED.value,
+                "details": {"skip_reason": SKIP_REASON_BRANCH},
             }
             for node_id in node_ids
         ]
@@ -571,7 +580,7 @@ class PostgresExecutionStore:
                     "step.status",
                     "info",
                     f"step {row.node_id} skipped",
-                    {"status": StepStatus.SKIPPED.value},
+                    {"status": StepStatus.SKIPPED.value, "skip_reason": SKIP_REASON_BRANCH},
                     node_id=row.node_id,
                     attempt=1,
                 )

@@ -2,6 +2,7 @@
 
 import datetime as dt
 import json
+import threading
 import uuid
 from typing import Any
 
@@ -154,3 +155,45 @@ def test_usage_numbers_are_stored_as_whole_non_negative_numbers(
     assert details["completion_tokens"] == 0
     assert details["llm_calls"] == 0
     assert details["estimated_cost_usd"] == "0.01"
+
+
+def test_a_skipped_step_records_why_it_was_skipped_in_the_row_and_the_event(
+    engine: Engine,
+    store: PostgresExecutionStore,  # noqa: F811
+) -> None:
+    org, execution = seed_execution(engine)
+
+    store.record_skipped(org, execution, ["unchosen"])
+
+    with engine.connect() as conn:
+        details = conn.execute(
+            text("select details from execution_steps where execution_id = :e"), {"e": execution}
+        ).scalar_one()
+    assert details == {"skip_reason": "branch not taken"}
+    assert events(engine, execution)[0]["data"] == {
+        "status": "SKIPPED",
+        "skip_reason": "branch not taken",
+    }
+
+
+def test_event_writes_of_one_execution_are_serialised_so_seq_order_is_commit_order(
+    engine: Engine,
+    store: PostgresExecutionStore,  # noqa: F811
+) -> None:
+    org, execution = seed_execution(engine)
+    finished = threading.Event()
+
+    with engine.begin() as first:
+        store._emit(first, org, execution, "log", "info", "first", {})  # noqa: SLF001
+        other = threading.Thread(
+            target=lambda: (store.record_skipped(org, execution, ["later"]), finished.set())
+        )
+        other.start()
+        # While the first writer's transaction is open, a second writer must wait: otherwise it
+        # could commit a higher seq first and a tail by seq would skip the lower one.
+        assert not finished.wait(timeout=1.0)
+    other.join(timeout=10)
+
+    assert finished.is_set()
+    rows = events(engine, execution)
+    assert [r["message"] for r in rows] == ["first", "step later skipped"]

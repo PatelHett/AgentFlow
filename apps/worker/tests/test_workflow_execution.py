@@ -109,6 +109,18 @@ async def test_an_agent_node_reasons_through_the_llm_inside_an_activity(
     assert "Summarize the input" in provider.requests[0].messages[1].content
 
 
+async def test_an_agent_step_records_the_model_it_was_configured_with(
+    harness: Harness, provider: MockProvider
+) -> None:
+    provider.enqueue('{"action": "final", "output": {"summary": "x"}}')
+    definition = linear(node("ask", "agent.llm", {"prompt": "hi", "model": "gpt-test"}))
+
+    request, _ = await harness.run(definition, trigger_input={})
+
+    step = harness.store.steps[(request.execution_id, "ask", 1)]
+    assert step.details is not None and step.details["model"] == "gpt-test"
+
+
 @pytest.mark.parametrize(
     ("unsupported", "type_name"),
     [

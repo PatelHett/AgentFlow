@@ -22,13 +22,26 @@ class UsageSummary(BaseModel):
     cost_complete: bool  # False when some call used a model with an unknown price
 
 
-class StepResponse(BaseModel):
+class ToolCallRecord(BaseModel):
+    """One Tool call made inside a Step (ADR-032). ``would_have_called`` marks a call that was
+    recorded but not executed (Playground, ADR-020): it has no result and is never shown as one."""
+
+    name: str
+    arguments: Any = None
+    result: Any = None
+    error: Any = None
+    duration_ms: int | None = None
+    would_have_called: bool = False
+    approval_state: str | None = None  # a Sensitive call that is waiting, read-only
+
+
+class StepSummary(BaseModel):
+    """A Step without its payloads: what the Timeline needs (ADR-032)."""
+
     id: uuid.UUID
     node_id: str
     attempt: int  # attempts of one node are separate rows: that is the retry history
     status: str
-    input: dict[str, Any] | None
-    output: dict[str, Any] | None
     error: dict[str, Any] | None
     failure_reason: str | None
     started_at: dt.datetime | None
@@ -37,6 +50,33 @@ class StepResponse(BaseModel):
     usage: UsageSummary | None
     llm_correlation_ids: list[str] = Field(default_factory=list)
     trace_id: str | None
+    input_bytes: int | None = None  # UTF-8 size of the (redacted) payload; None when absent
+    output_bytes: int | None = None
+    model: str | None = None
+    skip_reason: str | None = None
+    parent_step_id: uuid.UUID | None = None  # ADR-024 nesting
+    iteration_index: int | None = None
+    iteration_total: int | None = None
+    tool_call_count: int = 0
+
+
+class StepResponse(StepSummary):
+    """The detail form. A payload larger than 64 KiB is not inlined: its ``*_preview`` holds the
+    first 64 KiB of its JSON text and the full content comes from ``.../payload``."""
+
+    input: dict[str, Any] | None = None
+    output: dict[str, Any] | None = None
+    input_preview: str | None = None
+    output_preview: str | None = None
+    tool_calls: list[ToolCallRecord] = Field(default_factory=list)
+    agent_version_id: str | None = None
+    settings_snapshot: dict[str, Any] | None = None
+
+
+class PayloadResponse(BaseModel):
+    part: str
+    bytes: int
+    data: dict[str, Any] | None
 
 
 class ExecutionResponse(BaseModel):
@@ -58,7 +98,10 @@ class ExecutionResponse(BaseModel):
     usage: UsageSummary | None
     schedule_id: uuid.UUID | None = None
     scheduled_for: dt.datetime | None = None
-    steps: list[StepResponse] = Field(default_factory=list)
+    steps: list[StepSummary] = Field(default_factory=list)
+    steps_total: int | None = None  # Steps recorded (``steps`` holds at most 1,000)
+    last_event_seq: int | None = None  # events up to here are reflected in ``steps``
+    playground: bool = False
 
 
 class ExecutionPage(BaseModel):
