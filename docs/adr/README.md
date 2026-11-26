@@ -25,9 +25,9 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [017](ADR-017-usage-limits-and-billing.md) | Usage limits and billing | 6 – Product Completion | Medium | Implemented (pending approval) |
 | [018](ADR-018-production-security-and-deployment.md) | Production security and deployment | 6 – Product Completion | Critical | Implemented (pending approval) |
 | [019](ADR-019-node-catalog-and-execution-contracts.md) | Node catalog and execution contracts | 7 – Agent Platform | Critical | Implemented (pending approval) |
-| [020](ADR-020-agent-configuration-and-versioning.md) | Agent configuration and versioning | 7 – Agent Platform | Critical | Proposed |
+| [020](ADR-020-agent-configuration-and-versioning.md) | Agent configuration and versioning | 7 – Agent Platform | Critical | Implemented (pending approval) |
 | [021](ADR-021-web-search-provider-abstraction.md) | Web search provider abstraction | 7 – Agent Platform | High | Implemented (pending approval) |
-| [022](ADR-022-safe-public-web-fetching.md) | Safe public web fetching | 7 – Agent Platform | High | Proposed |
+| [022](ADR-022-safe-public-web-fetching.md) | Safe public web fetching | 7 – Agent Platform | High | Implemented (pending approval) |
 | [023](ADR-023-local-llm-provider.md) | Local LLM provider | 7 – Agent Platform | High | Implemented (pending approval) |
 | [024](ADR-024-dag-control-flow-semantics.md) | DAG control-flow semantics | 7 – Agent Platform | Critical | Proposed |
 | [025](ADR-025-agent-delegation.md) | Agent delegation (agent-as-tool) | 7 – Agent Platform | High | Proposed |
@@ -37,7 +37,7 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [029](ADR-029-workflow-templates.md) | Workflow templates | 7 – Agent Platform | Medium | Proposed |
 | [030](ADR-030-workflow-export-and-import.md) | Workflow export and import | 7 – Agent Platform | Medium | Proposed |
 | [031](ADR-031-untrusted-content-policy.md) | Untrusted-content policy | 7 – Agent Platform | Critical | Implemented (pending approval) |
-| [032](ADR-032-execution-timeline-and-inspector.md) | Execution timeline and inspector | 7 – Agent Platform | High | Proposed |
+| [032](ADR-032-execution-timeline-and-inspector.md) | Execution timeline and inspector | 7 – Agent Platform | High | Implemented (pending approval) |
 
 ## Per-ADR workflow
 
