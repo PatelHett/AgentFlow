@@ -60,7 +60,8 @@ def test_the_error_names_the_problem_but_never_echoes_the_secret() -> None:
     assert "weakweakweak" not in text
 
 
-def test_development_keeps_working_without_secrets() -> None:
+def test_development_keeps_working_without_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTFLOW_ENVIRONMENT", "development")  # no default any more
     settings = Settings(_env_file=None)
     assert settings.environment == "development"
     assert settings.auth_provider == "dev"

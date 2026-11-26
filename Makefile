@@ -1,6 +1,6 @@
 .PHONY: schema install dev-api dev-web lint format typecheck test build cycles check \
 	env up down reset logs ps up-prod down-prod compose-config test-infra \
-	db-up db-migrate db-downgrade db-seed test-db \
+	db-up db-migrate db-downgrade db-seed db-reencrypt test-db \
 	aws-up aws-down aws-init db-backup db-backups \
 	ci ci-test ci-infra security prod-images prod-env prod-secrets prod-db-backup prod-db-restore-check
 
@@ -128,6 +128,11 @@ db-downgrade:
 
 db-seed:
 	cd apps/api && uv run --env-file ../../.env python -m app.seed
+
+# After adding a new primary AGENTFLOW_ENCRYPTION_KEYS entry: re-seal all integration credentials
+# so the old key can be removed (ADR-013).
+db-reencrypt:
+	cd apps/api && uv run --env-file ../../.env python -m app.reencrypt
 
 # Needs Postgres (make db-up). Creates and drops its own throwaway database.
 test-db:

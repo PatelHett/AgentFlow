@@ -19,6 +19,7 @@ class Permission(StrEnum):
     INVITATIONS_MANAGE = "invitations:manage"
     INTEGRATIONS_READ = "integrations:read"
     INTEGRATIONS_MANAGE = "integrations:manage"
+    INTEGRATIONS_MAIL_READ = "integrations:mail_read"  # mailbox content (admins and owners only)
     USAGE_READ = "usage:read"
     BILLING_READ = "billing:read"  # plan, limits, provider state (admins and owners)
     BILLING_MANAGE = "billing:manage"  # change or cancel the plan (owners only)
@@ -47,6 +48,7 @@ _ADMIN = _WRITE | {
     Permission.MEMBERS_MANAGE,
     Permission.INVITATIONS_MANAGE,
     Permission.INTEGRATIONS_MANAGE,
+    Permission.INTEGRATIONS_MAIL_READ,
     Permission.BILLING_READ,
     Permission.TOOLS_MANAGE,
     Permission.APPROVAL_DECIDE,

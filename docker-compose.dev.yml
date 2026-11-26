@@ -18,6 +18,8 @@ services:
   api:
     build:
       target: dev
+    environment:
+      AGENTFLOW_ENVIRONMENT: ${AGENTFLOW_ENVIRONMENT:-development}
     ports: ["127.0.0.1:${API_HOST_PORT:-8000}:8000"]
     volumes:
       - ./apps/api:/app/apps/api

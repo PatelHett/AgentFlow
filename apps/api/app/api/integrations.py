@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
@@ -16,26 +16,53 @@ from app.api.dependencies import (
     get_connection_service,
     get_connectors,
     get_db_session,
+    get_settings,
 )
 from app.api.rate_limits import rate_limited
+from app.core.config import Settings
 from app.schemas.integrations import AuthorizationStart, ConnectionResponse
 from app.services.auth import AuthService, Clock
-from app.services.integrations import ConnectionService, OAuthCallbackService
+from app.services.integrations import (
+    ConnectionService,
+    OAuthCallbackService,
+    binding_cookie_name,
+)
+from app.services.tokens import hash_token
 
 # Organization-scoped routes: the organization comes from the path and is verified by membership.
 org_router = APIRouter(
     prefix="/organizations/{organization_id}/integrations", tags=["integrations"]
 )
-# The provider redirects the user's browser here, so there is no bearer token: the single-use,
-# expiring `state` (bound to user and organization) is what authenticates the request.
+# The provider redirects the user's browser here, so there is no bearer token. The single-use,
+# expiring `state` (bound to user and organization) identifies the flow, and an HttpOnly cookie set
+# by start-connect proves this is the browser that started it (login-CSRF defence).
 callback_router = APIRouter(prefix="/integrations", tags=["integrations"])
 
 ServiceDep = Annotated[ConnectionService, Depends(get_connection_service)]
 
 
 @org_router.post("/{provider}/connect", response_model=AuthorizationStart)
-def start_connect(provider: str, service: ServiceDep) -> AuthorizationStart:
-    return AuthorizationStart(authorization_url=service.start_connect(provider))
+def start_connect(
+    provider: str,
+    service: ServiceDep,
+    response: Response,
+    settings: Annotated[Settings, Depends(get_settings)],
+    reauthorize: Annotated[
+        uuid.UUID | None,
+        Query(description="An existing connection to re-authorize (needs no new plan slot)"),
+    ] = None,
+) -> AuthorizationStart:
+    started = service.start_connect(provider, reauthorize=reauthorize)
+    response.set_cookie(
+        binding_cookie_name(started.state_hash),
+        started.browser_binding,
+        max_age=settings.oauth_state_ttl_seconds,
+        path=f"/integrations/{provider}/callback",
+        httponly=True,
+        samesite="lax",  # Google's redirect is a top-level GET, so Lax still sends it
+        secure=settings.environment not in ("development", "test"),
+    )
+    return AuthorizationStart(authorization_url=started.authorization_url)
 
 
 @callback_router.get(
@@ -45,6 +72,8 @@ def start_connect(provider: str, service: ServiceDep) -> AuthorizationStart:
 )
 def oauth_callback(
     provider: str,
+    request: Request,
+    response: Response,
     session: Annotated[Session, Depends(get_db_session)],
     clock: Annotated[Clock, Depends(get_clock)],
     connectors: Annotated[Mapping[str, Connector], Depends(get_connectors)],
@@ -59,13 +88,17 @@ def oauth_callback(
     if credentials is not None:
         # A browser that also carries a session must be the user who started the flow.
         user_id = auth.authenticate(credentials.credentials).user_id
-    return OAuthCallbackService(session, clock, connectors, cipher).complete(
+    cookie = binding_cookie_name(hash_token(state))
+    result = OAuthCallbackService(session, clock, connectors, cipher).complete(
         provider=provider,
         state=state,
         code=code,
         provider_error=error,
         authenticated_user_id=user_id,
+        browser_binding=request.cookies.get(cookie),
     )
+    response.delete_cookie(cookie, path=f"/integrations/{provider}/callback")
+    return result
 
 
 @org_router.get("", response_model=list[ConnectionResponse])

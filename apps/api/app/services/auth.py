@@ -1,4 +1,5 @@
 import datetime as dt
+import logging
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,11 +10,13 @@ from app.core.config import Settings
 from app.models import AuthSession, User
 from app.repositories.auth import SessionRepository
 from app.repositories.identity import IdentityRepository
+from app.repositories.scoped import AuditLogRepository, OrgScope
 from app.schemas.auth import MembershipResponse, MeResponse, TokenResponse
 from app.services.errors import AuthenticationError
 from app.services.oidc import OidcProvider
 from app.services.tokens import AccessTokenSigner, hash_token, new_opaque_token
 
+logger = logging.getLogger(__name__)
 Clock = Callable[[], dt.datetime]
 
 
@@ -27,20 +30,24 @@ class Principal:
 
 class AuthService:
     def __init__(
-        self, session: Session, settings: Settings, provider: OidcProvider, clock: Clock
+        self,
+        session: Session,
+        settings: Settings,
+        provider: Callable[[], OidcProvider],
+        clock: Clock,
     ) -> None:
         if settings.auth_signing_key is None:
             raise RuntimeError("AGENTFLOW_AUTH_SIGNING_KEY is not configured")
         self._db = session
         self._settings = settings
-        self._provider = provider
+        self._provider = provider  # built lazily: only login needs an identity provider
         self._clock = clock
         self._signer = AccessTokenSigner(settings.auth_signing_key.get_secret_value())
         self._sessions = SessionRepository(session)
         self._identity = IdentityRepository(session)
 
     def login(self, credential: str) -> TokenResponse:
-        identity = self._provider.verify(credential)
+        identity = self._provider().verify(credential)
         user = self._identity.get_user_by_email(identity.email) or self._identity.create_user(
             email=identity.email, display_name=identity.display_name
         )
@@ -57,8 +64,18 @@ class AuthService:
 
     def refresh(self, refresh_token: str) -> TokenResponse:
         now = self._clock()
-        row = self._sessions.get_by_refresh_hash(hash_token(refresh_token))
-        if row is None or not self._is_live(row, now):
+        token_hash = hash_token(refresh_token)
+        row = self._sessions.get_by_refresh_hash(token_hash)
+        if row is None:
+            # A token that was valid once but has been rotated: it was copied. Kill the session.
+            reused = self._sessions.get_by_rotated_hash(token_hash)
+            if reused is not None and self._is_live(reused, now):
+                self._revoke_for_reuse(reused, now)
+                self._db.commit()
+            else:
+                self._db.rollback()
+            raise AuthenticationError("invalid refresh token")
+        if not self._is_live(row, now):
             self._db.rollback()
             raise AuthenticationError("invalid refresh token")
         new_refresh_token = new_opaque_token()
@@ -66,6 +83,16 @@ class AuthService:
         response = self._tokens(row, new_refresh_token, now)
         self._db.commit()
         return response
+
+    def _revoke_for_reuse(self, row: AuthSession, now: dt.datetime) -> None:
+        """Revoke the whole token family and leave an audit entry in each of the user's orgs."""
+        self._sessions.revoke(row, now)
+        for org, role in self._identity.list_memberships(row.user_id):
+            scope = OrgScope(org.id, row.user_id, role)
+            AuditLogRepository(self._db, scope).record(
+                "auth.refresh_token_reused", "auth_session", resource_id=row.id
+            )
+        logger.warning("refresh token reuse detected: session %s revoked", row.id)
 
     def logout(self, principal: Principal) -> None:
         row = self._sessions.get(principal.session_id)

@@ -3,9 +3,17 @@
 import datetime as dt
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 from fake_google import ACCOUNT, FakeGoogle
 
-from agentflow_integrations import GmailConnector, GoogleClientConfig, generate_pkce, generate_state
+from agentflow_integrations import (
+    ConnectorError,
+    ErrorCode,
+    GmailConnector,
+    GoogleClientConfig,
+    generate_pkce,
+    generate_state,
+)
 
 NOW = dt.datetime(2030, 1, 1, tzinfo=dt.UTC)
 CONFIG = GoogleClientConfig(
@@ -66,3 +74,33 @@ def test_code_exchange_sends_the_pkce_verifier_and_returns_the_connected_account
     assert account.tokens.refresh_token == "refresh-1"
     assert account.tokens.expires_at == NOW + dt.timedelta(seconds=3600)
     assert account.tokens.scopes == ("https://www.googleapis.com/auth/gmail.readonly",)
+
+
+def test_code_exchange_rejects_a_grant_without_the_gmail_readonly_scope() -> None:
+    # Granular consent: the user unticked the Gmail permission but approved the rest.
+    google = FakeGoogle(granted_scope="openid https://www.googleapis.com/auth/userinfo.email")
+    gmail = GmailConnector(CONFIG, google.client())
+
+    with pytest.raises(ConnectorError) as raised:
+        gmail.exchange_code(code="good-code", code_verifier="v", now=NOW)
+
+    assert raised.value.code is ErrorCode.INSUFFICIENT_SCOPE
+    assert "access-1" not in str(raised.value)
+
+
+def test_code_exchange_accepts_extra_scopes_alongside_gmail_readonly() -> None:
+    scope = "openid https://www.googleapis.com/auth/gmail.readonly"
+    gmail = GmailConnector(CONFIG, FakeGoogle(granted_scope=scope).client())
+
+    account = gmail.exchange_code(code="good-code", code_verifier="v", now=NOW)
+
+    assert "https://www.googleapis.com/auth/gmail.readonly" in account.tokens.scopes
+
+
+def test_code_exchange_rejects_a_grant_without_a_refresh_token() -> None:
+    gmail = GmailConnector(CONFIG, FakeGoogle(omit_refresh_token=True).client())
+
+    with pytest.raises(ConnectorError) as raised:
+        gmail.exchange_code(code="good-code", code_verifier="v", now=NOW)
+
+    assert raised.value.code is ErrorCode.MISSING_REFRESH_TOKEN

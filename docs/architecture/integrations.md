@@ -30,27 +30,32 @@ sequenceDiagram
     participant G as Google
     U->>A: POST /organizations/{org}/integrations/gmail/connect (Bearer, Admin+)
     A->>A: state + PKCE verifier; store hash(state), encrypt(verifier), 10 min expiry
-    A-->>U: {authorization_url} (state, code_challenge S256, scope gmail.readonly)
+    A-->>U: {authorization_url} + Set-Cookie af_oauth_<id> (HttpOnly, SameSite=Lax, path-scoped)
     U->>G: consent screen
     G-->>U: redirect /integrations/gmail/callback?code&state
-    U->>A: GET callback
-    A->>A: atomically consume state (unused, unexpired); user + org come from it
+    U->>A: GET callback (+ the cookie; or a Bearer token from an API client)
+    A->>A: atomically consume state (unused, unexpired, bound to this browser or user)
     A->>G: token request (code + verifier)
-    G-->>A: access + refresh token
+    G-->>A: access + refresh token, granted scopes
+    A->>A: reject unless gmail.readonly was granted and a refresh token came
     A->>G: profile (which mailbox?)
     A->>A: encrypt tokens, upsert connection (active), audit log
     A-->>U: connection summary (no credentials)
 ```
 
 - **CSRF**: `state` is 256-bit random, stored only as SHA-256, single use (consumed by one atomic `UPDATE`), expires after `AGENTFLOW_OAUTH_STATE_TTL_SECONDS` (default 600) and is bound to the user and organization that started the flow. A state is burned even when the later code exchange fails.
-- **Authenticated browser**: if the callback request also carries a bearer token, the state must belong to that user, otherwise it is rejected (and not consumed). A plain browser redirect has no bearer token; the state alone then authorizes the callback. The membership and Admin+ role of the user are re-checked at callback time.
+- **Browser binding (login CSRF)**: Google's redirect is a top-level navigation that never carries an `Authorization` header, so the state alone must not authenticate it. Start-connect therefore sets a cookie named `af_oauth_<first 16 hex of the state hash>` (one per pending flow, so two tabs do not clobber each other) with a random nonce; only the nonce's SHA-256 is stored (`oauth_states.browser_binding_hash`). It is `HttpOnly`, `SameSite=Lax` (sent on the redirect, not on cross-site subrequests), `Path=/integrations/{provider}/callback`, `Max-Age` = the state TTL and `Secure` outside development/test. The callback consumes the state only if the cookie matches; otherwise it answers the generic invalid-state `400` and consumes nothing, so a victim lured into an attacker's flow is refused and the real user's state survives. The cookie is deleted on success. A browser behind a proxy or BFF that drops `Set-Cookie` cannot finish a flow without a bearer token.
+- **Authenticated API client**: if the callback request carries a bearer token, the state must belong to that user, otherwise it is rejected (and not consumed); no cookie is needed. The membership and Admin+ role of the user are re-checked at callback time.
+- **Grant validation**: Google's granular consent lets a user untick permissions. The exchange fails with `400` `{"code": "insufficient_scope"}` when `gmail.readonly` was not granted and `{"code": "missing_refresh_token"}` when no refresh token came back; no connection is created or changed.
+- **Quota**: start-connect checks the plan's integration limit, except `?reauthorize=<connection id>` for an existing live connection (refreshing it takes no new slot). The callback re-checks the limit for a new or revoked account.
+- **Logs and caching**: the callback URL carries `code` and `state`; uvicorn's access log redacts them (and any token/secret-like parameter), and the callback, connect and token responses send `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 - **PKCE**: the verifier never leaves the server except in the token request; stored encrypted.
 - **Org isolation**: the organization on the new connection comes from the state row, never from request parameters.
 
 ## Credentials
 
 - Tokens are encrypted with Fernet (AES-128-CBC + HMAC-SHA256) before they touch the database. Only ciphertext is in `encrypted_credentials`; `encryption_key_id` names the key.
-- Keys: `AGENTFLOW_ENCRYPTION_KEYS="k2:<fernet key>,k1:<old fernet key>"`. The first key encrypts; the others only decrypt. Rotation: prepend a new key; each connection is re-sealed with the active key the next time its credentials are refreshed. Remove an old key only after no row references it.
+- Keys: `AGENTFLOW_ENCRYPTION_KEYS="k2:<fernet key>,k1:<old fernet key>"`. The first key encrypts; the others only decrypt. Rotation: prepend a new key; each connection is re-sealed with the active key the next time its credentials are refreshed. Run `make db-reencrypt` to re-seal every connection under the primary key now (it prints counts and reports connections no configured key can decrypt), then remove the old key. A connection whose key is gone answers `409` with `code: reconnect_required` (never a 500); reconnect the account. A malformed key setting is treated like a missing one (`503`).
 - Generate a key: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
 - Tokens are never logged, never returned by the API (`ConnectionResponse` has no credential fields), never included in error messages. Provider errors are mapped to a fixed `ErrorCode` and the provider body is discarded.
 - **Refresh**: an access token within 60 seconds of expiry is refreshed before use and the new tokens are stored encrypted. If Google rejects the refresh (user revoked access, token expired) the connection becomes `expired`.
@@ -59,16 +64,16 @@ sequenceDiagram
 
 ## API
 
-| Method and path                                             | Role         | Purpose                                    |
-| ----------------------------------------------------------- | ------------ | ------------------------------------------ |
-| `POST /organizations/{org}/integrations/{provider}/connect` | Admin, Owner | Returns `{authorization_url}`              |
-| `GET /integrations/{provider}/callback`                     | state only   | Completes the flow, returns the connection |
-| `GET /organizations/{org}/integrations`                     | any member   | List connections                           |
-| `GET /organizations/{org}/integrations/{id}`                | any member   | Connection status                          |
-| `POST /organizations/{org}/integrations/{id}/check`         | Admin, Owner | Probe the provider and update status       |
-| `DELETE /organizations/{org}/integrations/{id}`             | Admin, Owner | Revoke and disconnect                      |
+| Method and path                                             | Role           | Purpose                                    |
+| ----------------------------------------------------------- | -------------- | ------------------------------------------ |
+| `POST /organizations/{org}/integrations/{provider}/connect` | Admin, Owner   | Returns `{authorization_url}`, sets cookie |
+| `GET /integrations/{provider}/callback`                     | state + cookie | Completes the flow, returns the connection |
+| `GET /organizations/{org}/integrations`                     | any member     | List connections                           |
+| `GET /organizations/{org}/integrations/{id}`                | any member     | Connection status                          |
+| `POST /organizations/{org}/integrations/{id}/check`         | Admin, Owner   | Probe the provider and update status       |
+| `DELETE /organizations/{org}/integrations/{id}`             | Admin, Owner   | Revoke and disconnect                      |
 
-A connection id from another organization, or an organization the caller is not a member of, is `404`. A server without Google credentials or encryption keys answers `503` to connect. There is deliberately **no HTTP route that returns email content**: reading mail is a service/connector call for later ADRs (tool registry, execution).
+A connection id from another organization, or an organization the caller is not a member of, is `404`. A server without Google credentials or encryption keys answers `503` to connect. There is deliberately **no HTTP route that returns email content**: reading mail is a service/connector call for later ADRs (tool registry, execution). That call needs the separate `integrations:mail_read` permission (Admin, Owner only), so a Viewer or Editor can see that a mailbox is connected but never read it.
 
 ## Treat email as untrusted data (prompt injection)
 

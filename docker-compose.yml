@@ -104,7 +104,9 @@ services:
       context: .
       dockerfile: infrastructure/docker/api.Dockerfile
     environment:
-      AGENTFLOW_ENVIRONMENT: ${AGENTFLOW_ENVIRONMENT:-development}
+      # No default: the API refuses to start with the dev auth provider unless this is explicitly
+      # development or test (docker-compose.dev.yml sets it for `make up`).
+      AGENTFLOW_ENVIRONMENT: ${AGENTFLOW_ENVIRONMENT:-}
       AGENTFLOW_LOG_LEVEL: ${AGENTFLOW_LOG_LEVEL:-INFO}
       # URL-encode special characters if you change the Postgres password.
       AGENTFLOW_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-agentflow}

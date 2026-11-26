@@ -2,7 +2,7 @@ import os
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentflow_execution.hardening import (
@@ -19,11 +19,19 @@ class Settings(BaseSettings):
         env_prefix="AGENTFLOW_", env_file=".env", extra="ignore", hide_input_in_errors=True
     )
 
-    environment: Literal["development", "test", "production"] = "development"
+    # No default on purpose: a deployment that forgets AGENTFLOW_ENVIRONMENT must not be mistaken
+    # for development. The dev auth provider refuses to start unless this is development or test.
+    environment: Literal["development", "test", "production"] | None = None
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     service_name: str = "agentflow-api"
     service_version: str = "0.1.0"
     database_url: str | None = None
+
+    @field_validator("environment", mode="before")
+    @classmethod
+    def _empty_environment_is_unset(cls, value: object) -> object:
+        # docker compose passes `${AGENTFLOW_ENVIRONMENT:-}` as "" when the variable is not set.
+        return None if value == "" else value
 
     # Authentication (ADR-004). The signing key has no default and must come from the environment.
     auth_signing_key: SecretStr | None = None

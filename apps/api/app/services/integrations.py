@@ -11,6 +11,7 @@ import datetime as dt
 import logging
 import uuid
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -40,16 +41,32 @@ from app.services.auth import Clock
 from app.services.authorization import Permission, require
 from app.services.errors import (
     ConnectionUnusableError,
+    CredentialsUnreadableError,
+    InsufficientGrantError,
     IntegrationNotConfiguredError,
     InvalidOAuthStateError,
     NotFoundError,
     PermissionDeniedError,
 )
 from app.services.quotas import QuotaService
-from app.services.tokens import hash_token
+from app.services.tokens import hash_token, new_opaque_token
 
 logger = logging.getLogger(__name__)
 ConnectorRegistry = Mapping[str, Connector]
+
+
+@dataclass(frozen=True)
+class StartedAuthorization:
+    """The provider URL plus the secret that binds the flow to the browser that started it."""
+
+    authorization_url: str
+    browser_binding: str  # goes into an HttpOnly cookie named `binding_cookie_name(state)`
+    state_hash: str
+
+
+def binding_cookie_name(state_hash: str) -> str:
+    """One cookie per pending flow, so two tabs connecting at once do not clobber each other."""
+    return f"af_oauth_{state_hash[:16]}"
 
 
 def to_response(row: IntegrationConnection) -> ConnectionResponse:
@@ -98,12 +115,24 @@ class ConnectionService:
         self._repo = IntegrationConnectionRepository(session, scope)
         self._audit = AuditLogRepository(session, scope)
 
-    def start_connect(self, provider: str) -> str:
+    def start_connect(
+        self, provider: str, *, reauthorize: uuid.UUID | None = None
+    ) -> StartedAuthorization:
+        """Begin an authorization. `reauthorize` names an existing, live connection to refresh:
+        that does not take a new integration slot, so the plan limit does not block it (the
+        callback still enforces the limit if a different account is authorized)."""
         require(self._scope, Permission.INTEGRATIONS_MANAGE)
         connector, cipher = _connector_for(self._connectors, self._cipher, provider)
-        QuotaService(self._db, self._scope.organization_id, self._clock).admit_integration()
+        existing: IntegrationConnection | None = None
+        if reauthorize is not None:
+            existing = self._row(reauthorize)  # foreign or unknown ids are a 404
+            if existing.provider != provider:
+                raise NotFoundError("integration connection")
+        if existing is None or existing.status == ConnectionStatus.REVOKED.value:
+            QuotaService(self._db, self._scope.organization_id, self._clock).admit_integration()
         state, pkce = generate_state(), generate_pkce()
         sealed = cipher.encrypt_text(pkce.verifier)
+        binding = new_opaque_token()
         OAuthStateRepository(self._db).create(
             organization_id=self._scope.organization_id,
             user_id=self._scope.user_id,
@@ -112,9 +141,16 @@ class ConnectionService:
             encrypted_code_verifier=sealed.ciphertext,
             encryption_key_id=sealed.key_id,
             expires_at=self._clock() + self._state_ttl,
+            browser_binding_hash=hash_token(binding),
         )
         self._db.commit()
-        return connector.authorization_url(state=state, code_challenge=pkce.challenge)
+        return StartedAuthorization(
+            authorization_url=connector.authorization_url(
+                state=state, code_challenge=pkce.challenge
+            ),
+            browser_binding=binding,
+            state_hash=hash_token(state),
+        )
 
     def list_connections(self) -> list[ConnectionResponse]:
         require(self._scope, Permission.INTEGRATIONS_READ)
@@ -136,9 +172,14 @@ class ConnectionService:
         if row.status in (ConnectionStatus.EXPIRED.value, ConnectionStatus.REVOKED.value):
             raise ConnectionUnusableError(row.status)
         connector, cipher = _connector_for(self._connectors, self._cipher, row.provider)
-        tokens = cipher.unseal(
-            SealedCredentials(bytes(row.encrypted_credentials), row.encryption_key_id)
-        )
+        try:
+            tokens = cipher.unseal(
+                SealedCredentials(bytes(row.encrypted_credentials), row.encryption_key_id)
+            )
+        except CredentialError as exc:
+            # Typically the key that sealed this row was removed from configuration.
+            logger.warning("connection %s credentials cannot be decrypted", row.id)
+            raise CredentialsUnreadableError(row.status) from exc
         now = self._clock()
         if tokens.is_expired(now):
             try:
@@ -171,7 +212,9 @@ class ConnectionService:
     def _mail(
         self, connection_id: uuid.UUID
     ) -> tuple[IntegrationConnection, MailConnector, TokenSet]:
-        require(self._scope, Permission.INTEGRATIONS_READ)
+        # Mailbox content is not "integration metadata": a Viewer must not read a mailbox an
+        # Admin connected.
+        require(self._scope, Permission.INTEGRATIONS_MAIL_READ)
         row = self._row(connection_id)
         connector, _, tokens = self._open(row)
         if not isinstance(connector, MailConnector):
@@ -207,6 +250,8 @@ class ConnectionService:
             connector, _, tokens = self._open(row)
             self._guarded(row, lambda: connector.check(tokens))
             changes.update(status=ConnectionStatus.ACTIVE.value, details=None)
+        except CredentialsUnreadableError:
+            raise  # a configuration problem, not a provider verdict: tell the caller
         except ConnectionUnusableError:
             return to_response(row)  # already recorded as expired
         except ConnectorError as exc:
@@ -270,11 +315,16 @@ class OAuthCallbackService:
         code: str | None,
         provider_error: str | None,
         authenticated_user_id: uuid.UUID | None,
+        browser_binding: str | None = None,
     ) -> ConnectionResponse:
         connector, cipher = _connector_for(self._connectors, self._cipher, provider)
         now = self._clock()
         pending = OAuthStateRepository(self._db).consume(
-            hash_token(state), provider=provider, now=now, user_id=authenticated_user_id
+            hash_token(state),
+            provider=provider,
+            now=now,
+            user_id=authenticated_user_id,
+            browser_binding_hash=hash_token(browser_binding) if browser_binding else None,
         )
         # Commit now: the state is burned even if everything below fails (no retries/replays).
         self._db.commit()
@@ -289,12 +339,17 @@ class OAuthCallbackService:
             require(scope, Permission.INTEGRATIONS_MANAGE)
         except (NotAMemberError, PermissionDeniedError) as exc:
             raise InvalidOAuthStateError("user may no longer connect") from exc
-        verifier = cipher.decrypt_text(
-            SealedCredentials(bytes(pending.encrypted_code_verifier), pending.encryption_key_id)
-        )
+        try:
+            verifier = cipher.decrypt_text(
+                SealedCredentials(bytes(pending.encrypted_code_verifier), pending.encryption_key_id)
+            )
+        except CredentialError as exc:  # sealed with a key that has since been removed
+            raise InvalidOAuthStateError("state can no longer be used") from exc
         try:
             account = connector.exchange_code(code=code, code_verifier=verifier, now=now)
         except ConnectorError as exc:
+            if exc.code in (ErrorCode.INSUFFICIENT_SCOPE, ErrorCode.MISSING_REFRESH_TOKEN):
+                raise InsufficientGrantError(exc.code.value) from exc
             raise InvalidOAuthStateError("code exchange failed") from exc
 
         sealed = cipher.seal(account.tokens)

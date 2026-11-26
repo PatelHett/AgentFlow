@@ -181,10 +181,18 @@ def test_a_logged_out_session_and_a_reused_refresh_token_stop_working(client: Te
     replay = client.post("/auth/refresh", json={"refresh_token": first["refresh_token"]})
     assert replay.status_code == 401
 
+    # Reuse revokes the whole session (ADR-004): the rotated-to token dies with it.
     second = rotated.json()
-    assert client.post("/auth/logout", headers=bearer(second)).status_code == 204
     assert client.get("/auth/me", headers=bearer(second)).status_code == 401
-    after_logout = client.post("/auth/refresh", json={"refresh_token": second["refresh_token"]})
+    assert (
+        client.post("/auth/refresh", json={"refresh_token": second["refresh_token"]}).status_code
+        == 401
+    )
+
+    third = login(client, "logout@example.com")
+    assert client.post("/auth/logout", headers=bearer(third)).status_code == 204
+    assert client.get("/auth/me", headers=bearer(third)).status_code == 401
+    after_logout = client.post("/auth/refresh", json={"refresh_token": third["refresh_token"]})
     assert after_logout.status_code == 401
 
 

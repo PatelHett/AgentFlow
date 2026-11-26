@@ -160,6 +160,16 @@ class GmailConnector(MailConnector):
             expires_at=now + dt.timedelta(seconds=int(body["expires_in"])),
             scopes=tuple(str(body.get("scope", "")).split()),
         )
+        # Granular consent lets the user untick permissions, and Google omits the refresh token
+        # unless offline access was granted. Either way the connection would silently die.
+        if not set(self.scopes) <= set(tokens.scopes):
+            raise ConnectorError(
+                ErrorCode.INSUFFICIENT_SCOPE, "the granted permissions do not include Gmail access"
+            )
+        if not tokens.refresh_token:
+            raise ConnectorError(
+                ErrorCode.MISSING_REFRESH_TOKEN, "the provider did not grant offline access"
+            )
         profile = self._get(tokens, "/profile", {})
         if not isinstance(profile, dict) or "emailAddress" not in profile:
             raise ConnectorError(ErrorCode.UNKNOWN, "could not identify the account")

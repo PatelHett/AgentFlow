@@ -1,7 +1,7 @@
 """Stream connections and event retention (ADR-016); webhook event time and outcome (ADR-017).
 
-Revision ID: 0009
-Revises: 0008
+Revision ID: 0010
+Revises: 0009_rotated_refresh_tokens
 """
 
 from typing import Any
@@ -9,8 +9,8 @@ from typing import Any
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0009"
-down_revision = "0008"
+revision = "0010"
+down_revision = "0009_rotated_refresh_tokens"
 branch_labels = None
 depends_on = None
 

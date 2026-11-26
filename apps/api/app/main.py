@@ -1,3 +1,6 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 
@@ -17,10 +20,21 @@ from app.api import (
 )
 from app.api.dependencies import get_settings
 from app.api.errors import register_exception_handlers
+from app.api.headers import no_store_middleware
 from app.core.config import Settings
 from app.core.http_security import BodyLimitMiddleware, SecurityHeadersMiddleware
+from app.core.log_redaction import install_access_log_redaction
 from app.core.rate_limit import RateLimiter
 from app.core.request_logging import RequestLogMiddleware
+from app.services.oidc import ensure_provider_allowed
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Refuse to start when the dev auth provider would be active outside dev/test."""
+    settings_factory = app.dependency_overrides.get(get_settings, get_settings)
+    ensure_provider_allowed(settings_factory())
+    yield
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -32,7 +46,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             level=settings.log_level,
             secrets=settings.known_secrets(),
         )
-    app = FastAPI(title="AgentFlow API")
+    install_access_log_redaction()  # OAuth code/state and tokens must not reach access logs
+    app = FastAPI(title="AgentFlow API", lifespan=lifespan)
     app.state.settings = settings
     app.state.rate_limiter = RateLimiter()
     # add_middleware puts the last one added outermost: headers wrap everything, including the
@@ -51,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(SecurityHeadersMiddleware, hsts=settings.hsts_enabled)
     register_exception_handlers(app)
+    app.middleware("http")(no_store_middleware)
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(organizations.router)
