@@ -1,5 +1,6 @@
 """Names and message shapes shared by the API and the worker. Pure data: no I/O, no Temporal."""
 
+import json
 import re
 import uuid
 from enum import StrEnum
@@ -59,6 +60,21 @@ class ErrorType(StrEnum):
     MISSED_SCHEDULE = "MissedSchedule"  # ADR-015: a late scheduled run that was dropped
     APPROVAL_REJECTED = "ApprovalRejected"  # ADR-014: a person rejected the guarded operation
     APPROVAL_EXPIRED = "ApprovalExpired"  # ADR-014: nobody decided in time
+    EXECUTION_TERMINATED = "ExecutionTerminated"  # reconciled: Temporal terminated the workflow
+    WORKFLOW_MISSING = "WorkflowMissing"  # reconciled: the row is open but Temporal has no workflow
+    WORKFLOW_CLOSED = "WorkflowClosed"  # reconciled: the workflow closed without recording a result
+    PAYLOAD_TOO_LARGE = "PayloadTooLarge"  # ADR-011: a node output or activity input over the cap
+
+
+# Largest JSON payload (a node output, or all the upstream outputs of one node) that travels
+# through Temporal. Temporal warns at 512 KiB and fails the workflow task at 2 MiB, which would
+# hang the run; staying under the warning limit turns it into a clean typed failure instead.
+MAX_PAYLOAD_BYTES = 500_000
+
+
+def payload_size(value: object) -> int:
+    """Size in bytes of ``value`` as it would be serialised into a Temporal payload."""
+    return len(json.dumps(value, ensure_ascii=False, default=str).encode())
 
 
 _TRACE_ID = re.compile(r"[0-9a-f]{32}")
@@ -118,3 +134,54 @@ def approval_decided_signal(request_id: uuid.UUID, status: ApprovalStatus) -> Si
         name=APPROVAL_SIGNAL,
         payload={"request_id": str(request_id), "status": status.value},
     )
+
+
+class WorkflowOutcome(StrEnum):
+    """What Temporal says about the workflow of an execution (see ``workflow_outcome``)."""
+
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    TERMINATED = "terminated"
+    TIMED_OUT = "timed_out"
+    MISSING = "missing"  # Temporal has no workflow with that id (never started, or retention)
+
+
+def reconciled_terminal(outcome: WorkflowOutcome) -> tuple[ExecutionStatus, dict[str, Any]] | None:
+    """The terminal state an execution row must take when its workflow is no longer running but
+    the row is still open, with the recorded reason. None while the workflow still runs."""
+    if outcome is WorkflowOutcome.RUNNING:
+        return None
+    if outcome is WorkflowOutcome.CANCELLED:
+        return ExecutionStatus.CANCELLED, _reconciled(
+            ErrorType.EXECUTION_CANCELLED, "the workflow was cancelled and closed without a result"
+        )
+    reasons = {
+        WorkflowOutcome.TERMINATED: (
+            ErrorType.EXECUTION_TERMINATED,
+            "the workflow was terminated before it could record a result",
+        ),
+        WorkflowOutcome.TIMED_OUT: (
+            ErrorType.EXECUTION_TIMEOUT,
+            "the workflow timed out in Temporal before it could record a result",
+        ),
+        WorkflowOutcome.MISSING: (
+            ErrorType.WORKFLOW_MISSING,
+            "the execution engine has no workflow for this execution",
+        ),
+        WorkflowOutcome.FAILED: (
+            ErrorType.WORKFLOW_CLOSED,
+            "the workflow failed without recording a result",
+        ),
+        WorkflowOutcome.COMPLETED: (
+            ErrorType.WORKFLOW_CLOSED,
+            "the workflow completed without recording its result",
+        ),
+    }
+    error_type, message = reasons[outcome]
+    return ExecutionStatus.FAILED, _reconciled(error_type, message)
+
+
+def _reconciled(error_type: ErrorType, message: str) -> dict[str, Any]:
+    return {"type": error_type.value, "message": message, "reconciled": True}

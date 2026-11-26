@@ -8,12 +8,13 @@ import asyncio
 import logging
 import time
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from agentflow_execution import ErrorType
+from agentflow_execution import MAX_PAYLOAD_BYTES, ErrorType, payload_size
 from agentflow_execution.json_logging import bind_trace_id, reset_trace_id
 from agentflow_tools import ToolRunner
 from agentflow_tools.validation import tool_infos
@@ -24,7 +25,7 @@ from worker.approvals import (
     RequestApprovalInput,
     SettleApprovalInput,
 )
-from worker.errors import ExecutionNotFoundError, NodeExecutionError
+from worker.errors import ExecutionNotFoundError, NodeExecutionError, TransientError
 from worker.messages import (
     BeginInput,
     CloseStepsInput,
@@ -32,10 +33,13 @@ from worker.messages import (
     NodeOutcome,
     NodeRunInput,
     PlanInput,
+    ReconcileInput,
+    ReconcileResult,
     SkippedInput,
     StatusOutput,
 )
 from worker.plan import ExecutionPlan, build_plan
+from worker.reconcile import reconcile_open_executions
 from worker.registry import NodeContext, NodeRegistry
 from worker.store import StepStatus, WorkerStore
 from workflow_validation import IntegrationConnection, ValidationContext, validate
@@ -50,6 +54,7 @@ CLOSE_STEPS = "close_open_steps"
 RECORD_SKIPPED = "record_skipped_steps"
 REQUEST_APPROVAL = "request_approval"
 SETTLE_APPROVAL = "settle_approval"
+RECONCILE = "reconcile_executions"
 DEFAULT_APPROVAL_TTL_SECONDS = 24 * 3600
 
 
@@ -80,6 +85,7 @@ class ExecutionActivities:
             self.record_skipped_steps,
             self.request_approval,
             self.settle_approval,
+            self.reconcile_executions,
         ]
 
     @activity.defn(name=BEGIN)
@@ -227,7 +233,25 @@ class ExecutionActivities:
             await asyncio.to_thread(
                 self._store.fail_step, org, execution_id, node.id, attempt, error
             )
-            raise ApplicationError(error["message"], type=ErrorType.ACTIVITY_FAILED.value) from exc
+            raise ApplicationError(
+                error["message"],
+                type=ErrorType.ACTIVITY_FAILED.value,
+                # Only failures known to be transient are retried; anything else is a bug that
+                # another attempt would repeat.
+                non_retryable=not isinstance(exc, TransientError | OSError),
+            ) from exc
+        size = payload_size(result.output)
+        if size > MAX_PAYLOAD_BYTES:
+            error = _error(
+                ErrorType.PAYLOAD_TOO_LARGE,
+                f"node output is {size} bytes; the limit is {MAX_PAYLOAD_BYTES}",
+            )
+            await asyncio.to_thread(
+                self._store.fail_step, org, execution_id, node.id, attempt, error
+            )
+            raise ApplicationError(
+                error["message"], type=ErrorType.PAYLOAD_TOO_LARGE.value, non_retryable=True
+            )
         details = {**(result.details or {})}
         if data.ref.trace_id is not None:
             details["trace_id"] = data.ref.trace_id
@@ -298,3 +322,12 @@ class ExecutionActivities:
             data.request_id,
             expire=data.expire,
         )
+
+    @activity.defn(name=RECONCILE)
+    async def reconcile_executions(self, data: ReconcileInput) -> ReconcileResult:
+        """Close open executions whose Temporal workflow ended without recording a result.
+        Schedule it (or call it from any workflow) to run periodically; see ``worker.reconcile``."""
+        done = await reconcile_open_executions(
+            self._store, activity.client(), grace=timedelta(seconds=data.grace_seconds)
+        )
+        return ReconcileResult(reconciled=[r.execution_id for r in done])

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import signal
+from datetime import timedelta
 
 from sqlalchemy import Engine, create_engine
 
@@ -13,6 +14,7 @@ from agentflow_tools import ToolRunner
 from worker.config import WorkerSettings, load_worker_settings
 from worker.connectivity import wait_for_tcp
 from worker.postgres_store import PostgresExecutionStore
+from worker.reconcile import reconcile_forever
 from worker.registry import NodeRegistry, default_registry
 from worker.runtime import build_worker
 from worker.tool_wiring import build_tool_runner
@@ -44,11 +46,20 @@ async def serve(
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
+    reconciler = asyncio.create_task(
+        reconcile_forever(
+            store,
+            client,
+            interval_seconds=settings.reconcile_interval_seconds,
+            grace=timedelta(seconds=settings.reconcile_grace_seconds),
+        )
+    )
     async with worker:
         logger.info(
             "worker polling task queue %s on %s", settings.task_queue, settings.temporal_address
         )
         await stop.wait()
+    reconciler.cancel()
     logger.info("worker stopped")
 
 

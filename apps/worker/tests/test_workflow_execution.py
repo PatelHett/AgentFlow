@@ -1,7 +1,9 @@
 """Seam 1: workflow logic on Temporal's in-process time-skipping test environment (no Docker)."""
 
 import asyncio
+import threading
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 from execution_support import (
@@ -28,6 +30,7 @@ from agentflow_execution import (
     workflow_id_for,
 )
 from agentflow_llm import MockProvider
+from worker.errors import TransientError
 from worker.registry import NodeContext, NodeResult, default_registry
 from worker.store import StepStatus
 
@@ -312,3 +315,115 @@ async def test_retries_are_bounded_and_exhaustion_fails_the_execution(harness: H
     assert store.statuses[request.execution_id] is ExecutionStatus.FAILED
     assert (store.errors[request.execution_id] or {})["type"] == "ActivityFailed"
     assert store.step_statuses(request.execution_id)["flaky"] is StepStatus.FAILED
+
+
+async def test_an_unclassified_exception_is_a_bug_and_is_not_retried(harness: Harness) -> None:
+    calls = 0
+
+    async def buggy(ctx: NodeContext) -> NodeResult:
+        nonlocal calls
+        calls += 1
+        raise KeyError("programming error")
+
+    harness.registry.register("action.transform", buggy)
+    request = harness.request(linear(flaky_node(max_attempts=3)))
+
+    with pytest.raises(WorkflowFailureError):
+        await (await harness.start(request)).result()
+
+    assert calls == 1
+    store = harness.store
+    assert store.statuses[request.execution_id] is ExecutionStatus.FAILED
+    assert (store.errors[request.execution_id] or {})["type"] == "ActivityFailed"
+    assert store.step_statuses(request.execution_id)["flaky"] is StepStatus.FAILED
+
+
+async def test_an_explicitly_transient_error_is_retried(harness: Harness) -> None:
+    calls = 0
+
+    async def transient(ctx: NodeContext) -> NodeResult:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise TransientError("rate limited")
+        return NodeResult(output={"ok": True})
+
+    harness.registry.register("action.transform", transient)
+
+    _, result = await harness.run(linear(flaky_node(max_attempts=3)))
+
+    assert result.status == ExecutionStatus.COMPLETED
+    assert calls == 2
+
+
+async def test_an_oversized_node_output_fails_the_execution_instead_of_hanging(
+    harness: Harness,
+) -> None:
+    async def huge(ctx: NodeContext) -> NodeResult:
+        return NodeResult(output={"text": "x" * 3_000_000})
+
+    harness.registry.register("action.transform", huge)
+    request = harness.request(linear(flaky_node(max_attempts=3)))
+
+    with pytest.raises(WorkflowFailureError):
+        await asyncio.wait_for((await harness.start(request)).result(), timeout=60)
+
+    store = harness.store
+    assert store.statuses[request.execution_id] is ExecutionStatus.FAILED
+    assert (store.errors[request.execution_id] or {})["type"] == "PayloadTooLarge"
+    assert store.step_statuses(request.execution_id)["flaky"] is StepStatus.FAILED
+    assert store.attempts(request.execution_id, "flaky") == 1
+
+
+async def test_upstream_outputs_that_together_exceed_the_cap_fail_the_next_node(
+    harness: Harness,
+) -> None:
+    async def big(ctx: NodeContext) -> NodeResult:
+        return NodeResult(output={"text": "x" * 300_000})
+
+    harness.registry.register("action.transform", big)
+    definition = graph(
+        [
+            trigger(),
+            node("a", "action.transform", {"expression": "1"}),
+            node("b", "action.transform", {"expression": "1"}),
+            node("join", "action.transform", {"expression": "1"}),
+        ],
+        [edge("start", "a"), edge("start", "b"), edge("a", "join"), edge("b", "join")],
+    )
+    request = harness.request(definition)
+
+    with pytest.raises(WorkflowFailureError):
+        await asyncio.wait_for((await harness.start(request)).result(), timeout=60)
+
+    store = harness.store
+    assert (store.errors[request.execution_id] or {})["type"] == "PayloadTooLarge"
+    assert store.statuses[request.execution_id] is ExecutionStatus.FAILED
+
+
+async def test_cancelling_while_the_execution_is_beginning_still_ends_cancelled(
+    harness: Harness,
+) -> None:
+    entered, release = threading.Event(), threading.Event()
+    begin = harness.store.mark_running
+
+    def slow_begin(*args: Any) -> ExecutionStatus:  # noqa: ANN401
+        entered.set()
+        release.wait(timeout=30)
+        return begin(*args)
+
+    harness.store.mark_running = slow_begin  # type: ignore[method-assign,assignment]
+    request = harness.request(linear(node("n", "action.transform", {"expression": "1"})))
+    handle = await harness.start(request)
+    assert await asyncio.to_thread(entered.wait, 30)
+
+    await handle.cancel()
+    try:
+        with pytest.raises(WorkflowFailureError):
+            await asyncio.wait_for(handle.result(), timeout=30)
+    finally:
+        release.set()  # the blocked BEGIN finishes only afterwards: it must not revive the row
+
+    store = harness.store
+    assert store.statuses[request.execution_id] is ExecutionStatus.CANCELLED
+    assert (store.errors[request.execution_id] or {})["type"] == "ExecutionCancelled"

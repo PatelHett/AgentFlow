@@ -3,11 +3,19 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from decimal import Decimal, InvalidOperation
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from agentflow_execution import ErrorType, ExecutionRequest, redact, workflow_id_for
+from agentflow_execution import (
+    ErrorType,
+    ExecutionRequest,
+    WorkflowOutcome,
+    reconciled_terminal,
+    redact,
+    workflow_id_for,
+)
 from app.models import ExecutionEvent, ExecutionStep, WorkflowExecution, WorkflowSchedule
 from app.models.enums import ExecutionStatus, TriggerType
 from app.repositories.scoped import (
@@ -54,6 +62,21 @@ class ExecutionDispatcher(Protocol):
     def cancel(self, workflow_id: str) -> bool:
         """Request cancellation. False if the engine has no such workflow (never started)."""
         ...
+
+
+@runtime_checkable
+class WorkflowInspector(Protocol):
+    """Optional capability of a dispatcher: ask the engine whether a workflow id exists. Used to
+    resolve an ambiguous start (a timeout may come after the engine accepted the workflow)."""
+
+    def is_started(self, workflow_id: str) -> bool: ...
+
+
+@runtime_checkable
+class OutcomeInspector(Protocol):
+    """Optional capability of a dispatcher: what Temporal says became of an execution's workflow."""
+
+    def workflow_outcome(self, workflow_id: str) -> WorkflowOutcome: ...
 
 
 class ExecutionService:
@@ -154,6 +177,14 @@ class ExecutionService:
         try:
             self._dispatcher.start(request)
         except Exception as exc:
+            # The start may have succeeded even though the call failed (a timeout after the
+            # engine accepted it): ask before failing, so no workflow runs behind a FAILED row.
+            started = self._workflow_started(row.temporal_workflow_id)
+            if started is True:
+                return self._response(row)  # it runs; its worker moves the row on from PENDING
+            if started is None:
+                # Cannot tell: leave the row PENDING; reconciliation settles it from Temporal.
+                raise DispatchError("could not confirm the execution was started") from exc
             row.status = ExecutionStatus.FAILED.value
             row.error = {
                 "type": ErrorType.DISPATCH_FAILED.value,
@@ -163,6 +194,48 @@ class ExecutionService:
             self._db.commit()
             raise DispatchError("could not start the execution") from exc
         return self._response(row)
+
+    def reconcile_open_executions(self, *, grace_seconds: float = 600.0) -> list[uuid.UUID]:
+        """Close this organization's open executions whose Temporal workflow is closed or missing
+        (terminated, timed out, retention lost): the row takes the matching terminal state with a
+        recorded reason. Rows younger than ``grace_seconds`` are left to their dispatch. Returns
+        the ids that were moved. The worker runs the same reconciliation for all organizations."""
+        require(self._scope, Permission.EXECUTION_RUN)
+        if not isinstance(self._dispatcher, OutcomeInspector):
+            return []
+        cutoff = self._clock() - dt.timedelta(seconds=grace_seconds)
+        rows = self._db.scalars(
+            select(WorkflowExecution).where(
+                WorkflowExecution.organization_id == self._scope.organization_id,
+                WorkflowExecution.status.not_in([s.value for s in TERMINAL]),
+                WorkflowExecution.created_at < cutoff,
+            )
+        ).all()
+        moved: list[uuid.UUID] = []
+        for row in rows:
+            terminal = reconciled_terminal(
+                self._dispatcher.workflow_outcome(row.temporal_workflow_id)
+            )
+            if terminal is None:
+                continue
+            status, error = terminal
+            row.status = status.value
+            row.error = error
+            row.started_at = row.started_at or self._clock()
+            row.finished_at = self._clock()
+            moved.append(row.id)
+        self._db.commit()
+        return moved
+
+    def _workflow_started(self, temporal_workflow_id: str) -> bool | None:
+        """True/False when the engine says; None when it cannot be asked or does not answer. A
+        dispatcher that cannot inspect keeps the earlier behaviour (False: the start failed)."""
+        if not isinstance(self._dispatcher, WorkflowInspector):
+            return False
+        try:
+            return self._dispatcher.is_started(temporal_workflow_id)
+        except Exception:  # noqa: BLE001 - any failure to ask means "unknown"
+            return None
 
     def get(self, execution_id: uuid.UUID) -> ExecutionResponse:
         require(self._scope, Permission.EXECUTION_READ)

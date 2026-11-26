@@ -20,6 +20,7 @@ from temporalio.exceptions import TimeoutError as TemporalTimeoutError
 with workflow.unsafe.imports_passed_through():
     from agentflow_execution import (
         APPROVAL_SIGNAL,
+        MAX_PAYLOAD_BYTES,
         SIGNAL_NAME,
         STATUS_QUERY_NAME,
         WORKFLOW_NAME,
@@ -29,6 +30,7 @@ with workflow.unsafe.imports_passed_through():
         ExecutionResult,
         ExecutionStatus,
         SignalMessage,
+        payload_size,
     )
     from worker.activities import execution as acts
     from worker.approvals import (
@@ -51,6 +53,11 @@ with workflow.unsafe.imports_passed_through():
     )
     from worker.plan import ExecutionPlan, PlanNode, live_sources
     from worker.store import StepStatus
+
+# Versioning (docs/architecture/execution.md): every change to the command sequence of this
+# workflow made after a release is guarded by ``workflow.patched(<id>)``; ids are never reused.
+PATCH_CANCEL_DURING_BEGIN = "cancel-during-begin-v1"
+PATCH_PAYLOAD_LIMITS = "payload-limits-v1"
 
 DEFAULT_NODE_TIMEOUT = timedelta(minutes=5)
 # State writes must survive a database blip: keep retrying with a capped backoff.
@@ -99,13 +106,15 @@ class ExecutionWorkflow:
             execution_id=request.execution_id,
             trace_id=request.trace_id,
         )
-        begun = await workflow.execute_activity(
-            acts.BEGIN,
-            BeginInput(ref=ref, run_id=workflow.info().run_id),
-            result_type=StatusOutput,
-            start_to_close_timeout=STATE_TIMEOUT,
-            retry_policy=STATE_RETRY,
-        )
+        if workflow.patched(PATCH_CANCEL_DURING_BEGIN):
+            try:
+                begun = await self._begin(ref)
+            except asyncio.CancelledError:
+                # Cancelled before or while the row was being marked RUNNING: still end it.
+                await self._finish_cancelled(ref)
+                raise
+        else:
+            begun = await self._begin_legacy(ref)
         if begun.status not in (ExecutionStatus.PENDING, ExecutionStatus.RUNNING):
             return ExecutionResult(status=begun.status)  # already finished: duplicate run
         self._status = ExecutionStatus.RUNNING
@@ -124,12 +133,7 @@ class ExecutionWorkflow:
             ) from expired
         except asyncio.CancelledError:
             # Cancellation is delivered once; the cleanup activities below still run.
-            error = {
-                "type": ErrorType.EXECUTION_CANCELLED.value,
-                "message": "execution was cancelled",
-            }
-            await self._close_steps(ref, None, StepStatus.CANCELLED, error)
-            await self._finish(ref, ExecutionStatus.CANCELLED, None, error)
+            await self._finish_cancelled(ref)
             raise
         except NodeFailedError as failure:
             await self._close_steps(ref, failure.node_id, StepStatus.FAILED, failure.error)
@@ -143,6 +147,37 @@ class ExecutionWorkflow:
             output=output,
             signals_received=[m.name for m in self._signals.values()],
         )
+
+    async def _begin_legacy(self, ref: ExecutionRef) -> StatusOutput:
+        """BEGIN as the first release ran it (kept so histories recorded before
+        ``PATCH_CANCEL_DURING_BEGIN`` still replay)."""
+        return await self._begin_activity(ref)
+
+    async def _begin(self, ref: ExecutionRef) -> StatusOutput:
+        try:
+            return await self._begin_activity(ref)
+        except ActivityError as failure:
+            if isinstance(failure.cause, TemporalCancelledError):
+                raise asyncio.CancelledError from failure
+            raise
+
+    async def _begin_activity(self, ref: ExecutionRef) -> StatusOutput:
+        begun: StatusOutput = await workflow.execute_activity(
+            acts.BEGIN,
+            BeginInput(ref=ref, run_id=workflow.info().run_id),
+            result_type=StatusOutput,
+            start_to_close_timeout=STATE_TIMEOUT,
+            retry_policy=STATE_RETRY,
+        )
+        return begun
+
+    async def _finish_cancelled(self, ref: ExecutionRef) -> None:
+        error = {
+            "type": ErrorType.EXECUTION_CANCELLED.value,
+            "message": "execution was cancelled",
+        }
+        await self._close_steps(ref, None, StepStatus.CANCELLED, error)
+        await self._finish(ref, ExecutionStatus.CANCELLED, None, error)
 
     async def _execute(self, request: ExecutionRequest, ref: ExecutionRef) -> dict[str, Any]:
         try:
@@ -170,6 +205,16 @@ class ExecutionWorkflow:
                     skipped.append(node.id)
                     continue
                 upstream = {source: outputs[source] for source in sources}
+                size = payload_size(upstream)
+                if size > MAX_PAYLOAD_BYTES and workflow.patched(PATCH_PAYLOAD_LIMITS):
+                    raise NodeFailedError(
+                        node.id,
+                        {
+                            "type": ErrorType.PAYLOAD_TOO_LARGE.value,
+                            "message": f"upstream outputs are {size} bytes; "
+                            f"the limit is {MAX_PAYLOAD_BYTES}",
+                        },
+                    )
             outcome = await self._run_node(ref, node, request.trigger_input, upstream)
             outputs[node.id] = outcome.output
             branches[node.id] = outcome.branch
@@ -182,7 +227,18 @@ class ExecutionWorkflow:
                 retry_policy=STATE_RETRY,
             )
         has_executed_successor = {e.source for e in plan.edges if e.target in executed}
-        return {nid: outputs[nid] for nid in outputs if nid not in has_executed_successor}
+        final = {nid: outputs[nid] for nid in outputs if nid not in has_executed_successor}
+        size = payload_size(final)
+        if size > MAX_PAYLOAD_BYTES and workflow.patched(PATCH_PAYLOAD_LIMITS):
+            raise NodeFailedError(
+                None,
+                {
+                    "type": ErrorType.PAYLOAD_TOO_LARGE.value,
+                    "message": f"execution output is {size} bytes; "
+                    f"the limit is {MAX_PAYLOAD_BYTES}",
+                },
+            )
+        return final
 
     async def _run_node(
         self,

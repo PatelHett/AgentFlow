@@ -17,6 +17,7 @@ from agentflow_execution import (
     ExecutionRequest,
     ScheduleDefinition,
     SignalMessage,
+    WorkflowOutcome,
     cancel_execution,
     connect,
     create_schedule,
@@ -25,6 +26,7 @@ from agentflow_execution import (
     signal_execution,
     start_execution,
     update_schedule,
+    workflow_outcome,
 )
 
 CALL_TIMEOUT_SECONDS = 15.0
@@ -63,6 +65,26 @@ class TemporalExecutionDispatcher:
             )
 
         self.run_call(go())
+
+    def is_started(self, workflow_id: str) -> bool:
+        """Whether Temporal knows the workflow id (describe); False only on NOT_FOUND."""
+
+        async def go() -> bool:
+            try:
+                await (await self.connected()).get_workflow_handle(workflow_id).describe()
+            except RPCError as exc:
+                if exc.status is RPCStatusCode.NOT_FOUND:
+                    return False
+                raise
+            return True
+
+        return self.run_call(go())
+
+    def workflow_outcome(self, workflow_id: str) -> WorkflowOutcome:
+        async def go() -> WorkflowOutcome:
+            return await workflow_outcome(await self.connected(), workflow_id)
+
+        return self.run_call(go())
 
     def cancel(self, workflow_id: str) -> bool:
         async def go() -> bool:

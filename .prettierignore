@@ -12,3 +12,4 @@ docs/adr
 .import_linter_cache
 packages/workflow-schema/schema
 packages/workflow-schema/src/generated/port-contracts.ts
+apps/worker/tests/replay/histories

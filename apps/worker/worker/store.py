@@ -50,6 +50,24 @@ class RecordedScheduledRun:
     status: ExecutionStatus
 
 
+@dataclass(frozen=True)
+class OpenExecution:
+    """A non-terminal execution row, as far as reconciliation needs to know it."""
+
+    organization_id: uuid.UUID
+    execution_id: uuid.UUID
+    temporal_workflow_id: str
+
+
+class ReconcileStore(Protocol):
+    def list_open_executions(
+        self, created_before: dt.datetime, after: uuid.UUID | None, limit: int
+    ) -> list[OpenExecution]:
+        """PENDING/RUNNING/WAITING_APPROVAL executions created before ``created_before``, ordered
+        by id, strictly after ``after`` (keyset paging), at most ``limit``."""
+        ...
+
+
 class ScheduleStore(Protocol):
     """Persistence of scheduled fires (ADR-015): one ``workflow_executions`` row per fire."""
 
@@ -175,5 +193,5 @@ class ApprovalStore(Protocol):
         ...
 
 
-class WorkerStore(ExecutionStore, ScheduleStore, ApprovalStore, Protocol):
+class WorkerStore(ExecutionStore, ScheduleStore, ApprovalStore, ReconcileStore, Protocol):
     """Everything the worker persists: executions, scheduled fires and approval requests."""

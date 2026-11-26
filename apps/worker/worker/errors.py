@@ -16,3 +16,9 @@ class NodeExecutionError(Exception):
 
 class ScheduleTargetError(Exception):
     """The workflow or version a schedule points at does not exist (it can never run)."""
+
+
+class TransientError(Exception):
+    """A handler failure that another attempt can fix (rate limit, upstream blip). Raise this, or
+    a builtin ``OSError`` (connection and timeout errors), to be retried; any other unclassified
+    exception is treated as a bug and fails the node without retrying."""
