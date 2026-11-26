@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     temporal_namespace: str = "default"
     task_queue: str = "agentflow-executions"
     execution_timeout_seconds: int = Field(default=24 * 3600, gt=0)  # whole-execution budget
+    # Scheduled runs (ADR-015): a fire that the worker picks up this long after its scheduled
+    # instant counts as late (worker down or backlogged) and the schedule's missed-run policy
+    # decides. Sized for ordinary queueing delay; AGENTFLOW_SCHEDULE_LATE_GRACE_SECONDS.
+    schedule_late_grace_seconds: int = Field(default=300, ge=0)
     # Real-time updates (ADR-016). EventSource cannot send an Authorization header, so a client
     # first trades its access token for a stream token that is valid for a few seconds.
     stream_token_ttl_seconds: int = Field(default=60, gt=0)

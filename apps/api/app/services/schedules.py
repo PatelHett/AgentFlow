@@ -18,6 +18,7 @@ from agentflow_execution import (
     MissedPolicy,
     ScheduleDefinition,
     ScheduleExistsError,
+    local_time_anomalies,
     next_runs,
 )
 from app.models import WorkflowSchedule
@@ -69,6 +70,7 @@ class ScheduleService:
         backend: ScheduleBackend,
         executions: ExecutionService,
         timeout_seconds: int,
+        late_grace_seconds: int,
     ) -> None:
         self._db = session
         self._scope = scope
@@ -76,6 +78,7 @@ class ScheduleService:
         self._backend = backend
         self._executions = executions
         self._timeout_seconds = timeout_seconds
+        self._late_grace_seconds = late_grace_seconds
         self._schedules = WorkflowScheduleRepository(session, scope)
         self._workflows = WorkflowRepository(session, scope)
         self._versions = WorkflowVersionRepository(session, scope)
@@ -95,19 +98,11 @@ class ScheduleService:
     def preview(self, schedule_id: uuid.UUID, count: int) -> PreviewResponse:
         require(self._scope, Permission.SCHEDULE_READ)
         row = self._load(schedule_id)
-        return PreviewResponse(
-            cron=row.cron,
-            timezone=row.timezone,
-            next_runs=self._next_runs(row.cron, row.timezone, count),
-        )
+        return self._preview_response(row.cron, row.timezone, count)
 
     def preview_candidate(self, body: PreviewRequest) -> PreviewResponse:
         require(self._scope, Permission.SCHEDULE_READ)
-        return PreviewResponse(
-            cron=body.cron,
-            timezone=body.timezone,
-            next_runs=self._next_runs(body.cron, body.timezone, body.count),
-        )
+        return self._preview_response(body.cron, body.timezone, body.count)
 
     def history(
         self, schedule_id: uuid.UUID, *, limit: int, offset: int
@@ -142,6 +137,7 @@ class ScheduleService:
             catchup_window_seconds=body.catchup_window_seconds,
             version_id=body.version_id,
             trigger_input=body.input,
+            late_grace_seconds=self._late_grace_seconds,
             timeout_seconds=self._timeout_seconds,
         )
         try:
@@ -276,6 +272,7 @@ class ScheduleService:
             catchup_window_seconds=row.catchup_window_seconds,
             version_id=row.workflow_version_id,
             trigger_input=row.input,
+            late_grace_seconds=self._late_grace_seconds,
             timeout_seconds=self._timeout_seconds,
         )
 
@@ -284,6 +281,20 @@ class ScheduleService:
         if row is None:
             raise NotFoundError("schedule")
         return row
+
+    def _preview_response(self, cron: str, timezone: str, count: int) -> PreviewResponse:
+        runs = self._next_runs(cron, timezone, count)
+        notes = [
+            (
+                f"{a.local:%Y-%m-%d %H:%M} does not exist in {timezone} (the clocks move forward): "
+                "the run is skipped that day and recorded as skipped in the history"
+                if a.kind == "skipped"
+                else f"{a.local:%Y-%m-%d %H:%M} happens twice in {timezone} (the clocks move "
+                "back): the schedule fires at both instants"
+            )
+            for a in local_time_anomalies(cron, timezone, after=self._clock(), until=runs[-1])
+        ]
+        return PreviewResponse(cron=cron, timezone=timezone, next_runs=runs, notes=notes)
 
     def _next_runs(self, cron: str, timezone: str, count: int) -> list[dt.datetime]:
         try:

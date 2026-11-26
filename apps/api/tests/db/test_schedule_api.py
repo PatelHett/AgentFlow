@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from agentflow_execution import ExecutionRequest, ScheduleDefinition, ScheduleExistsError
 from app.api.dependencies import get_execution_dispatcher, get_schedule_backend
+from app.core.config import Settings
 
 VALID_DEFINITION = {
     "schema_version": "1.0",
@@ -650,3 +651,51 @@ def test_a_member_of_one_organization_cannot_use_anothers_url_or_workflow(
     assert by_url.status_code == 404
     assert other_workflow.status_code == 404
     assert len(backend.schedules) == 1
+
+
+# --- daylight saving in the preview, lateness grace --------------------------------------------
+
+
+def preview(client: TestClient, tenant: Tenant, cron: str, timezone: str, count: int) -> Any:  # noqa: ANN401
+    response = client.post(
+        tenant.url("/preview"),
+        headers=tenant.viewer_headers,
+        json={"cron": cron, "timezone": timezone, "count": count},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_the_preview_says_how_daylight_saving_treats_the_schedule(
+    client: TestClient, alpha: Tenant
+) -> None:
+    # The test clock reads 2030-01-01. New York springs forward on 2030-03-10 and falls back on
+    # 2030-11-03.
+    spring = preview(client, alpha, "30 2 * 3 *", "America/New_York", 20)
+    fall = preview(client, alpha, "30 1 * 11 *", "America/New_York", 6)
+    plain = preview(client, alpha, "30 2 * 3 *", "UTC", 5)
+
+    assert any(
+        "2030-03-10 02:30" in n and "does not exist" in n and "skipped" in n
+        for n in spring["notes"]
+    )
+    assert any("2030-11-03 01:30" in n and "twice" in n and "both" in n for n in fall["notes"])
+    assert plain["notes"] == []
+    for body in (spring, fall, plain):
+        assert "skipped" in body["dst_policy"]
+        assert "both instants" in body["dst_policy"]
+
+
+def test_the_schedule_engine_gets_the_configured_lateness_grace(
+    client: TestClient,
+    alpha: Tenant,
+    backend: FakeScheduleBackend,
+    api_settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created_id(client, alpha, name="default-grace")
+    monkeypatch.setattr(api_settings, "schedule_late_grace_seconds", 900)
+    created_id(client, alpha, name="configured")
+
+    graces = {d.name: d.late_grace_seconds for d in backend.schedules.values()}
+    assert graces == {"default-grace": 300, "configured": 900}

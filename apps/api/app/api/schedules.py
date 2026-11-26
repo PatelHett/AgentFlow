@@ -39,7 +39,9 @@ def get_schedule_service(
 ) -> ScheduleService:
     timeout = settings.execution_timeout_seconds
     executions = ExecutionService(session, scope, clock, dispatcher, timeout)
-    return ScheduleService(session, scope, clock, backend, executions, timeout)
+    return ScheduleService(
+        session, scope, clock, backend, executions, timeout, settings.schedule_late_grace_seconds
+    )
 
 
 ServiceDep = Annotated[ScheduleService, Depends(get_schedule_service)]

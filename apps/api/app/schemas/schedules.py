@@ -8,6 +8,11 @@ from agentflow_execution import MissedPolicy
 
 NAME_PATTERN = r"^[a-z0-9][a-z0-9-]{0,39}$"
 DEFAULT_CATCHUP_WINDOW_SECONDS = 24 * 3600
+DST_POLICY = (
+    "Schedules run on their local wall clock. A local time that does not exist (clocks move "
+    "forward) is skipped for that day and recorded as skipped in the schedule's history; a "
+    "local time that happens twice (clocks move back) fires at both instants."
+)
 
 
 class ScheduleCreate(BaseModel):
@@ -59,3 +64,7 @@ class PreviewResponse(BaseModel):
     cron: str
     timezone: str
     next_runs: list[dt.datetime]
+    # How daylight saving treats this schedule (always stated), and what it does within the
+    # previewed runs: skipped (spring forward) and doubled (fall back) local times.
+    dst_policy: str = DST_POLICY
+    notes: list[str] = Field(default_factory=list)
