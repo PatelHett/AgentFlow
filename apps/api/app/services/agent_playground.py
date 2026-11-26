@@ -205,6 +205,8 @@ class PlaygroundService:
         row = self._agents.get(agent_id)
         if row is None:
             raise NotFoundError("agent")
+        if row.imported_unreviewed:  # ADR-030: imported Agents never run before a person publishes
+            raise UnprocessableError("an imported Agent must be reviewed and published first")
         settings = self._settings(row)
         try:  # ADR-023: the Agent's model fields -> RequestedProvider
             resolved = self._resolver.resolve_llm_provider(

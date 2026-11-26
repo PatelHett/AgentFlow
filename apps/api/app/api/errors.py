@@ -10,6 +10,7 @@ from app.services.agent_errors import (
     PlaygroundUnavailableError,
     PreconditionRequiredError,
 )
+from app.services.bundle_format import BundleError
 from app.services.errors import (
     ApprovalConflictError,
     AuthenticationError,
@@ -146,7 +147,22 @@ async def _agent_publish_refused(request: Request, exc: Exception) -> JSONRespon
     )
 
 
+async def _bundle_error(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, BundleError):
+        raise exc
+    # Codes, paths and counts only: an error never echoes Bundle content (ADR-030).
+    body: dict[str, object] = {
+        "detail": exc.detail,
+        "code": exc.code,
+        **exc.extra,
+        "issues": [i.model_dump(exclude_none=True) for i in exc.issues],
+    }
+    headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
+    return JSONResponse(body, status_code=exc.status_code, headers=headers)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(BundleError, _bundle_error)
     app.add_exception_handler(DraftConflictError, _draft_conflict)
     app.add_exception_handler(AgentInUseError, _agent_in_use)
     app.add_exception_handler(

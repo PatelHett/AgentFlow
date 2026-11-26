@@ -190,11 +190,19 @@ class AgentService:
 
     # -- publish ----------------------------------------------------------------------------
 
-    def publish(self, agent_id: uuid.UUID, change_note: str | None) -> AgentVersionResponse:
+    def publish(
+        self, agent_id: uuid.UUID, change_note: str | None, confirm_prompt_reviewed: bool = False
+    ) -> AgentVersionResponse:
         require(self._scope, Permission.AGENT_WRITE)
         row = self._lock(agent_id)
         if row.status != "active":
             raise ConflictError("an archived Agent cannot be published")
+        if row.imported_unreviewed and not confirm_prompt_reviewed:
+            # ADR-030: a foreign prompt is published only after a person confirms they read it
+            raise AgentPublishError(
+                "REVIEW_CONFIRMATION_REQUIRED",
+                "this Agent was imported: read its prompt and confirm before publishing",
+            )
         settings = _strict(row)
         self._check_publishable(settings)
         number = self._versions.latest_number(agent_id) + 1
@@ -205,6 +213,7 @@ class AgentService:
             published_by_id=self._scope.user_id,
             change_note=change_note,
         )
+        row.imported_unreviewed = False  # cleared only by this explicit, confirmed publish
         self._audit.record(
             "agent.published",
             "agent",
@@ -333,6 +342,8 @@ class AgentService:
             latest_version=self._versions.latest_number(row.id) or None,
             created_at=row.created_at,
             updated_at=row.updated_at,
+            imported_unreviewed=row.imported_unreviewed,
+            source=row.source,
         )
 
     @staticmethod

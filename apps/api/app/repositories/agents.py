@@ -70,6 +70,14 @@ class AgentVersionRepository(AppendOnlyRepository[AgentVersion]):
             or 0
         )
 
+    def latest(self, agent_id: uuid.UUID) -> AgentVersion | None:
+        return self.session.scalars(
+            self._scoped()
+            .where(AgentVersion.agent_id == agent_id)
+            .order_by(AgentVersion.version.desc())
+            .limit(1)
+        ).one_or_none()
+
     def by_number(self, agent_id: uuid.UUID, number: int) -> AgentVersion | None:
         return self.session.scalars(
             self._scoped().where(AgentVersion.agent_id == agent_id, AgentVersion.version == number)
@@ -94,6 +102,12 @@ class AgentVersionRepository(AppendOnlyRepository[AgentVersion]):
                 self._scoped().where(AgentVersion.id.in_(ids)).with_only_columns(AgentVersion.id)
             )
         )
+
+    def by_ids(self, ids: Sequence[uuid.UUID]) -> Sequence[AgentVersion]:
+        """These Agent Versions of this organization (ids of other organizations are absent)."""
+        if not ids:
+            return []
+        return self.session.scalars(self._scoped().where(AgentVersion.id.in_(ids))).all()
 
     def count(self, agent_id: uuid.UUID) -> int:
         return (

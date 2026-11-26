@@ -1,6 +1,6 @@
 # ADR-029: Workflow templates
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** Medium
 - **Depends on:** ADR-004, ADR-005, ADR-007, ADR-012, ADR-019, ADR-020, ADR-030
@@ -139,22 +139,22 @@ ADR-003 (scoping), ADR-004 (roles), ADR-005 (Workflow Versions), ADR-007 (valida
 
 ## Acceptance tests
 
-- [ ] Every built-in Template file passes the ADR-030 import validation in CI (schema, hash, limits, no unknown Tools).
-- [ ] Cloning creates a NEW Workflow, NEW Agents and NEW Agent Versions in the cloner's organization; no id equals one in the Template or another organization.
-- [ ] A clone never references another organization's Agents, Connections or memory (cross-organization fixture test).
-- [ ] After cloning, all Connections are unbound.
-- [ ] The clone report lists required Tools and which Grants are missing; a missing Grant does not block the clone, an unknown Tool does.
-- [ ] Updating a built-in Template (new `template_version`) does not change an existing clone.
-- [ ] Viewer cannot clone; Editor can; only Admin or Owner can publish or unpublish an organization Template.
-- [ ] Another organization's Template is a 404.
-- [ ] Saving a Template from a Workflow strips Connection ids and fails on a detectable secret.
-- [ ] Unpublishing or deleting an organization Template leaves existing clones intact.
-- [ ] A failing clone leaves no partial objects.
-- [ ] Cloning creates no Schedule and runs nothing.
-- [ ] Templates whose dependencies (ADR-019 to ADR-022) are not built are not listed.
-- [ ] Clone and Template actions appear in the audit log.
+- [x] Every built-in Template file passes the ADR-030 import validation in CI (schema, hash, limits, no unknown Tools).
+- [x] Cloning creates a NEW Workflow, NEW Agents and NEW Agent Versions in the cloner's organization; no id equals one in the Template or another organization.
+- [x] A clone never references another organization's Agents, Connections or memory (cross-organization fixture test).
+- [x] After cloning, all Connections are unbound.
+- [x] The clone report lists required Tools and which Grants are missing; a missing Grant does not block the clone, an unknown Tool does.
+- [x] Updating a built-in Template (new `template_version`) does not change an existing clone.
+- [x] Viewer cannot clone; Editor can; only Admin or Owner can publish or unpublish an organization Template.
+- [x] Another organization's Template is a 404.
+- [x] Saving a Template from a Workflow strips Connection ids and fails on a detectable secret.
+- [x] Unpublishing or deleting an organization Template leaves existing clones intact.
+- [x] A failing clone leaves no partial objects.
+- [x] Cloning creates no Schedule and runs nothing.
+- [x] Templates whose dependencies (ADR-019 to ADR-022) are not built are not listed.
+- [x] Clone and Template actions appear in the audit log.
 
-## Proposed details (not yet reviewed)
+## Proposed details (approved by the owner; adopted as written)
 
 - Repository location and file naming for built-in Templates, and the envelope fields (`slug`, `template_version`, `requires`, `needs_adrs`).
 - The rest of the first set beyond the two roadmap examples: Daily Mailbox Digest, Web Page Summary and Approved HTTP Request.
@@ -174,17 +174,35 @@ ADR-003 (scoping), ADR-004 (roles), ADR-005 (Workflow Versions), ADR-007 (valida
 
 ## Implementation notes
 
-_To be completed after implementation._
+Built after ADR-030 on the same branch (`adr/029-030-templates-bundles`, migration `0016`).
+
+- **Built-in files** `apps/api/app/builtin_templates/<slug>/<template_version>.json` (package data, so they ship in the API image). Envelope `{"template": {slug, template_version, title, description, requires, needs_adrs}, "bundle": <ADR-030 Bundle>}`; slug and version must match the path, each file at most 256 KiB. `app/services/template_catalog.py` loads them; `python -m app.services.template_catalog seal` recomputes the hashes after an edit (run `pnpm exec prettier --write apps/api/app/builtin_templates` afterwards). Shipped: Unread Message Summary, Daily Tech News, Daily Mailbox Digest, Web Page Summary and Approved HTTP Request, all at version 1. Agents: Summarizer and Filter (provider `openai`, model `gpt-4o-mini`, Approval mode, no Tools, prompts that say Message and web content is data).
+- **Listing**: a Template is listed only when every Tool in `requires.tools` is registered on this server (dependencies not built, not listed). The newest version of each slug is shown.
+- **Clone** `app/services/templates.py`: the ADR-030 `BundleChecker` (steps 4 to 7) with the cloner's context; one transaction creates the Agents (`source = 'built-in'` or `template:<id>`, not flagged), each with Agent Version 1 written directly (no publish-time Grant check; the run-time effective-tools check still applies), a Workflow with its `origin` JSON and Workflow Version 1 whose `agent.run` Nodes name only the new Versions. Connections stay unbound. Errors: `template_not_found`, `template_corrupt` (schema or hash failure), `clone_validation_failed` (for example `UNKNOWN_TOOL`), `clone_rate_limited` (30 per hour, counted from Workflows with a Template origin), `clone_failed` (rolled back). Name collisions: `X (copy)`, `X (copy 2)`.
+- **Clone report**: `required_tools` (registered, granted) and `items` of kind `tool_not_granted` and `connection_unbound`; warnings unchanged. A missing Grant or Connection never blocks (the validator's `MISSING_PERMISSION` and `MISSING_CREDENTIALS` are to-do items, as for imports).
+- **Organization Templates**: table `workflow_templates` (immutable apart from `published_at`, enforced by a trigger); created by Admin or Owner from a Workflow Version through the same `build_bundle` as export (`template_contains_secret` on a detectable secret, Connection ids stripped); 50 per organization (`template_limit_reached`); publish, unpublish and delete are Admin or Owner (`templates:manage`); a draft Template is invisible to Editors and Viewers (404), and another organization's Template is a 404.
+- **Origin and newer-version notice**: `GET /organizations/{o}/workflows/{w}/template-origin` returns the origin plus `newer_version_exists` and `latest_version`. Routes live in `app/api/templates.py`.
+- **UI** `apps/web/features/templates/TemplateGallery.tsx` (`/templates`): browse, choose a Project, clone with the report and a link to the editor; Admin and Owner see publish, unpublish, delete and "Save a workflow as a Template".
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Actual results on this branch:
+
+- `apps/api/tests/db/test_templates.py`: 19 tests (the first-set check, one parametrized import-validation test per shipped file, and one test per remaining acceptance item), written failing first (collection error on the missing routes), all passing. Every shipped file is imported through the real ADR-030 importer in that test, which is the CI check that a broken Template fails the build.
+- Component tests: `TemplateGallery.test.tsx` (5).
+- Playwright `e2e/templates.spec.ts`: clone a built-in Template as an Editor and open the clone in the editor: passed.
+- The migration drift test and the up/down round trip pass with revision `0016`; the remaining suites are as listed in ADR-030.
 
 ## Known limitations
 
-_To be completed after implementation._
+- No cross-organization sharing, signing or marketplace (by design in v1).
+- Editing an organization Template means saving a new one; there is no versioning of organization Templates.
+- The "newer version exists" notice is served by an endpoint; the editor does not display it yet.
+- `needs_adrs` is informational (the listing rule uses the registered Tools).
+- Clone Agents are created with Agent Version 1 directly, so a Tool the organization has not Granted is reported, not refused, until the Agent runs.
+- `Daily Tech News` and `Web Page Summary` run only where `web.search` and `web.fetch` are configured for the worker.
 
 ## Completion record
 
-- Commit hash: _pending_
-- Result: _READY / BLOCKED_
+- Commit hash: see the branch `adr/029-030-templates-bundles` (final hash in the hand-off report)
+- Result: READY (pending owner approval)

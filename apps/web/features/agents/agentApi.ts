@@ -35,6 +35,9 @@ export interface AgentDto {
   latest_version: number | null;
   created_at: string;
   updated_at: string;
+  /** ADR-030: "imported, review before running"; cleared by a confirmed publish. */
+  imported_unreviewed?: boolean;
+  source?: string | null;
 }
 
 export interface AgentVersionDto {
@@ -135,10 +138,18 @@ export const saveDraft = (
     body: JSON.stringify(settings),
   });
 
-export const publishAgent = (organizationId: string, agentId: string, changeNote: string | null) =>
+export const publishAgent = (
+  organizationId: string,
+  agentId: string,
+  changeNote: string | null,
+  confirmPromptReviewed = false,
+) =>
   call<AgentVersionDto>(`${base(organizationId)}/${agentId}/publish`, {
     method: "POST",
-    body: JSON.stringify({ change_note: changeNote }),
+    body: JSON.stringify({
+      change_note: changeNote,
+      ...(confirmPromptReviewed ? { confirm_prompt_reviewed: true } : {}),
+    }),
   });
 
 export const listVersions = (organizationId: string, agentId: string) =>

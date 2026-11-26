@@ -34,8 +34,8 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [026](ADR-026-memory-architecture.md) | Agent memory | 7 – Agent Platform | High | Implemented (pending approval) |
 | [027](ADR-027-evaluator-and-bounded-retries.md) | Evaluator and bounded retries | 7 – Agent Platform | Medium | Proposed |
 | [028](ADR-028-webhook-triggers.md) | Webhook triggers | 7 – Agent Platform | High | Implemented (pending approval) |
-| [029](ADR-029-workflow-templates.md) | Workflow templates | 7 – Agent Platform | Medium | Proposed |
-| [030](ADR-030-workflow-export-and-import.md) | Workflow export and import | 7 – Agent Platform | Medium | Proposed |
+| [029](ADR-029-workflow-templates.md) | Workflow templates | 7 – Agent Platform | Medium | Implemented (pending approval) |
+| [030](ADR-030-workflow-export-and-import.md) | Workflow export and import | 7 – Agent Platform | Medium | Implemented (pending approval) |
 | [031](ADR-031-untrusted-content-policy.md) | Untrusted-content policy | 7 – Agent Platform | Critical | Implemented (pending approval) |
 | [032](ADR-032-execution-timeline-and-inspector.md) | Execution timeline and inspector | 7 – Agent Platform | High | Implemented (pending approval) |
 

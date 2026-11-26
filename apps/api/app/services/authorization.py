@@ -37,6 +37,9 @@ class Permission(StrEnum):
     WEBHOOKS_MANAGE = "webhooks:manage"  # create, rotate, disable, enable, delete (admins up)
     MEMORY_READ = "memory:read"  # see org-wide and one's own entries, the setting (every role)
     MEMORY_MANAGE = "memory:manage"  # org switch, view and delete every entry (admins up, ADR-026)
+    WORKFLOW_EXPORT = "workflow:export"  # ADR-030: a Bundle holds prompts (editors and up)
+    TEMPLATES_READ = "templates:read"  # ADR-029: browse Templates (every role)
+    TEMPLATES_MANAGE = "templates:manage"  # ADR-029: create, publish, delete (admins up)
 
 
 _READ = {
@@ -51,6 +54,7 @@ _READ = {
     Permission.LLM_PROVIDERS_READ,
     Permission.WEBHOOKS_READ,
     Permission.MEMORY_READ,
+    Permission.TEMPLATES_READ,
 }
 _WRITE = _READ | {
     Permission.WORKFLOW_WRITE,
@@ -58,6 +62,7 @@ _WRITE = _READ | {
     Permission.SCHEDULE_WRITE,
     Permission.APPROVAL_READ,
     Permission.AGENT_WRITE,
+    Permission.WORKFLOW_EXPORT,
 }
 _ADMIN = _WRITE | {
     Permission.MEMBERS_MANAGE,
@@ -72,6 +77,7 @@ _ADMIN = _WRITE | {
     Permission.LLM_PROVIDERS_MANAGE,
     Permission.WEBHOOKS_MANAGE,
     Permission.MEMORY_MANAGE,
+    Permission.TEMPLATES_MANAGE,
 }
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

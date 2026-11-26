@@ -59,6 +59,7 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
   const [tools, setTools] = useState<ToolDto[]>([]);
   const [role, setRole] = useState("viewer");
   const [changeNote, setChangeNote] = useState("");
+  const [promptReviewed, setPromptReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -166,8 +167,13 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
   const onPublish = () =>
     act(async () => {
       if (dirty) await save();
-      const version = await publishAgent(organizationId, agent.id, changeNote.trim() || null);
+      const note = changeNote.trim() || null;
+      const version =
+        agent.imported_unreviewed === true
+          ? await publishAgent(organizationId, agent.id, note, promptReviewed)
+          : await publishAgent(organizationId, agent.id, note);
       setChangeNote("");
+      setPromptReviewed(false);
       setVersions(await listVersions(organizationId, agent.id));
       setAgent(await getAgent(organizationId, agent.id));
       setNotice(`Published version ${String(version.version)}.`);
@@ -435,6 +441,25 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
 
       {canWrite && (
         <section aria-label="Actions" className="space-y-3 border-t pt-4">
+          {agent.imported_unreviewed === true && (
+            <div role="alert" className="space-y-2 rounded-md border border-amber-500 p-3 text-sm">
+              <p className="font-medium">Imported, review before running</p>
+              <p>
+                This Agent came from an imported file. Its prompt was written by someone else and is
+                only data until you have read it. It cannot run until you publish it.
+              </p>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={promptReviewed}
+                  onChange={(event) => {
+                    setPromptReviewed(event.target.checked);
+                  }}
+                />
+                I have read this system prompt
+              </label>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="change-note">Change note (optional)</Label>
             <Input

@@ -21,7 +21,13 @@ from app.models.platform import (
 )
 from app.models.schedules import WorkflowSchedule
 from app.models.webhooks import Webhook, WebhookDelivery
-from app.models.workflows import Project, Workflow, WorkflowVersion
+from app.models.workflows import (
+    Project,
+    Workflow,
+    WorkflowImport,
+    WorkflowTemplate,
+    WorkflowVersion,
+)
 
 __all__ = [
     "AgentDefinition",
@@ -52,6 +58,8 @@ __all__ = [
     "WebhookDelivery",
     "Workflow",
     "WorkflowExecution",
+    "WorkflowImport",
     "WorkflowSchedule",
+    "WorkflowTemplate",
     "WorkflowVersion",
 ]

@@ -10,6 +10,7 @@ from app.api import (
     approvals,
     auth,
     billing,
+    bundles,
     executions,
     generation,
     health,
@@ -19,6 +20,7 @@ from app.api import (
     memory,
     organizations,
     schedules,
+    templates,
     tools,
     webhooks,
 )
@@ -67,7 +69,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             max_age=600,
         )
     app.add_middleware(RequestLogMiddleware)
-    app.add_middleware(BodyLimitMiddleware, max_bytes=settings.max_request_bytes)
+    app.add_middleware(
+        BodyLimitMiddleware,
+        max_bytes=settings.max_request_bytes,
+        typed_rejections=(("/imports", "bundle_too_large"),),
+    )
     app.add_middleware(SecurityHeadersMiddleware, hsts=settings.hsts_enabled)
     register_exception_handlers(app)
     app.middleware("http")(no_store_middleware)
@@ -86,6 +92,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(llm_providers.router)
     app.include_router(approvals.router)
     app.include_router(agents.router)
+    app.include_router(bundles.router)
+    app.include_router(templates.router)
     app.include_router(webhooks.org_router)
     app.include_router(webhooks.hooks_router)
     app.include_router(memory.router)

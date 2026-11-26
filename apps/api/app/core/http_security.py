@@ -50,17 +50,30 @@ class BodyLimitMiddleware:
     """Rejects bodies over ``max_bytes`` with 413: by Content-Length up front, and by counting
     streamed chunks (chunked uploads have no Content-Length)."""
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        max_bytes: int,
+        typed_rejections: tuple[tuple[str, str], ...] = (),
+    ) -> None:
         self.app = app
         self._max = max_bytes
+        # (path suffix, error code): an endpoint with its own typed 413 (ADR-030 Bundle import)
+        self._typed = typed_rejections
+
+    def _code(self, scope: Scope) -> str | None:
+        path = str(scope.get("path", ""))
+        return next((code for suffix, code in self._typed if path.endswith(suffix)), None)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        code = self._code(scope)
         declared = dict(scope["headers"]).get(b"content-length")
         if declared is not None and declared.isdigit() and int(declared) > self._max:
-            await self._reject(send)
+            await self._reject(send, code)
             return
 
         seen = 0
@@ -79,7 +92,7 @@ class BodyLimitMiddleware:
                     # (and, because frameworks wrap body errors, cannot reliably) answer itself.
                     rejected = True
                     if not started:
-                        await self._reject(send)
+                        await self._reject(send, code)
                     return {"type": "http.disconnect"}
             return message
 
@@ -93,8 +106,11 @@ class BodyLimitMiddleware:
         await self.app(scope, counting_receive, tracking_send)
 
     @staticmethod
-    async def _reject(send: Send) -> None:
-        body = json.dumps({"detail": "request body too large"}).encode()
+    async def _reject(send: Send, code: str | None = None) -> None:
+        payload = {"detail": "request body too large"}
+        if code is not None:
+            payload["code"] = code
+        body = json.dumps(payload).encode()
         await send(
             {
                 "type": "http.response.start",
