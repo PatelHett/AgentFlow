@@ -69,11 +69,15 @@ Process note: the unsupported-node, invalid-version and agent tests were written
 
 ## Known limitations
 
-- If Temporal terminates a workflow (execution-timeout backstop, manual terminate), no code runs and the database row can stay RUNNING; the API does not reconcile with Temporal.
+- Reconciliation of rows with terminated workflows is periodic (default every 5 minutes, after a 10 minute grace), so a row can stay RUNNING for up to that long after a terminate.
+- A dispatch whose outcome cannot be determined (the start timed out and Temporal cannot be asked either) leaves the row PENDING until reconciliation fails it as `WorkflowMissing` or the worker starts it.
+- Payloads are capped at 500 000 bytes per node output, per node's upstream outputs and for the final output; larger data must be stored elsewhere and referenced.
+- Workflow code changes must follow the versioning rule in docs/architecture/execution.md; the replay tests only cover the recorded histories.
 - The API does not validate the version up front: an invalid version yields a 201 and then a FAILED execution.
 - Time-skipping tests cannot skip time while an activity is in flight, so timeout tests use real 1-2 s timeouts.
 - No signal endpoint in the API and no approval semantics (ADR-014); WAITING_APPROVAL is never set yet. No tools (ADR-012), integrations (ADR-013), scheduling (ADR-015); trigger.schedule runs only as an entry node.
 - The OpenAI provider is created per `agent.llm` activity; no cost aggregation per execution yet.
+- Unclassified handler exceptions are not retried (only `TransientError`, `OSError` and retryable `NodeExecutionError`).
 - Retry backoff is constant (the schema only has `retry_backoff_seconds`), minimum 1 s.
 - Execution list endpoint is not implemented.
 
