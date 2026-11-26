@@ -1,6 +1,6 @@
 # ADR-023: Local LLM provider
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** High
 - **Depends on:** ADR-002, ADR-008, ADR-010, ADR-020
@@ -104,14 +104,24 @@ ADR-002 (compose), ADR-008 (provider interface, errors, retries), ADR-010 (runti
 ## Acceptance tests
 
 - [ ] `make up` does not start Ollama; the `local-llm` profile does, healthy, with no published port.
-- [ ] `OllamaProvider` passes the shared provider contract tests (complete, structured, stream) against a recorded-response fake; no model download in CI.
-- [ ] Provider selection order Agent, organization default, environment.
+- [x] `OllamaProvider` passes the shared provider contract tests (complete, structured, stream) against a recorded-response fake; no model download in CI.
+- [x] Provider selection order Agent, organization default, environment.
 - [ ] Publish rejects a tool-using Agent on a model without `tool_calling`; accepts one with it.
-- [ ] Model not pulled gives `LLMModelNotFoundError` with the documented command; no automatic download occurs (network-egress test).
-- [ ] Timeout, out-of-memory and malformed-output retry paths produce the typed errors above.
+- [x] Model not pulled gives `LLMModelNotFoundError` with the documented command; no automatic download occurs (network-egress test).
+- [x] Timeout, out-of-memory and malformed-output retry paths produce the typed errors above.
 - [ ] Estimated cost is zero and tokens are recorded; quotas count tokens.
 - [ ] With only this provider configured, a Mailbox-reading Workflow produces no outbound request beyond the compose network (egress test with network disabled).
-- [ ] Documentation states the quality limitation.
+- [x] Documentation states the quality limitation.
+
+Unticked on purpose: the compose profile is only verified as rendered configuration (nothing was started or pulled, so "healthy" is unproven); publish checks belong to ADR-020 (the resolver raises the typed errors, see integration points); the quota and network-disabled Mailbox egress checks need a live Ollama and were not run.
+
+Owner-extension criteria (all met, each with tests, see Test results):
+
+- [x] OpenAI-compatible provider passes the shared provider contract suite and its own tests (base URL, headers, JSON mode with one retry, streaming, retries, normalised errors, key secrecy).
+- [x] Provider settings API: Admin/Owner write, member list without secrets, cross-organization 404, write-only encrypted key, audit entries, test connection, presets, refusal without an encryption key.
+- [x] Resolution Agent, organization default, environment in the generator and the worker's agent executor, with capability flags and a typed error.
+- [x] UI page with component tests and a Playwright test.
+- [x] Migration `0013` (down revision `0010`) keeps the models-vs-migration drift test and the up/down round trip green.
 
 ## Proposed details (not yet reviewed)
 
@@ -126,17 +136,54 @@ ADR-002 (compose), ADR-008 (provider interface, errors, retries), ADR-010 (runti
 - GPU passthrough is not covered; CPU inference works but is slow.
 - Deferred roadmap items (no ADR): MCP, social-media, data-analysis, document, meeting and developer agents.
 
+## Addendum 2026-11-26: owner extension (router / free OpenAI-compatible key, configurable from the UI)
+
+Decided by the owner after this ADR was written. The owner will supply a Groq, OpenRouter or similar OpenAI-compatible key and wants it configurable from the UI. Added to scope:
+
+1. `OpenAICompatibleProvider` in `packages/llm` (configurable base URL, model, extra headers; complete, structured output with local validation and one retry, streaming, timeouts, retries, usage and cost where reported, normalised errors, key never in logs, reprs or errors).
+2. Organization-level provider settings: table `llm_provider_configs` (migration `0013`, down revision `0010`), API under `/organizations/{id}/llm-providers` (Admin/Owner write, any member lists without secrets, cross-organization 404, write-only key encrypted with the ADR-013 cipher and key id, audit entries, "test connection", Groq and OpenRouter presets). Saving a key with an empty `AGENTFLOW_ENCRYPTION_KEYS` is refused; `make env` generates one.
+3. Provider resolution through `resolve_llm_provider(organization, requested)`: Agent config, then organization default, then environment, with capability flags and a typed `LLMCapabilityError`.
+4. UI "Settings: LLM providers" (Admin/Owner): list, add, edit, delete, set default, test connection, write-only key field.
+
+The Ollama provider and compose profile stay in scope as code and configuration only: no Ollama image and no model was pulled for this work (owner decision); Ollama is tested against a fake HTTP server.
+
 ## Implementation notes
 
-_To be completed after implementation._
+- **Providers** (`packages/llm`): `openai_compatible.py` (plain httpx; JSON mode by default, `json_schema` mode optional; `structured_with_retry` in `structured.py` re-asks once with the schema and the validation message, never the raw output, and sums usage over attempts), `ollama_provider.py` (`/api/chat` only; `LLMModelNotFoundError` carries the manual pull command; out-of-memory messages map to `LLMResourceError`; cost always 0), `capabilities.py` (prefix registry; unknown model means no capabilities), `resolution.py` (`LLMProviderResolver` protocol, `LayeredProviderResolver`, `ProviderSpec`, `build_provider`). New env settings: `AGENTFLOW_LLM_PROVIDER` (`openai` default, `ollama`, `mock`), `AGENTFLOW_OLLAMA_BASE_URL`, `AGENTFLOW_OLLAMA_MODEL`, `AGENTFLOW_OLLAMA_TIMEOUT_SECONDS`.
+- **Settings API** (`apps/api`): model `LLMProviderConfig`, repository, `LLMProviderService`, router `app/api/llm_providers.py`, permissions `llm_providers:read` (every role) and `llm_providers:manage` (Admin, Owner). The schemas deliberately have no model-level validators, because FastAPI echoes the whole input of a failed model validator in its 422 body and that would include the key; cross-field rules live in the service.
+- **Consumers**: the generator's `get_llm_provider` dependency resolves per organization (organization default, then environment; a disabled provider is ignored). The worker's `agent.llm` handler resolves through `make_agent_handler(..., resolver=...)` using `worker/llm_wiring.py` (the worker repeats the small decrypting query because it may not import the API) and records `llm_provider` and `llm_model` in the step details. Tools that call a model still use the environment default (a tool factory has no organization).
+- **Compose**: service `ollama` under profile `local-llm` (pinned image tag `0.6.5`, internal network, no `ports`, volume `ollama_models`, `mem_limit` 8 GiB, health check `ollama list`); `make up-local-llm`, `make ollama-pull MODEL=...`. `make env` now also generates `AGENTFLOW_ENCRYPTION_KEYS`.
+- **UI**: `apps/web/features/llm-providers` and `app/settings/llm-providers`; the existing BFF proxy already allows `/organizations/...`, so no BFF change was needed.
+
+### Integration points for the parallel ADRs
+
+- **ADR-020 (Agent configuration and versioning):** the Agent Version's model fields map to `RequestedProvider(provider, model)`. Publish should call `resolver.resolve_llm_provider(organization_id, requested, needs=[Capability.TOOL_CALLING, ...])` and map `LLMCapabilityError` to `MODEL_MISSING_CAPABILITY` and `LLMConfigurationError` to `PROVIDER_NOT_CONFIGURED`; `ResolvedProvider.provider_name` and `.model` are what to snapshot on the Agent Version and Step. Today the worker reads `provider` and `model` from the `agent.llm` node config; ADR-020's `agent.run` handler should pass the same `RequestedProvider`. Presence of a local model ("not pulled") is only detected at run time (`LLMModelNotFoundError`); there is no publish-time reachability probe yet.
+- **ADR-019 / ADR-009 (node catalog, generator):** `GenerationService` still receives an `LLMProvider | None` from the dependency `get_llm_provider`; it is now organization-aware. The generator does not enforce capabilities (permission is checked first so configuration is not revealed to viewers); if ADR-019 wants that, call the resolver with `needs=[Capability.JSON_OUTPUT]` after `require(...)`.
+- **ADR-027 (Evaluator):** use the same resolver.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Actual results on the integration branch plus this work (shared dev Postgres on :5433, no network, no real key):
+
+- `uv run pytest` (whole repo, including DB, worker, Temporal and infrastructure tests): 1438 passed, 1 xfailed, 1 failed, 4 errors. The 4 errors were Postgres `too many clients already` (other agents share the server) and passed on rerun; the failure is `apps/worker/tests/scheduling/test_scheduled_trace_and_quota.py`, a timing test ("timed out waiting for two completed fires") that fails intermittently under load (machine load average about 22); a different test of that file failed on each rerun, 11 to 15 of 17 passing. It does not use the code changed here, but it was not proven green on this branch.
+- `uv run pytest apps/api -q` with a copied `.env` and no exported variables: 577 passed; 1 failed and 3 errors from the same connection limit, which pass when rerun (4 passed).
+- `packages/llm`: 106 tests (shared contract suite now runs against mock, OpenAI, OpenAI-compatible and Ollama).
+- `ruff check` and `ruff format --check`: clean. `mypy` (both runs of `make typecheck`) clean. `lint-imports`: 11 contracts kept. `pnpm lint`, `pnpm typecheck`, `pnpm test` (178), `pnpm check:cycles`, `pnpm --filter @agentflow/web build`: pass. Playwright (own API :8100, Next :3100, fake provider :8101): 6 passed (one earlier run failed on a cold Next compile of the existing editor test and passed on rerun).
+- Migration `0013`: the models-vs-migration drift test and the up/down round trip pass.
 
 ## Known limitations
 
-_To be completed after implementation._
+- No real provider call was made anywhere: Groq, OpenRouter and OpenAI were never contacted (no live credentials, by policy). All provider behaviour is verified against fake HTTP transports and a fake server, so real-service quirks (for example a router rejecting `response_format` or `stream_options`) are untested. If a router rejects JSON mode, the provider surfaces a normalised client error.
+- Ollama: no image and no model was pulled, so the compose service was only validated as rendered configuration (it was never started or health-checked), the pinned image tag `0.6.5` was not verified against the registry, and the Ollama wire handling follows the documented API and is tested against a fake only. Acceptance items needing a live Ollama (healthy profile, Mailbox workflow with the network disabled) are not met.
+- Publish-time checks (`MODEL_NOT_AVAILABLE`, `MODEL_MISSING_CAPABILITY`, `PROVIDER_NOT_CONFIGURED`) are not wired into any publish endpoint because Agent publishing is ADR-020; the resolver raises the typed errors and ADR-020 must map them.
+- Context-window truncation (75% rule, `context_truncated`), the model-present health endpoint and the one-inference-at-a-time queue are not implemented; the registry carries `context_window` only.
+- Quota counting of Ollama tokens relies on the existing step usage metering; it was not re-tested end to end for this provider.
+- The capability registry is a code list of model-name prefixes; an unknown router model has no capabilities (agents on it fail only if a capability is required). There is no UI to register capabilities.
+- Only the key's presence is shown in the UI (`key saved`); the last four characters are not stored or shown.
+- `make db-reencrypt` does not re-encrypt provider keys (see `docs/architecture/secrets.md`).
+- Base URLs are admin-supplied and the API makes the "test connection" request server-side; there is no private-address filter (Ollama legitimately lives on the internal network). Only Admins and Owners can set them.
+- The mock provider is refused in production but nothing else restricts the environment `AGENTFLOW_LLM_PROVIDER=mock`.
+- Tools that call a model (`email.summarize`) do not use organization providers yet.
 
 ## Completion record
 

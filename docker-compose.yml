@@ -195,7 +195,7 @@ services:
     volumes:
       - ollama_models:/root/.ollama
     healthcheck:
-      test: [CMD, ollama, list]  # asks the server's own API
+      test: [CMD, ollama, list] # asks the server's own API
       interval: 15s
       timeout: 10s
       retries: 5

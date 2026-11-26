@@ -73,12 +73,12 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export interface ProvidersApi {
-  list(organizationId: string): Promise<LlmProvider[]>;
-  presets(organizationId: string): Promise<ProviderPreset[]>;
-  create(organizationId: string, input: ProviderInput): Promise<LlmProvider>;
-  update(organizationId: string, id: string, changes: ProviderChanges): Promise<LlmProvider>;
-  remove(organizationId: string, id: string): Promise<void>;
-  test(organizationId: string, id: string): Promise<TestResult>;
+  list: (organizationId: string) => Promise<LlmProvider[]>;
+  presets: (organizationId: string) => Promise<ProviderPreset[]>;
+  create: (organizationId: string, input: ProviderInput) => Promise<LlmProvider>;
+  update: (organizationId: string, id: string, changes: ProviderChanges) => Promise<LlmProvider>;
+  remove: (organizationId: string, id: string) => Promise<void>;
+  test: (organizationId: string, id: string) => Promise<TestResult>;
 }
 
 const base = (organizationId: string) =>

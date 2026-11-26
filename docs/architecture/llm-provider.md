@@ -1,6 +1,6 @@
 # LLM provider abstraction (ADR-008)
 
-Shared uv workspace package `packages/llm` (import name `agentflow_llm`). Both `apps/api` (ADR-009 generator) and `apps/worker` (ADR-010 agent runtime) depend on it; neither imports the other. An import-linter contract forbids `agentflow_llm` from importing `app` or `worker`. The package is not wired into either app yet (no consumer exists before ADR-009/010).
+Shared uv workspace package `packages/llm` (import name `agentflow_llm`). Both `apps/api` (ADR-009 generator) and `apps/worker` (ADR-010 agent runtime) depend on it; neither imports the other. An import-linter contract forbids `agentflow_llm` from importing `app` or `worker`. The API (generator) and the worker (agent steps) use it through the resolver described below.
 
 ## Interface
 
@@ -85,11 +85,11 @@ Table `llm_provider_configs` (migration `0013`, tenant-scoped per ADR-003): name
 
 API under `/organizations/{id}/llm-providers`:
 
-| Method and path | Who | Notes |
-| --- | --- | --- |
-| `GET ""`, `GET /{id}`, `GET /presets` | any member | no secrets; `has_key` only; presets for Groq, OpenRouter, OpenAI, Ollama |
-| `POST ""`, `PATCH /{id}`, `DELETE /{id}` | Admin / Owner | audited (`llm_provider.create/update/delete`, never with the key) |
-| `POST /{id}/test` | Admin / Owner | one tiny completion; returns `{ok, model, latency_ms, error}`; the error never contains the key |
+| Method and path                          | Who           | Notes                                                                                           |
+| ---------------------------------------- | ------------- | ----------------------------------------------------------------------------------------------- |
+| `GET ""`, `GET /{id}`, `GET /presets`    | any member    | no secrets; `has_key` only; presets for Groq, OpenRouter, OpenAI, Ollama                        |
+| `POST ""`, `PATCH /{id}`, `DELETE /{id}` | Admin / Owner | audited (`llm_provider.create/update/delete`, never with the key)                               |
+| `POST /{id}/test`                        | Admin / Owner | one tiny completion; returns `{ok, model, latency_ms, error}`; the error never contains the key |
 
 The key is write-only: accepted on create and update, never returned or logged. Saving a key while `AGENTFLOW_ENCRYPTION_KEYS` is empty is refused with 503 and a message naming the variable; `make env` generates one into `.env`. Other organizations' rows are 404. Validation: http(s) base URL without credentials, model name `^[A-Za-z0-9._:/-]{1,100}$`, `openai_compatible` needs base URL and model, `mock` is refused in production, disabling the default clears the default.
 
