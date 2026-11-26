@@ -119,6 +119,12 @@ describe("backend proxy: which requests reach the API", () => {
     expect(upstreamCalls[0]?.init.headers).toMatchObject({ authorization: "Bearer access-1" });
   });
 
+  it("does not proxy an event stream (it would buffer forever): the stream route owns that path", async () => {
+    const stream = ["organizations", "o1", "executions", "e1", "stream"];
+    expect((await call("GET", stream)).status).toBe(404);
+    expect(upstreamCalls).toHaveLength(0);
+  });
+
   it("exports only GET, POST, PATCH and DELETE", () => {
     expect(Object.keys(route).sort()).toEqual(["DELETE", "GET", "PATCH", "POST"]);
   });

@@ -103,6 +103,10 @@ Tokens are never visible to page JavaScript, never in URLs and never in `localSt
   back to comparing with the Host header, which a client can influence: set it in production.
 - The upstream URL comes from the server-only `API_URL` variable (default `http://localhost:8000`).
 
+## Execution routes (ADR-032)
+
+The web app also has read-only Execution screens (details in `observability.md`): `/executions/{organizationId}` (list, filters, "Load more") and `/executions/{organizationId}/{executionId}` (header, Timeline, inspector), linked from the workflows page. They live in `features/executions` (pure `model/` separate from `components/`, as the editor does) and call the API only through the BFF. Two BFF additions: the buffering proxy refuses event streams, and `app/api/stream/...` streams them with the bearer header taken from the session cookie. Nothing on these screens starts, approves or changes anything; the editor's Test button stays disabled.
+
 ## Keyboard and accessibility
 
 Ctrl/Cmd+S save, Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redo, Delete or Backspace remove the

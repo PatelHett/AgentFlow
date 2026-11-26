@@ -68,6 +68,11 @@ export default function WorkflowsPage() {
           <Link href="/settings/llm-providers" className="underline">
             Settings: LLM providers
           </Link>
+          {organizationId && (
+            <Link href={`/executions/${organizationId}`} className="underline">
+              Execution history
+            </Link>
+          )}
         </nav>
         <Button
           variant="outline"

@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -33,13 +34,16 @@ from app.schemas.executions import (
     ExecutionCreate,
     ExecutionPage,
     ExecutionResponse,
+    PayloadResponse,
     StepPage,
     StepResponse,
+    StepSummary,
+    ToolCallRecord,
     UsageSummary,
 )
 from app.services.auth import Clock
 from app.services.authorization import Permission, require
-from app.services.errors import ConflictError, DispatchError, NotFoundError
+from app.services.errors import ConflictError, DispatchError, NotFoundError, PayloadTooLargeError
 from app.services.pagination import (
     decode_seq_cursor,
     decode_time_cursor,
@@ -47,6 +51,11 @@ from app.services.pagination import (
     encode_time_cursor,
 )
 from app.services.quotas import QuotaService
+
+PAYLOAD_CAP_BYTES = 64 * 1024  # larger payloads are previewed in step views (ADR-032)
+MAX_FULL_PAYLOAD_BYTES = 8 * 1024 * 1024  # the most one lazy "full content" fetch will serve
+SUMMARY_STEP_LIMIT = 1000  # the ADR-024 Step ceiling: a summary never lists more
+PLAYGROUND_TRIGGER = "playground"  # the trigger_type value ADR-020 adds
 
 TERMINAL = {ExecutionStatus.COMPLETED, ExecutionStatus.FAILED, ExecutionStatus.CANCELLED}
 
@@ -265,6 +274,32 @@ class ExecutionService:
         require(self._scope, Permission.EXECUTION_READ)
         return self._response(self._load(execution_id), with_steps=True)
 
+    def get_step(self, execution_id: uuid.UUID, step_id: uuid.UUID) -> StepResponse:
+        require(self._scope, Permission.EXECUTION_READ)
+        return _step_response(self._load_step(execution_id, step_id))
+
+    def get_step_payload(
+        self, execution_id: uuid.UUID, step_id: uuid.UUID, part: str
+    ) -> PayloadResponse:
+        """The full redacted content of one payload, for the UI's "Show full content"."""
+        require(self._scope, Permission.EXECUTION_READ)
+        step = self._load_step(execution_id, step_id)
+        value = {"input": step.input, "output": step.output, "error": step.error}[part]
+        if value is None:
+            return PayloadResponse(part=part, bytes=0, data=None)
+        data = redact(value)
+        size = _json_bytes(data)
+        if size > MAX_FULL_PAYLOAD_BYTES:
+            raise PayloadTooLargeError(f"the {part} is too large to return ({size} bytes)")
+        return PayloadResponse(part=part, bytes=size, data=data)
+
+    def _load_step(self, execution_id: uuid.UUID, step_id: uuid.UUID) -> ExecutionStep:
+        self._load(execution_id)
+        step = self._steps.get(step_id)
+        if step is None or step.execution_id != execution_id:
+            raise NotFoundError("execution")  # the same answer as a missing execution
+        return step
+
     def cancel(self, execution_id: uuid.UUID) -> ExecutionResponse:
         require(self._scope, Permission.EXECUTION_RUN)
         row = self._load(execution_id)
@@ -389,9 +424,17 @@ class ExecutionService:
         with_steps: bool = False,
         usage: UsageSummary | None = None,
     ) -> ExecutionResponse:
-        steps = list(self._steps.list_for_execution(row.id)) if with_steps else []
+        summaries: list[StepSummary] = []
+        last_seq: int | None = None
+        total: int | None = None
         if with_steps:
-            usage = _sum_usage([u for s in steps if (u := _step_usage(s.details)) is not None])
+            # The watermark is read BEFORE the steps: every event at or below it is reflected in
+            # them, so a client resumes its stream from it without missing anything.
+            last_seq = self._events.last_seq(row.id)
+            total = self._steps.count_for_execution(row.id)
+            rows = self._steps.summaries_for_execution(row.id, limit=SUMMARY_STEP_LIMIT)
+            summaries = [_step_summary(s, i, o, lite) for s, i, o, lite in rows]
+            usage = _sum_usage([u for s in summaries if (u := s.usage) is not None])
         error = redact(row.error) if row.error is not None else None
         return ExecutionResponse(
             id=row.id,
@@ -414,7 +457,10 @@ class ExecutionService:
             schedule_id=row.schedule_id,
             scheduled_for=row.scheduled_for,
             webhook_id=row.webhook_id,
-            steps=[_step_response(s) for s in steps],
+            steps=summaries,
+            steps_total=total,
+            last_event_seq=last_seq,
+            playground=row.trigger_type == PLAYGROUND_TRIGGER,
         )
 
 
@@ -480,26 +526,103 @@ def _sum_usage(parts: Sequence[UsageSummary]) -> UsageSummary:
     )
 
 
-def _step_response(s: ExecutionStep) -> StepResponse:
+def _json_bytes(value: Any) -> int:  # noqa: ANN401 - JSON value
+    return len(json.dumps(value, ensure_ascii=False).encode())
+
+
+def _preview(value: Any) -> str:  # noqa: ANN401 - JSON value
+    """The first 64 KiB of the JSON text, cut on a UTF-8 character boundary."""
+    raw = json.dumps(value, ensure_ascii=False).encode()[:PAYLOAD_CAP_BYTES]
+    return raw.decode(errors="ignore")
+
+
+def _opt_int(value: Any) -> int | None:  # noqa: ANN401 - JSON value
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _opt_str(value: Any) -> str | None:  # noqa: ANN401 - JSON value
+    return value if isinstance(value, str) and value else None
+
+
+def _opt_uuid(value: Any) -> uuid.UUID | None:  # noqa: ANN401 - JSON value
+    try:
+        return uuid.UUID(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
+def _step_summary(
+    s: ExecutionStep, input_bytes: int | None, output_bytes: int | None, lite: Mapping[str, Any]
+) -> StepSummary:
     error = redact(s.error) if s.error is not None else None
-    details = s.details or {}
-    ids = details.get("llm_correlation_ids")
-    trace = details.get("trace_id")
-    return StepResponse(
+    ids = lite.get("llm_correlation_ids")
+    return StepSummary(
         id=s.id,
         node_id=s.node_id,
         attempt=s.attempt,
         status=s.status,
-        input=redact(s.input) if s.input is not None else None,
-        output=redact(s.output) if s.output is not None else None,
         error=error,
         failure_reason=_failure_reason(error),
         started_at=s.started_at,
         finished_at=s.finished_at,
         duration_ms=_duration_ms(s.started_at, s.finished_at),
-        usage=_step_usage(s.details),
+        usage=_step_usage(lite),
         llm_correlation_ids=[str(i) for i in ids] if isinstance(ids, list) else [],
-        trace_id=str(trace) if trace else None,
+        trace_id=_opt_str(lite.get("trace_id")),
+        input_bytes=input_bytes,
+        output_bytes=output_bytes,
+        model=_opt_str(lite.get("model")),
+        skip_reason=_opt_str(lite.get("skip_reason")),
+        parent_step_id=_opt_uuid(lite.get("parent_step_id")),
+        iteration_index=_opt_int(lite.get("iteration_index")),
+        iteration_total=_opt_int(lite.get("iteration_total")),
+        tool_call_count=_opt_int(lite.get("tool_call_count")) or 0,
+        would_have_called=lite.get("would_have_called") is True,
+    )
+
+
+def _tool_calls(details: Mapping[str, Any]) -> list[ToolCallRecord]:
+    calls = details.get("tool_calls")
+    records: list[ToolCallRecord] = []
+    for call in calls if isinstance(calls, list) else []:
+        if not isinstance(call, dict) or not isinstance(call.get("name"), str):
+            continue
+        records.append(
+            ToolCallRecord(
+                name=call["name"],
+                arguments=redact(call.get("arguments")),
+                result=redact(call.get("result")),
+                error=redact(call.get("error")),
+                duration_ms=_opt_int(call.get("duration_ms")),
+                would_have_called=call.get("would_have_called") is True,
+                approval_state=_opt_str(call.get("approval_state")),
+            )
+        )
+    return records
+
+
+def _step_response(s: ExecutionStep) -> StepResponse:
+    details = s.details or {}
+    inp = redact(s.input) if s.input is not None else None
+    out = redact(s.output) if s.output is not None else None
+    in_bytes = None if inp is None else _json_bytes(inp)
+    out_bytes = None if out is None else _json_bytes(out)
+    lite = {**details, "tool_call_count": len(details.get("tool_calls") or [])}
+    base = _step_summary(s, in_bytes, out_bytes, lite)
+    snapshot = details.get("settings_snapshot")
+    return StepResponse(
+        **base.model_dump(),
+        input=inp if in_bytes is not None and in_bytes <= PAYLOAD_CAP_BYTES else None,
+        output=out if out_bytes is not None and out_bytes <= PAYLOAD_CAP_BYTES else None,
+        input_preview=_preview(inp)
+        if in_bytes is not None and in_bytes > PAYLOAD_CAP_BYTES
+        else None,
+        output_preview=(
+            _preview(out) if out_bytes is not None and out_bytes > PAYLOAD_CAP_BYTES else None
+        ),
+        tool_calls=_tool_calls(details),
+        agent_version_id=_opt_str(details.get("agent_version_id")),
+        settings_snapshot=redact(snapshot) if isinstance(snapshot, dict) else None,
     )
 
 
