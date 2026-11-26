@@ -50,6 +50,20 @@ from agentflow_tools.spec import (
     ToolUsage,
 )
 from agentflow_tools.testing import MockTool, mock_tool
+from agentflow_tools.web_fetch import (
+    FetchBlocked,
+    FetchDnsError,
+    FetchHttpError,
+    FetchLimitExceeded,
+    FetchRedirectError,
+    FetchTimeout,
+    FetchTooLarge,
+    FetchUnsupportedContent,
+    WebFetchLimiter,
+    WebFetchOutput,
+    WebFetchPolicy,
+    web_fetch_tool,
+)
 
 __all__ = [
     "MAX_APPROVAL_ARGUMENT_BYTES",
@@ -67,6 +81,14 @@ __all__ = [
     "ConnectionResolver",
     "ConnectionUnavailableError",
     "DuplicateToolError",
+    "FetchBlocked",
+    "FetchDnsError",
+    "FetchHttpError",
+    "FetchLimitExceeded",
+    "FetchRedirectError",
+    "FetchTimeout",
+    "FetchTooLarge",
+    "FetchUnsupportedContent",
     "IdempotencyConflictError",
     "IdempotencyStore",
     "InMemoryAuditSink",
@@ -98,10 +120,14 @@ __all__ = [
     "ToolTimeoutError",
     "ToolUsage",
     "UnknownToolError",
+    "WebFetchLimiter",
+    "WebFetchOutput",
+    "WebFetchPolicy",
     "arguments_digest",
     "default_tool_registry",
     "arguments_digest",
     "mock_tool",
     "redact",
     "redact_text",
+    "web_fetch_tool",
 ]

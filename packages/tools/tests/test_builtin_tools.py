@@ -19,6 +19,7 @@ def test_the_initial_tool_set_is_registered() -> None:
 
     assert set(BUILTIN_TOOL_NAMES) == {
         "http.request",
+        "web.fetch",
         "text.transform",
         "json.extract",
         "email.search",

@@ -31,6 +31,7 @@ class HttpPolicy:
     """Trusted configuration of the HTTP tool. The default allows no destination at all."""
 
     allowed_hosts: frozenset[str] = frozenset()  # exact names or "*.suffix" wildcards
+    allow_any_public_host: bool = False  # web.fetch (ADR-022): any host, every address still checked
     allowed_schemes: frozenset[str] = frozenset({"https"})
     allowed_ports: frozenset[int] = frozenset({80, 443})
     max_redirects: int = 3
@@ -117,7 +118,7 @@ async def validate_destination(url: str, policy: HttpPolicy, resolver: Resolver)
     literal = _literal_ip(host)
     if literal is not None and is_blocked_address(literal):
         raise ToolPermissionError("destination address is not allowed")
-    if not host_allowed(host, policy.allowed_hosts):
+    if not policy.allow_any_public_host and not host_allowed(host, policy.allowed_hosts):
         raise ToolPermissionError(f"host {host!r} is not on the allow-list")
     if literal is not None:
         addresses = [literal]
