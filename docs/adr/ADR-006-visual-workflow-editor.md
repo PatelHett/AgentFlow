@@ -56,7 +56,7 @@ Full design in [docs/architecture/editor.md](../architecture/editor.md). Summary
 
 - **Stack:** `@xyflow/react` 13.0.3, Tailwind CSS 4.3.5, shadcn/ui-style components (Radix primitives, class-variance-authority, tailwind-merge, lucide-react; copied into `apps/web/components/ui`, all versions exact), `@dagrejs/dagre` 3.1.4 for auto-layout, `@playwright/test` 1.65.1.
 - **State:** pure editor model (`features/editor/model`). `document` (canonical ADR-005 graph, undo/redo, saved snapshot) is separate from `view` (viewport, selection). Positions are in the document because the schema stores them in `metadata.position`.
-- **Contracts:** `catalog.ts` holds typed ports per node type; `checkConnection` enforces unknown/self/trigger-target/handle/duplicate/cycle/port-type rules and is also React Flow's `isValidConnection`.
+- **Contracts:** ports per node type come from the canonical `workflow_schema.ports` table (generated into `port-contracts.ts`, shared with the generator); `checkConnection` enforces unknown/self/trigger-target/handle/duplicate/cycle rules and the declared-port type rule (source output vs target input, regardless of names) and is also React Flow's `isValidConnection`.
 - **Persistence:** `POST/GET /organizations/{org}/workflows/{id}/versions[/latest|/{n}]` and `POST .../validate` (completes the HTTP part of ADR-007). Editor+ writes, Viewer reads, org-scoped, audited. No migration. Save and Publish both create a new immutable version; Publish first requires a clean server validation.
 - **Auth:** the Next.js BFF keeps tokens in httpOnly SameSite=Strict cookies scoped to `/api`, and proxies a path allowlist to FastAPI with the bearer header (no CORS, no tokens in JS/URLs/localStorage). Login sends only an email; the dev credential `dev:<email>` is built server-side.
 - **No execution:** Test is `aria-disabled` with an explanation (ADR-011 provides the execution API). The frontend contains no execution code.
@@ -79,11 +79,12 @@ Red-first was shown for each slice (missing module or function before implementa
 ## Known limitations
 
 - Config edits create one undo step per keystroke (no coalescing).
+- **Publish equals Save (deferred, by design).** The Publish button saves the same immutable version as Save, after a clean server validation. Workflows have no draft state (see GLOSSARY): there is no draft/published column, so "published" is not marked anywhere and nothing distinguishes a published version from a saved one. Not fixed here on purpose.
 - There is no draft/published status in the database (no migration allowed): every save is a new version, and "published" is not marked. There is no optimistic concurrency: two editors saving create sequential versions, last one wins in the editor.
 - The validate endpoint uses an empty `ValidationContext` (no connection API yet), so `connection_id` references report `MISSING_CREDENTIALS`; the connection field is a free-text id, not a picker.
 - The seeded demo workflow ("Email Assistant") stores a pre-ADR-005 definition; the editor refuses to open it with an explanatory error instead of repairing it.
 - Only the dev identity provider exists; `/workflows` uses the user's first organization (no org switcher). Cookies are `Secure` only in production builds (`COOKIE_SECURE` overrides), so a plain-http production deployment needs that variable.
-- The BFF route handlers are covered only by the end-to-end test, not by unit tests (no extra seam was agreed). Playwright runs against `next dev`, is not part of `make check` or CI, and the canvas itself (React Flow) is exercised only in the browser, not in jsdom.
+- The BFF refresh guard is per server process (in-memory): with several web replicas two replicas can still refresh the same token concurrently; production needs sticky sessions or a shared store. `PUBLIC_ORIGIN` must be set in production for the origin check to be anchored to the configured site. Playwright runs against `next dev`, is not part of `make check` or CI, and the canvas itself (React Flow) is exercised only in the browser, not in jsdom.
 - Accessibility was built in (roles, labels, keyboard) but not audited with an automated tool. No dark mode, no mobile layout, no multi-node selection UI beyond React Flow defaults (delete acts on the single selected node or edge).
 - Auto-layout assumes a fixed node size.
 - `pnpm-workspace.yaml` needed `minimumReleaseAgeExclude` entries for three very recent packages.

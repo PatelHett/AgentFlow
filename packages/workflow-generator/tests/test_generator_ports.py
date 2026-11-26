@@ -18,9 +18,7 @@ from workflow_generator.evaluation.dataset import DATASET
 from workflow_schema import PortField
 from workflow_schema.ports import port_contract
 
-FIXTURES = (
-    Path(__file__).resolve().parents[2] / "workflow-schema" / "fixtures" / "generated"
-)
+FIXTURES = Path(__file__).resolve().parents[2] / "workflow-schema" / "fixtures" / "generated"
 
 
 @pytest.fixture

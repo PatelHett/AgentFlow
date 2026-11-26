@@ -100,7 +100,7 @@ def render_port_contracts_ts() -> str:
     for node_type, contract in PORT_CONTRACTS.items():
         lines.append(
             f'  "{node_type}": {{ inputs: {_ts_ports(contract, "inputs")}, '
-            f'outputs: {_ts_ports(contract, "outputs")} }},'
+            f"outputs: {_ts_ports(contract, 'outputs')} }},"
         )
     lines += ["} as const satisfies Record<string, PortContract>;", ""]
     return "\n".join(lines)

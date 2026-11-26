@@ -47,7 +47,7 @@ each), `warnings` (`unsupported_integration`, `unsupported_operation`, `assumpti
 `clarification_questions`, `validation` (`ValidationReport`). The graph is a mapping, not a
 `WorkflowGraph`, so a graph with a cycle or missing trigger is still returned with its report.
 
-Assembled by the generator, never by the model: node category, ports (`payload`), execution
+Assembled by the generator, never by the model: node category, ports (the canonical contract of `workflow_schema.ports`), execution
 defaults, edge ids (`edge-N`) and layout (columns by longest path, 280 x 140 grid).
 
 Warnings come from the model, plus a deterministic backstop that matches a small keyword list

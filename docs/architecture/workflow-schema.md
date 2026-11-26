@@ -10,7 +10,7 @@ packages/workflow-schema/schema/workflow.schema.json      <- committed JSON Sche
 packages/workflow-schema/src/generated/workflow.ts        <- committed TypeScript types
 ```
 
-Run `make schema` after changing the models. Stale artifacts fail pytest and vitest.
+Run `make schema` after changing the models or `workflow_schema/ports.py` (the canonical port contract per node type, also rendered to `src/generated/port-contracts.ts`). Stale artifacts fail pytest and vitest.
 
 ## Shape
 
