@@ -1,9 +1,12 @@
 from agentflow_llm.errors import (
+    LLMCapabilityError,
     LLMClientError,
     LLMConfigurationError,
     LLMError,
     LLMInvalidResponseError,
+    LLMModelNotFoundError,
     LLMRateLimitError,
+    LLMResourceError,
     LLMServerError,
     LLMStructuredOutputError,
     LLMTimeoutError,
@@ -18,17 +21,21 @@ from agentflow_llm.models import (
     StructuredResponse,
     Usage,
 )
+from agentflow_llm.ollama_provider import OllamaConfig, OllamaProvider
 from agentflow_llm.openai_compatible import OpenAICompatibleConfig, OpenAICompatibleProvider
 from agentflow_llm.openai_provider import OpenAIProvider
 from agentflow_llm.provider import LLMProvider
 from agentflow_llm.settings import OpenAISettings
 
 __all__ = [
+    "LLMCapabilityError",
     "LLMClientError",
     "LLMConfigurationError",
     "LLMError",
     "LLMInvalidResponseError",
+    "LLMModelNotFoundError",
     "LLMRateLimitError",
+    "LLMResourceError",
     "LLMServerError",
     "LLMStructuredOutputError",
     "LLMTimeoutError",
@@ -40,6 +47,8 @@ __all__ = [
     "LLMResponse",
     "Message",
     "MockProvider",
+    "OllamaConfig",
+    "OllamaProvider",
     "OpenAICompatibleConfig",
     "OpenAICompatibleProvider",
     "OpenAIProvider",
