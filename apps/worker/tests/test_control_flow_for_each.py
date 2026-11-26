@@ -193,9 +193,7 @@ async def test_fail_fast_stops_the_remaining_items_and_fails_the_execution(
 async def test_fail_fast_cancels_the_iterations_that_are_still_running(harness: Harness) -> None:
     handler = Items(delays={0: 5.0, 1: 5.0, 2: 0.2}, fail_on=2)
     harness.registry.register("action.transform", handler)
-    request = harness.request(
-        run_graph(loop(concurrency=3)), trigger_input={"items": [0, 1, 2, 3]}
-    )
+    request = harness.request(run_graph(loop(concurrency=3)), trigger_input={"items": [0, 1, 2, 3]})
     handle = await harness.start(request)
 
     with pytest.raises(WorkflowFailureError):

@@ -63,7 +63,10 @@ function Flow(props: CanvasProps) {
         target: edge.target,
         sourceHandle: edge.source_handle ?? null,
         selected: edge.id === selectedEdgeId,
-        label: edge.source_handle ?? undefined,
+        label:
+          edge.optional === true
+            ? `${edge.source_handle ?? ""} (optional)`.trim()
+            : (edge.source_handle ?? undefined),
       })),
     [graph.edges, selectedEdgeId],
   );

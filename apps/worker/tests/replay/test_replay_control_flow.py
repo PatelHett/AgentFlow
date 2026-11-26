@@ -1,9 +1,9 @@
 """ADR-024: deterministic scheduling. Histories of Branch, Join and For-Each executions replay on
 the current workflow, and two runs of the same plan issue the same command sequence.
 
-Histories named ``adr024-*.json`` in ``histories/`` were recorded by ``record_histories`` below
-(``RECORD_HISTORIES=1 uv run pytest apps/worker/tests/replay/test_replay_control_flow.py -k record``)
-and are replayed by ``test_replay.py`` together with all the older ones.
+Histories named ``adr024-*.json`` in ``histories/`` were recorded by ``test_record_histories``
+(``RECORD_HISTORIES=1 uv run pytest <this file> -k test_record``) and are replayed by
+``test_replay.py`` together with all the older ones.
 """
 
 import json

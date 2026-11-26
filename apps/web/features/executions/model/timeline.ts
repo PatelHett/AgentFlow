@@ -6,12 +6,14 @@
  * The authoritative summary (`reconcile`) carries the highest `seq` it reflects; events at or below
  * that are already in it.
  *
- * Extension points for ADR-024 (Branch, Join, For-Each), the data model already carries them:
- * `parent_step_id` nests Steps, `iteration_index`/`iteration_total` order and count iterations,
- * rows expose `childStats` and `parallelGroup`. What remains is rendering by node type (a Join's
- * policy and incoming paths) in `TimelineRow` consumers; see docs/architecture/observability.md.
+ * ADR-024 structure: the worker writes `parent_step_id` (the For-Each Step), `iteration_index` and
+ * `iteration_total` on body Steps, `branch` on a Branch, `join` (policy and path outcomes) on a Join
+ * and `for_each` (count, failed) on a For-Each. `buildRows` nests, orders and groups them
+ * (`childStats`, `parallelGroup`); `Timeline.tsx` and the Inspector render them.
  */
 import {
+  parseForEach,
+  parseJoin,
   parseUsage,
   type ExecutionDetail,
   type ExecutionEvent,
@@ -88,6 +90,9 @@ function placeholder(event: ExecutionEvent, node: string, attempt: number): Step
       parent_step_id: null,
       iteration_index: null,
       iteration_total: null,
+      branch: null,
+      join: null,
+      for_each: null,
       tool_call_count: 0,
       would_have_called: false,
     },
@@ -158,6 +163,9 @@ function applyStepEvent(record: StepRecord, event: ExecutionEvent): StepRecord {
       failure_reason: message(error),
       skip_reason: typeof data["skip_reason"] === "string" ? data["skip_reason"] : info.skip_reason,
       model: typeof data["model"] === "string" ? data["model"] : info.model,
+      branch: typeof data["branch"] === "string" ? data["branch"] : info.branch,
+      join: parseJoin(data["join"]) ?? info.join,
+      for_each: parseForEach(data["for_each"]) ?? info.for_each,
       usage: parseUsage(data["usage"]) ?? info.usage,
     };
   }
@@ -256,6 +264,9 @@ export function reconcile(state: TimelineState, detail: ExecutionDetail): Timeli
         finished_at,
         duration_ms,
         skip_reason,
+        branch,
+        join,
+        for_each,
       } = existing.info;
       steps.set(key, {
         ...existing,
@@ -269,6 +280,9 @@ export function reconcile(state: TimelineState, detail: ExecutionDetail): Timeli
           finished_at,
           duration_ms,
           skip_reason,
+          branch: branch ?? info.branch,
+          join: join ?? info.join,
+          for_each: for_each ?? info.for_each,
         },
         baseSeq: watermark,
         index,

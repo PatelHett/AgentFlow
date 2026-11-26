@@ -93,7 +93,13 @@ async def test_the_first_true_case_is_chosen_and_the_other_paths_are_skipped(
     harness: Harness,
 ) -> None:
     definition = graph(
-        [trigger(), cases(("big", "input.n > 5"), ("mid", "input.n > 2")), tf("a"), tf("b"), tf("c")],
+        [
+            trigger(),
+            cases(("big", "input.n > 5"), ("mid", "input.n > 2")),
+            tf("a"),
+            tf("b"),
+            tf("c"),
+        ],
         [
             edge("start", "br"),
             edge("br", "a", "big"),

@@ -34,6 +34,9 @@ from app.schemas.executions import (
     ExecutionCreate,
     ExecutionPage,
     ExecutionResponse,
+    ForEachSummary,
+    JoinInput,
+    JoinSummary,
     PayloadResponse,
     StepPage,
     StepResponse,
@@ -576,8 +579,32 @@ def _step_summary(
         parent_step_id=_opt_uuid(lite.get("parent_step_id")),
         iteration_index=_opt_int(lite.get("iteration_index")),
         iteration_total=_opt_int(lite.get("iteration_total")),
+        branch=_opt_str(lite.get("branch")),
+        join=_join_summary(lite.get("join")),
+        for_each=_for_each_summary(lite.get("for_each")),
         tool_call_count=_opt_int(lite.get("tool_call_count")) or 0,
         would_have_called=lite.get("would_have_called") is True,
+    )
+
+
+def _join_summary(raw: object) -> JoinSummary | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("policy"), str):
+        return None
+    inputs = [
+        JoinInput(node_id=i["node_id"], status=i["status"])
+        for i in raw.get("inputs", [])
+        if isinstance(i, dict)
+        and isinstance(i.get("node_id"), str)
+        and isinstance(i.get("status"), str)
+    ]
+    return JoinSummary(policy=raw["policy"], inputs=inputs)
+
+
+def _for_each_summary(raw: object) -> ForEachSummary | None:
+    if not isinstance(raw, dict) or _opt_int(raw.get("count")) is None:
+        return None
+    return ForEachSummary(
+        count=_opt_int(raw.get("count")) or 0, failed=_opt_int(raw.get("failed")) or 0
     )
 
 

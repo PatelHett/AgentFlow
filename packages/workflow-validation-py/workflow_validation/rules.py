@@ -11,11 +11,11 @@ from pydantic import BaseModel, ValidationError
 from workflow_schema.models import (
     AgentRunConfig,
     BranchConditionConfig,
+    ForEachConfig,
     HttpActionConfig,
     HumanApprovalConfig,
-    LlmAgentConfig,
-    ForEachConfig,
     JoinConfig,
+    LlmAgentConfig,
     ManualTriggerConfig,
     OutputConfig,
     ScheduleTriggerConfig,

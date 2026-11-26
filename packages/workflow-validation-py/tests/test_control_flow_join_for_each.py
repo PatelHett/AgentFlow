@@ -50,7 +50,11 @@ def for_each(
     return node(
         node_id,
         "control.for_each",
-        {"items": "{{ payload.items }}", "body": {"nodes": body_nodes, "edges": body_edges}, **config},
+        {
+            "items": "{{ payload.items }}",
+            "body": {"nodes": body_nodes, "edges": body_edges},
+            **config,
+        },
     )
 
 

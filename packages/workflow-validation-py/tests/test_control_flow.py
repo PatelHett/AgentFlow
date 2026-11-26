@@ -86,7 +86,9 @@ def test_a_valid_for_each_has_no_errors() -> None:
         [trigger(), for_each([tf("b1")], [])],
         [edge("start", "loop")],
     )
-    assert not {i.code.value for i in validate(definition, CTX).issues if i.severity.value == "error"}
+    assert not {
+        i.code.value for i in validate(definition, CTX).issues if i.severity.value == "error"
+    }
 
 
 def test_a_cycle_through_a_for_each_body_is_still_rejected() -> None:

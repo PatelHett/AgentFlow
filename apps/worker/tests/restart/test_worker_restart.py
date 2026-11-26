@@ -96,7 +96,9 @@ async def wait_for(condition: Callable[[], bool], timeout: float = 30.0) -> None
 
 
 def seed_execution(
-    engine: Engine, definition: dict[str, Any] | None = None, trigger_input: dict[str, Any] | None = None
+    engine: Engine,
+    definition: dict[str, Any] | None = None,
+    trigger_input: dict[str, Any] | None = None,
 ) -> ExecutionRequest:
     definition = definition or linear(
         node("slow", "action.transform", {"expression": "1"}, timeout_seconds=4, max_attempts=3),

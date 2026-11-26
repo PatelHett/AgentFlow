@@ -69,6 +69,7 @@ MAX_EVENTS_PER_EXECUTION = 1000
 MAX_EVENT_DATA_BYTES = 8 * 1024
 MAX_EVENT_MESSAGE_CHARS = 1000
 DEFAULT_EVENT_RETENTION_DAYS = 30
+_STRUCTURE_KEYS = ("branch", "join", "for_each")  # ADR-024 Step details the UI renders
 SKIP_REASON_BRANCH = "branch not taken"  # the only skip today; ADR-024 adds more
 _USAGE_KEYS = ("llm_calls", "prompt_tokens", "completion_tokens", "estimated_cost_usd")
 _INSERT_EVENT = text(
@@ -434,6 +435,9 @@ class PostgresExecutionStore:
                 usage = {k: details[k] for k in _USAGE_KEYS if details and k in details}
                 if usage:
                     data["usage"] = usage
+                for key in _STRUCTURE_KEYS:  # ADR-024: shown live by the Timeline
+                    if details and key in details:
+                        data[key] = details[key]
                 self._emit(
                     conn,
                     organization_id,

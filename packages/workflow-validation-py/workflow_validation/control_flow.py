@@ -89,7 +89,9 @@ def flatten(definition: Mapping[str, Any]) -> tuple[dict[str, Any], frozenset[st
     edges: list[Mapping[str, Any]] = []
     body_ids: set[str] = set()
 
-    def add(level_nodes: list[Mapping[str, Any]], level_edges: list[Mapping[str, Any]], inside: bool) -> None:
+    def add(
+        level_nodes: list[Mapping[str, Any]], level_edges: list[Mapping[str, Any]], inside: bool
+    ) -> None:
         nodes.extend(level_nodes)
         edges.extend(level_edges)
         if inside:
@@ -195,8 +197,10 @@ def _check_level(lvl: Level, definition: Mapping[str, Any]) -> list[ValidationIs
             continue  # ancestor reasoning is meaningless in a cycle
         if kind not in (JOIN, "output") and len(in_edges[node_id]) > 1:
             issues.extend(_check_convergence(node_id, in_edges[node_id], preds, by_id))
-        if kind == "output" and len(in_edges[node_id]) > 1 and _fans_out(
-            in_edges[node_id], preds, by_id
+        if (
+            kind == "output"
+            and len(in_edges[node_id]) > 1
+            and _fans_out(in_edges[node_id], preds, by_id)
         ):
             issues.append(
                 _issue(
@@ -211,8 +215,11 @@ def _check_level(lvl: Level, definition: Mapping[str, Any]) -> list[ValidationIs
 
 
 def _fan_out_ancestor(
-    sources: list[str], preds: Mapping[str, set[str]], by_id: Mapping[str, Mapping[str, Any]],
-    *, include_branches: bool = False,
+    sources: list[str],
+    preds: Mapping[str, set[str]],
+    by_id: Mapping[str, Mapping[str, Any]],
+    *,
+    include_branches: bool = False,
 ) -> bool:
     common: set[str] | None = None
     for s in sources:
@@ -230,7 +237,9 @@ def _fan_out_ancestor(
 
 
 def _fans_out(
-    in_edges: list[Mapping[str, Any]], preds: Mapping[str, set[str]], by_id: Mapping[str, Mapping[str, Any]]
+    in_edges: list[Mapping[str, Any]],
+    preds: Mapping[str, set[str]],
+    by_id: Mapping[str, Mapping[str, Any]],
 ) -> bool:
     sources = sorted({str(e.get("source")) for e in in_edges})
     return len(sources) > 1 and _fan_out_ancestor(sources, preds, by_id)
@@ -396,8 +405,10 @@ def _check_for_each(
             f"Set max_items to at most {MAX_FOR_EACH_ITEMS}.",
         )
     concurrency = config.get("concurrency")
-    if isinstance(concurrency, int) and not isinstance(concurrency, bool) and (
-        concurrency > MAX_FOR_EACH_CONCURRENCY
+    if (
+        isinstance(concurrency, int)
+        and not isinstance(concurrency, bool)
+        and (concurrency > MAX_FOR_EACH_CONCURRENCY)
     ):
         bad(
             IssueCode.FOR_EACH_CONCURRENCY_TOO_HIGH,

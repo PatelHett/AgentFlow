@@ -47,8 +47,8 @@ with workflow.unsafe.imports_passed_through():
         ExecutionRef,
         FinishInput,
         ForEachFinishInput,
-        ForEachStartInput,
         ForEachStarted,
+        ForEachStartInput,
         ItemRef,
         IterationInfo,
         JoinStatus,
@@ -289,9 +289,7 @@ class ExecutionWorkflow:
             )
         return final
 
-    async def _execute_legacy(
-        self, request: ExecutionRequest, ref: ExecutionRef
-    ) -> dict[str, Any]:
+    async def _execute_legacy(self, request: ExecutionRequest, ref: ExecutionRef) -> dict[str, Any]:
         plan = await self._load_plan(request)
         outputs: dict[str, dict[str, Any]] = {}
         branches: dict[str, str | None] = {}
@@ -384,7 +382,9 @@ class ExecutionWorkflow:
             if node.type != JOIN_TYPE or node.id in run.states:
                 continue
             sources = {e.source for e in run.plan.edges if e.target == node.id}
-            if any(run.states.get(s) is not None and run.states[s].status == "failed" for s in sources):
+            if any(
+                run.states.get(s) is not None and run.states[s].status == "failed" for s in sources
+            ):
                 run.skipped[node.id] = "upstream_failed"
 
     async def _record_skipped(self, run: _Run) -> None:
@@ -444,9 +444,13 @@ class ExecutionWorkflow:
             )
             state = self._failed_here(run, node, failure)
         run.states[node.id] = state
-        if state.status == "failed" and node.id in run.failures:
-            if run.abort is None and not self._absorbable(run, node.id):
-                run.abort = run.failures[node.id]
+        if (
+            state.status == "failed"
+            and node.id in run.failures
+            and run.abort is None
+            and not self._absorbable(run, node.id)
+        ):
+            run.abort = run.failures[node.id]
 
     @staticmethod
     def _failed_here(run: _Run, node: PlanNode, failure: NodeFailedError) -> _State:

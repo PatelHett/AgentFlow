@@ -294,7 +294,9 @@ class WorkflowEdge(_Model):
     source: Identifier
     target: Identifier
     source_handle: str | None = None
-    optional: Annotated[bool, Field(exclude_if=lambda v: v is False)] = False  # ADR-024: a failed or skipped optional path does not fail a Join
+    optional: Annotated[bool, Field(exclude_if=lambda v: v is False)] = (
+        False  # ADR-024: a failed or skipped optional path does not fail a Join
+    )
 
 
 class WorkflowGraph(_Model):
