@@ -50,12 +50,25 @@ export async function readTokens(): Promise<{
   return { access: jar.get(ACCESS_COOKIE)?.value, refresh: jar.get(REFRESH_COOKIE)?.value };
 }
 
-/** Rejects cross-site writes: an Origin header, when present, must be this site. */
+/**
+ * Rejects cross-site writes. A state-changing request must prove where it came from: browsers
+ * always send `Sec-Fetch-Site` (and `Origin` on POST/PATCH/DELETE) and page JavaScript cannot
+ * forge either. A request with neither is not a browser navigation of ours and is refused.
+ * The Origin is compared with the configured `PUBLIC_ORIGIN` (the site users type, e.g.
+ * https://app.example.com); only when that is unset (local development) does it fall back to the
+ * Host header, which a proxy or client can influence, so production must set it.
+ */
 export function sameOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
+  const origin = request.headers.get("origin") || null;
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (origin === null && fetchSite === null) return false;
+  if (fetchSite !== null && fetchSite !== "same-origin") return false;
   if (origin === null) return true;
   try {
-    return new URL(origin).host === request.headers.get("host");
+    const parsed = new URL(origin);
+    const configured = process.env["PUBLIC_ORIGIN"];
+    if (configured) return parsed.origin === new URL(configured).origin;
+    return parsed.host === request.headers.get("host");
   } catch {
     return false;
   }

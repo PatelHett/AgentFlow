@@ -35,7 +35,11 @@ export default defineConfig({
       url: `http://localhost:${String(WEB_PORT)}/login`,
       reuseExistingServer: false,
       timeout: 120_000,
-      env: { API_URL: `http://127.0.0.1:${String(API_PORT)}`, NEXT_TELEMETRY_DISABLED: "1" },
+      env: {
+        API_URL: `http://127.0.0.1:${String(API_PORT)}`,
+        PUBLIC_ORIGIN: `http://localhost:${String(WEB_PORT)}`,
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
     },
   ],
 });
