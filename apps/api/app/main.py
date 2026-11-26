@@ -82,6 +82,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tools.router)
     app.include_router(approvals.router)
     app.include_router(webhooks.org_router)
+    app.include_router(webhooks.hooks_router)
     return app
 
 

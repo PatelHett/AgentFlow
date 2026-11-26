@@ -43,3 +43,8 @@ class WebhookWithSecret(WebhookResponse):
     """Returned once, by create and rotate. The secret cannot be retrieved again."""
 
     secret: str
+
+
+class DeliveryAccepted(BaseModel):
+    execution_id: uuid.UUID
+    status: str

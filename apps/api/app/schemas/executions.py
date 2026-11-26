@@ -58,6 +58,7 @@ class ExecutionResponse(BaseModel):
     usage: UsageSummary | None
     schedule_id: uuid.UUID | None = None
     scheduled_for: dt.datetime | None = None
+    webhook_id: uuid.UUID | None = None  # ADR-028: the webhook that started this run
     steps: list[StepResponse] = Field(default_factory=list)
 
 

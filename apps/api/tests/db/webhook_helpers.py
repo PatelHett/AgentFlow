@@ -144,5 +144,16 @@ def deliver(
     return client.post(f"/hooks/{webhook['public_id']}", content=body, headers=request_headers)
 
 
+def finish_runs(session: Session, org: uuid.UUID) -> None:
+    """Mark the organization's open executions finished, freeing its concurrency slots."""
+    session.execute(
+        text(
+            "update workflow_executions set status = 'COMPLETED', started_at = now(), "
+            "finished_at = now() where organization_id = :o and status = 'PENDING'"
+        ),
+        {"o": org},
+    )
+
+
 def count(session: Session, sql: str, **params: object) -> int:
     return int(session.execute(text(sql), params).scalar_one())

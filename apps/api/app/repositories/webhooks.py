@@ -105,6 +105,19 @@ class DeliveryRepository:
         ).first()
         return None if row is None else row[0]
 
+    def replay_seen(self, replay_key: str, now: dt.datetime) -> bool:
+        """A cheap read-only pre-check; the unique insert in ``claim`` is what decides races."""
+        return (
+            self._db.scalar(
+                select(WebhookDelivery.id).where(
+                    WebhookDelivery.webhook_id == self._webhook.id,
+                    WebhookDelivery.replay_key == replay_key,
+                    WebhookDelivery.expires_at > now,
+                )
+            )
+            is not None
+        )
+
     def get(self, delivery_id: uuid.UUID) -> WebhookDelivery:
         return self._db.scalars(
             select(WebhookDelivery).where(WebhookDelivery.id == delivery_id)
