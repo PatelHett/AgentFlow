@@ -1,4 +1,4 @@
-"""Stream connections: single-use stream tokens and a concurrency cap (ADR-016).
+"""Stream connections (single-use stream tokens, concurrency cap) and event retention (ADR-016).
 
 Revision ID: 0009
 Revises: 0008
@@ -51,7 +51,33 @@ def upgrade() -> None:
         "execution_stream_connections",
         ["organization_id", "user_id"],
     )
+    # execution_events stays append-only, except that the retention purge (a transaction that sets
+    # agentflow.purge_execution_events = 'on') may delete rows. UPDATE and TRUNCATE stay refused.
+    op.execute("DROP TRIGGER trg_execution_events_immutable ON execution_events")
+    op.execute(
+        """
+        CREATE FUNCTION execution_events_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF TG_OP = 'DELETE'
+               AND current_setting('agentflow.purge_execution_events', true) = 'on' THEN
+                RETURN OLD;
+            END IF;
+            RAISE EXCEPTION '% is immutable: % is not allowed', TG_TABLE_NAME, TG_OP
+                USING ERRCODE = 'restrict_violation';
+        END $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER trg_execution_events_immutable BEFORE UPDATE OR DELETE "
+        "ON execution_events FOR EACH ROW EXECUTE FUNCTION execution_events_guard()"
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER trg_execution_events_immutable ON execution_events")
+    op.execute("DROP FUNCTION execution_events_guard()")
+    op.execute(
+        "CREATE TRIGGER trg_execution_events_immutable BEFORE UPDATE OR DELETE "
+        "ON execution_events FOR EACH ROW EXECUTE FUNCTION forbid_modification()"
+    )
     op.drop_table("execution_stream_connections")

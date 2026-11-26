@@ -49,12 +49,31 @@ _INSERT_AUDIT = text(
     "details) VALUES (:org, 'system', :action, 'approval_request', :resource, "
     "CAST(:details AS jsonb))"
 )
+# Bounds on the append-only event log (ADR-016): a looping or retrying run cannot grow it without
+# limit. A run that reaches the cap gets one final "events truncated" marker and no more events;
+# the execution and step rows still carry the full state. Events of finished executions older
+# than the retention are removed by ``purge_execution_events``.
+MAX_EVENTS_PER_EXECUTION = 1000
+MAX_EVENT_DATA_BYTES = 8 * 1024
+MAX_EVENT_MESSAGE_CHARS = 1000
+DEFAULT_EVENT_RETENTION_DAYS = 30
 _USAGE_KEYS = ("llm_calls", "prompt_tokens", "completion_tokens", "estimated_cost_usd")
 _INSERT_EVENT = text(
     "INSERT INTO execution_events (organization_id, execution_id, node_id, attempt, kind, level, "
     "message, data, trace_id) "
     "SELECT :org, :execution, :node, :attempt, :kind, :level, :message, CAST(:data AS jsonb), "
-    "trace_id FROM workflow_executions WHERE id = :execution AND organization_id = :org"
+    "trace_id FROM workflow_executions WHERE id = :execution AND organization_id = :org "
+    "AND (SELECT count(*) FROM execution_events WHERE execution_id = :execution "
+    "AND organization_id = :org) < :cap"
+)
+# Once, when the cap is first hit: the one record that says later events were dropped.
+_INSERT_TRUNCATED_MARKER = text(
+    "INSERT INTO execution_events (organization_id, execution_id, kind, level, message, data, "
+    "trace_id) SELECT :org, :execution, 'log', 'warning', :message, "
+    "CAST('{\"truncated\": true}' AS jsonb), trace_id FROM workflow_executions "
+    "WHERE id = :execution AND organization_id = :org AND NOT EXISTS (SELECT 1 FROM "
+    "execution_events WHERE execution_id = :execution AND organization_id = :org "
+    "AND data @> CAST('{\"truncated\": true}' AS jsonb))"
 )
 
 
@@ -223,20 +242,51 @@ class PostgresExecutionStore:
         attempt: int | None = None,
     ) -> None:
         """Append a structured log record in the caller's transaction (so it commits with the
-        state change it describes). Everything is redacted before it is written (ADR-016)."""
-        conn.execute(
-            _INSERT_EVENT,
-            {
-                "org": organization_id,
-                "execution": execution_id,
-                "node": node_id,
-                "attempt": attempt,
-                "kind": kind,
-                "level": level,
-                "message": redact_text(message),
-                "data": json.dumps(redact(data, email_bodies=True)),
-            },
-        )
+        state change it describes). Everything is redacted before it is written (ADR-016) and
+        bounded: oversized data is replaced by a marker, and an execution past the event cap gets
+        one final "events truncated" record and no more."""
+        payload = json.dumps(redact(data, email_bodies=True))
+        if len(payload.encode()) > MAX_EVENT_DATA_BYTES:
+            kept = {"status": data["status"]} if "status" in data else {}
+            payload = json.dumps(
+                {**kept, "data_truncated": True, "original_bytes": len(payload.encode())}
+            )
+        params = {
+            "org": organization_id,
+            "execution": execution_id,
+            "node": node_id,
+            "attempt": attempt,
+            "kind": kind,
+            "level": level,
+            "message": redact_text(message)[:MAX_EVENT_MESSAGE_CHARS],
+            "data": payload,
+            "cap": MAX_EVENTS_PER_EXECUTION,
+        }
+        if conn.execute(_INSERT_EVENT, params).rowcount == 0:
+            conn.execute(
+                _INSERT_TRUNCATED_MARKER,
+                {
+                    **params,
+                    "message": f"events truncated: limit of {MAX_EVENTS_PER_EXECUTION} "
+                    "events per execution reached; later events are not recorded",
+                },
+            )
+
+    def purge_execution_events(self, retention_days: int = DEFAULT_EVENT_RETENTION_DAYS) -> int:
+        """Delete events older than ``retention_days`` of executions that have finished; returns
+        the number removed. Events of running executions are kept however old. The table is
+        otherwise append-only: only a transaction that sets the purge flag may delete."""
+        with self._engine.begin() as conn:
+            conn.execute(text("SET LOCAL agentflow.purge_execution_events = 'on'"))
+            return conn.execute(
+                text(
+                    "DELETE FROM execution_events ev USING workflow_executions we "
+                    "WHERE ev.execution_id = we.id AND ev.organization_id = we.organization_id "
+                    "AND we.status IN ('COMPLETED', 'FAILED', 'CANCELLED') "
+                    "AND ev.created_at < clock_timestamp() - make_interval(days => :days)"
+                ),
+                {"days": retention_days},
+            ).rowcount
 
     # --- steps -------------------------------------------------------------------------------
 
