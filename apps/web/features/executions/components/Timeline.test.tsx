@@ -132,7 +132,12 @@ describe("Timeline rows", () => {
   });
 
   it("groups parallel Steps and summarises an iterating group", () => {
-    const parent = rawStep({ node_id: "loop", status: "RUNNING", started_at: at(20), finished_at: null });
+    const parent = rawStep({
+      node_id: "loop",
+      status: "RUNNING",
+      started_at: at(20),
+      finished_at: null,
+    });
     const items = [0, 1, 2].map((i) =>
       rawStep({
         node_id: `body-${String(i)}`,
