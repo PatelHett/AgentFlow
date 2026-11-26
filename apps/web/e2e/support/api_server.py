@@ -12,6 +12,7 @@ import secrets
 import signal
 import subprocess
 import sys
+import tempfile
 import uuid
 from pathlib import Path
 from types import FrameType
@@ -30,6 +31,7 @@ def main() -> None:
     name = f"agentflow_e2e_{uuid.uuid4().hex[:12]}"
     throwaway = base.set(database=name)
     admin = create_engine(base.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    url_file = Path(tempfile.gettempdir()) / f"agentflow_e2e_db_url_{port}"
     with admin.connect() as conn:
         conn.execute(text(f'CREATE DATABASE "{name}"'))
     try:
@@ -52,6 +54,14 @@ def main() -> None:
         with make_session_factory(engine)() as session, session.begin():
             seed_development_data(session)
         engine.dispose()
+
+        # ADR-032: Execution fixtures for the timeline e2e, and the database address for the
+        # helper that appends events to the live one (a file next to nothing sensitive: the
+        # database is throwaway and dropped below).
+        from timeline_fixtures import seed_timeline_fixtures
+
+        seed_timeline_fixtures(throwaway.render_as_string(hide_password=False))
+        url_file.write_text(throwaway.render_as_string(hide_password=False))
 
         # uvicorn re-raises SIGTERM after shutting down, which would skip the cleanup below; so it
         # runs as a child process and this parent owns the signals and the database.
@@ -79,6 +89,7 @@ def main() -> None:
         signal.signal(signal.SIGINT, stop)
         server.wait()
     finally:
+        url_file.unlink(missing_ok=True)
         with admin.connect() as conn:
             conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
         admin.dispose()

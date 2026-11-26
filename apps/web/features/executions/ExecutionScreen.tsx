@@ -186,6 +186,21 @@ export function ExecutionScreen({
     () => (timeline === null ? [] : buildRows(timeline, { expanded, now })),
     [timeline, expanded, now],
   );
+  // Escape closes the inspector and returns focus to its row, wherever focus is on the page.
+  useEffect(() => {
+    if (openKey === null) return;
+    const key = openKey;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setOpenKey(null);
+      setTimeout(() => timelineRef.current?.focusKey(key), 0);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [openKey]);
+
   const toggle = useCallback((key: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -382,15 +397,7 @@ export function ExecutionScreen({
           )}
         </div>
         {openNode !== null && openAttempts.length > 0 && (
-          <div
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                const key = openKey;
-                setOpenKey(null);
-                if (key !== null) setTimeout(() => timelineRef.current?.focusKey(key), 0);
-              }
-            }}
-          >
+          <div>
             <Inspector
               key={openNode}
               organizationId={organizationId}
