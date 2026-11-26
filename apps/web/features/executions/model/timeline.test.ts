@@ -164,12 +164,14 @@ describe("timeline state", () => {
 
   it("nested Steps and iterations (ADR-024 shape) group under their parent in index order", () => {
     const parent = rawStep({ node_id: "loop", status: "RUNNING", finished_at: null });
-    const iterations = [5, 3, 0, 1, 2, 4].map((index) =>
+    // 20 iterations that completed out of order (a fixed shuffle of 0..19)
+    const completionOrder = [7, 19, 3, 12, 0, 15, 9, 1, 18, 5, 11, 2, 16, 8, 13, 4, 17, 6, 10, 14];
+    const iterations = completionOrder.map((index) =>
       rawStep({
         node_id: `body[${String(index)}]`,
         parent_step_id: parent["id"],
         iteration_index: index,
-        iteration_total: 6,
+        iteration_total: 20,
       }),
     );
     const state = createTimeline(detail([parent, ...iterations]));
@@ -178,8 +180,11 @@ describe("timeline state", () => {
     const open = rows(state, ["node:loop"]);
 
     expect(collapsed).toHaveLength(1);
-    expect(collapsed[0]?.childCount).toBe(6);
-    expect(open.slice(1).map((r) => r.step.iteration_index)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(collapsed[0]?.childCount).toBe(20);
+    expect(collapsed[0]?.childStats?.completed).toBe(20);
+    expect(open.slice(1).map((r) => r.step.iteration_index)).toEqual(
+      Array.from({ length: 20 }, (_, i) => i),
+    );
     expect(open[1]?.depth).toBe(1);
   });
 

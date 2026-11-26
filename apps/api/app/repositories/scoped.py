@@ -200,9 +200,11 @@ class ExecutionStepRepository(ScopedRepository[ExecutionStep]):
         """Steps without their payloads (ADR-032): each row is (step, input bytes, output bytes,
         the few ``details`` keys the Timeline needs). ``input``/``output``/``details`` are not
         loaded, so an Execution of many large Steps stays cheap to list."""
-        keys = ("model", "skip_reason", "parent_step_id", "iteration_index", "iteration_total")
-        keys += ("llm_calls", "prompt_tokens", "completion_tokens", "estimated_cost_usd")
-        keys += ("llm_correlation_ids", "trace_id")
+        keys = (
+            *("model", "skip_reason", "parent_step_id", "iteration_index", "iteration_total"),
+            *("llm_calls", "prompt_tokens", "completion_tokens", "estimated_cost_usd"),
+            *("llm_correlation_ids", "trace_id"),
+        )
         columns = [ExecutionStep.details[k].label(k) for k in keys]
         calls = func.jsonb_array_length(
             func.coalesce(

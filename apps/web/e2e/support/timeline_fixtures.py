@@ -39,7 +39,8 @@ def _execution(
     finished = None if seconds is None else _at(offset + seconds)
     conn.execute(
         text(
-            "insert into workflow_executions (id, organization_id, workflow_id, workflow_version_id,"
+            "insert into workflow_executions (id, organization_id, workflow_id,"
+            " workflow_version_id,"
             " trigger_type, temporal_workflow_id, status, started_at, finished_at, trace_id,"
             " created_at) values (:id, :o, :w, :v, :t, :tw, :s, :st, :fin, :trace, :c)"
         ),
@@ -137,7 +138,10 @@ def seed_timeline_fixtures(database_url: str) -> None:
         _step(conn, org, failed, "left", 1, "COMPLETED", 2, 3)
         _step(conn, org, failed, "right", 1, "SKIPPED", None, None,
               details={"skip_reason": "branch not taken"})  # fmt: skip
-        payload = {"html": "<script>window.__pwned = 1</script>", "md": "**x** [l](https://e.example)"}
+        payload = {
+            "html": "<script>window.__pwned = 1</script>",
+            "md": "**x** [l](https://e.example)",
+        }
         for attempt in (1, 2, 3):
             _step(conn, org, failed, "fetch", attempt, "FAILED", 3 + attempt, 4 + attempt,
                   error={"type": "ActivityFailed", "message": f"upstream down (attempt {attempt})"},

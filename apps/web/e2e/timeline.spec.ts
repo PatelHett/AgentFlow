@@ -120,12 +120,12 @@ test("a failed Execution: skipped branch, retries, hostile payloads as text, tru
   await expect(inspector.getByText(/Truncated, 78\.\d KiB total/)).toBeVisible();
   const before = await inspector
     .getByLabel("Output", { exact: true })
-    .evaluate((el) => el.textContent?.length ?? 0);
+    .evaluate((el) => el.textContent.length);
   await inspector.getByRole("button", { name: "Show full content" }).click();
   await expect(inspector.getByText(/Truncated/)).toHaveCount(0);
   const after = await inspector
     .getByLabel("Output", { exact: true })
-    .evaluate((el) => el.textContent?.length ?? 0);
+    .evaluate((el) => el.textContent.length);
   expect(after).toBeGreaterThan(before);
 
   // The attempt selector switches the data to attempt 1.

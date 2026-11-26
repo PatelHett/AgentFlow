@@ -183,11 +183,13 @@ def test_event_writes_of_one_execution_are_serialised_so_seq_order_is_commit_ord
     org, execution = seed_execution(engine)
     finished = threading.Event()
 
+    def second_writer() -> None:
+        store.record_skipped(org, execution, ["later"])
+        finished.set()
+
     with engine.begin() as first:
         store._emit(first, org, execution, "log", "info", "first", {})  # noqa: SLF001
-        other = threading.Thread(
-            target=lambda: (store.record_skipped(org, execution, ["later"]), finished.set())
-        )
+        other = threading.Thread(target=second_writer)
         other.start()
         # While the first writer's transaction is open, a second writer must wait: otherwise it
         # could commit a higher seq first and a tail by seq would skip the lower one.

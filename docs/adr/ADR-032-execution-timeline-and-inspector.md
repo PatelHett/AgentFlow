@@ -1,6 +1,6 @@
 # ADR-032: Execution timeline and inspector
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** High
 - **Depends on:** ADR-004, ADR-006, ADR-011, ADR-016, ADR-019, ADR-020, ADR-024
@@ -191,27 +191,27 @@ ADR-004 (roles, 404 isolation), ADR-006 (web app, BFF, editor), ADR-011 (statuse
 
 ## Acceptance tests
 
-- [ ] An Execution with a Branch shows the chosen path completed and the unchosen path as visible SKIPPED Steps with the reason.
-- [ ] An Execution with parallel paths and a Join shows the paths as a group with overlapping bars, and the Join row shows its policy and which inputs completed, were skipped or failed.
-- [ ] A For-Each with 20 iterations shows one group with a summary and 20 iteration rows in index order, even when they completed out of order; each iteration expands to its body Steps.
-- [ ] A failed Step with 3 attempts shows "3 attempts", three attempt rows, each with its own error, and the inspector's attempt selector switches the data.
-- [ ] A waiting-for-approval Step shows the distinct waiting state and label in the Timeline and the inspector, with no action buttons.
-- [ ] A dropped-and-resumed stream: the connection is cut, the UI shows the interrupted banner, reconnects with a new stream token and `last_event_id`, applies no duplicate, loses none, and the final Timeline equals the history view.
-- [ ] Events delivered out of `seq` order, duplicated and with gaps produce the same Timeline as ordered delivery.
-- [ ] A terminal Execution never opens a stream.
-- [ ] A payload over 64 KiB is truncated with its total size shown and "Show full content" fetches the full redacted content; a failed fetch keeps the truncated view.
-- [ ] A payload containing `<script>`, HTML, Markdown and a URL is shown as literal text, with no link created and nothing executed.
-- [ ] Redacted values are displayed as returned and are never replaced, revealed or stored.
-- [ ] More than 200 rows virtualise: the DOM holds only visible rows plus overscan, `aria-rowcount` is correct, and keyboard navigation reaches the last row.
-- [ ] Keyboard-only use: arrows, expand and collapse, Enter to open the inspector, Escape to return; a screen-reader test announces the status of each row and throttled live updates.
-- [ ] A Playground Execution carries the `playground` badge in list and header; a normal Execution does not.
-- [ ] A Tool call recorded as "would have called" is shown as such, with no result.
-- [ ] The stream token is not present in logs, storage, visible links or error messages produced by the app.
-- [ ] A Viewer can open every screen; another organization's Execution and a nonexistent id both show the same "not found" page.
-- [ ] The API unreachable, a 401 mid-view and a rejected cursor each produce the specified state without losing the data already shown.
-- [ ] An Execution with a Step of unknown status renders as "Unknown" without breaking the view.
+- [x] An Execution with a Branch shows the chosen path completed and the unchosen path as visible SKIPPED Steps with the reason. _Met for the skipped path and its reason (e2e); indenting the skipped rows under the Branch row is ADR-024 work (see Known limitations)._
+- [ ] An Execution with parallel paths and a Join shows the paths as a group with overlapping bars, and the Join row shows its policy and which inputs completed, were skipped or failed. _Partly met and deferred to ADR-024: concurrent Steps are grouped as "parallel" with overlapping bars (unit tested); a Join row needs the Join's policy and incoming-path outcomes, which no Step records yet (suggested shape in `observability.md`)._
+- [x] A For-Each with 20 iterations shows one group with a summary and 20 iteration rows in index order, even when they completed out of order; each iteration expands to its body Steps. _Met against a fixture of the future event shape (`parent_step_id`, `iteration_index`, `iteration_total`): 20 iterations completed out of order, listed in index order, collapsible, with a group summary. No For-Each node exists yet; ADR-024 must write those fields._
+- [x] A failed Step with 3 attempts shows "3 attempts", three attempt rows, each with its own error, and the inspector's attempt selector switches the data.
+- [x] A waiting-for-approval Step shows the distinct waiting state and label in the Timeline and the inspector, with no action buttons.
+- [x] A dropped-and-resumed stream: the connection is cut, the UI shows the interrupted banner, reconnects with a new stream token and `last_event_id`, applies no duplicate, loses none, and the final Timeline equals the history view. _Met in the direct-stream form: there is no stream token (the BFF stream route uses the bearer header), so the UI reconnects with `last_event_id` only. The e2e cuts the connection by ending the first response body without an end frame._
+- [x] Events delivered out of `seq` order, duplicated and with gaps produce the same Timeline as ordered delivery.
+- [x] A terminal Execution never opens a stream.
+- [x] A payload over 64 KiB is truncated with its total size shown and "Show full content" fetches the full redacted content; a failed fetch keeps the truncated view.
+- [x] A payload containing `<script>`, HTML, Markdown and a URL is shown as literal text, with no link created and nothing executed.
+- [x] Redacted values are displayed as returned and are never replaced, revealed or stored.
+- [x] More than 200 rows virtualise: the DOM holds only visible rows plus overscan, `aria-rowcount` is correct, and keyboard navigation reaches the last row.
+- [ ] Keyboard-only use: arrows, expand and collapse, Enter to open the inspector, Escape to return; a screen-reader test announces the status of each row and throttled live updates. _Partly met: the keyboard flow is tested (unit and e2e) and rows, status text and the throttled live region are asserted through the accessibility tree; no real screen reader was run, so this stays open._
+- [x] A Playground Execution carries the `playground` badge in list and header; a normal Execution does not. _Read from the record (`playground`); fixtures lift the `trigger_type` check until ADR-020 adds the value._
+- [x] A Tool call recorded as "would have called" is shown as such, with no result.
+- [x] The stream token is not present in logs, storage, visible links or error messages produced by the app. _There is no stream token in the browser; requests, storage and source are checked._
+- [x] A Viewer can open every screen; another organization's Execution and a nonexistent id both show the same "not found" page. _Cross-organization isolation is the API 404 (tested in `test_execution_timeline_api.py`); the UI shows one not-found page for every 404 (unit and e2e with a nonexistent id)._
+- [x] The API unreachable, a 401 mid-view and a rejected cursor each produce the specified state without losing the data already shown.
+- [x] An Execution with a Step of unknown status renders as "Unknown" without breaking the view.
 
-## Proposed details (not yet reviewed)
+## Proposed details (approved by the owner, adopted as written)
 
 - Routes `/executions/{organizationId}` and `/executions/{organizationId}/{executionId}`; the feature folder `apps/web/features/executions` with a pure model (reducer by `seq`) separate from components, as the editor does.
 - How the stream reaches the browser: either streaming support in the BFF proxy for the stream path, or a dedicated BFF stream route. A dedicated route could authenticate to the API with the bearer header (which the stream endpoint already accepts) so that no stream token reaches the browser URL; this is a candidate improvement to the limitation, not a replacement for the mitigations above.
@@ -225,17 +225,37 @@ ADR-004 (roles, 404 isolation), ADR-006 (web app, BFF, editor), ADR-011 (statuse
 
 ## Implementation notes
 
-_To be completed after implementation._
+- **API (no migration).** Summary vs detail Step forms, 64 KiB payload previews with sizes, the lazy `.../payload` fetch, `last_event_seq`, `steps_total`, the `playground` flag and the Step additions (`model`, `skip_reason`, nesting and iteration fields, Tool-call records, `would_have_called`) are in `apps/api` (`schemas/executions.py`, `services/executions.py`, `repositories/scoped.py`, `api/executions.py`); the extra fields live in the existing Step `details` JSON. Design and field list: `docs/architecture/observability.md`.
+- **Worker.** `_emit` serialises event writes per Execution with an advisory transaction lock; Branch-skipped Steps record `skip_reason`; `agent.llm` Steps record the configured `model`. `record_skipped` keeps its signature (activity arguments are replay-sensitive).
+- **BFF.** `app/api/stream/[organizationId]/[executionId]` streams SSE with the bearer header from the session cookie (the "dedicated route" option): no stream token ever reaches the browser, and the existing single-use token endpoints are simply unused. The proxy refuses `.../stream`. `lib/server/refresh.ts` was extracted from the proxy so both routes share one single-flight refresh. Execution routes also get a stricter CSP.
+- **UI.** `apps/web/features/executions`: pure `model/` (schemas, timeline reducer, live follower, payload, virtual window, announcements) and `components/` (Timeline tree grid, Inspector, PayloadView). Ordering is last-writer-wins by `seq` per Step, so duplicates, gaps and any arrival order give one result. The stream is read with `fetch` (not `EventSource`), resumed from the highest applied `seq`.
+- **Judgement calls.** (1) Direct bearer stream route instead of stream tokens, so "reconnects with a new stream token" became "reconnects with `last_event_id` only". (2) Payloads over 64 KiB are previewed server side too, so a huge payload never travels with the Step detail. (3) Tool-call payloads are capped in the UI only (the call list comes in the detail response); "Show full content" for those reveals the already loaded text instead of fetching. (4) The list shows the Workflow Version as a short id, not its number (the list payload carries only the version id). (5) Steps are keyed `node_id#attempt` in the UI; a Step first seen on the stream has no id until the next reconcile.
+- **Integration points.** ADR-020: add `playground` to `TriggerType` and the `trigger_type` check (the UI and API already read it); write Tool-call records into Step `details.tool_calls`; write `agent_version_id` and `settings_snapshot`. ADR-024: see "Extension points" in `observability.md` (group Step ids in `parent_step_id`, iteration fields, Join details, indenting skipped rows under a Branch). The e2e fixture lifts the `trigger_type` check in its throwaway database until ADR-020 lands.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Actual runs on the implementation branch (Postgres on localhost:5433, throwaway databases):
+
+- `uv run pytest` (whole repository, including database and worker tests): **1,368 passed, 1 xfailed** (the xfail is the existing agent-runtime case). Plain `uv run pytest apps/api -q` with a copied `.env`: **564 passed**.
+- New Python tests: `apps/api/tests/db/test_execution_timeline_api.py` (6: summary form and Step additions, detail with redaction and Tool calls, 64 KiB preview and full fetch, capped Step pages, 404 isolation, playground marker); worker: model recorded, skip reason in row and event, event writes serialised per Execution.
+- `ruff check .`, `ruff format --check .`, both `mypy` runs of `make typecheck`, `lint-imports` (11 contracts kept): clean.
+- `pnpm lint`, `pnpm typecheck`, `pnpm check:cycles`: clean. `pnpm test` (web): **252 passed** in 27 files (new: model, live follower, payload, announcements and virtual window, Timeline, Inspector, PayloadView, ExecutionScreen, ExecutionList, safety scan, stream route, proxy, CSP). `pnpm --filter @agentflow/web build`: succeeds.
+- Playwright: **11 passed** (4 existing editor tests and 7 timeline tests, including the dropped-and-resumed stream).
 
 ## Known limitations
 
-_To be completed after implementation._
+- Join rendering (policy and incoming-path outcomes) and indenting skipped rows under their Branch are not built: no Step records that data yet (ADR-024). Parallel grouping is by overlapping time spans, a heuristic until the worker records groups.
+- The For-Each rendering is verified only against fixtures of the future shape; no real For-Each Execution exists.
+- Tool-call records are not written by the worker yet (Agents have no Tools until ADR-019/020), so the Tool calls tab is verified against fixtures only. The provider name is not recorded anywhere, the Usage tab says "Not recorded".
+- The `playground` trigger type is ADR-020's; until it merges the e2e fixture lifts the database check and the API test does so inside a rolled-back transaction.
+- A real screen reader was not run; accessibility is asserted through roles, names and states.
+- A Step seen only on the stream (no id yet) cannot open its detail until the next reconcile (reconnect or end of stream), shown as "Details load after the next refresh".
+- The event cap of 1,000 events per Execution (ADR-016) is below the 5,000 in-memory log buffer, so the UI buffer limit is not reachable today; a very long For-Each may hit the server cap first.
+- Workflow Version is shown as a short id; the workflow name needs one extra call and falls back to a short id when it fails.
+- The stream token endpoints remain in the API (unchanged) but the web app no longer uses them.
+- The event stream passes through a Next.js server process: a very large number of concurrent viewers holds one upstream connection each (bounded by the API's per-user and per-organization stream caps).
 
 ## Completion record
 
-- Commit hash: _pending_
-- Result: _READY / BLOCKED_
+- Commit hash: recorded in the commit that adds this line (see `git log`, branch `adr/032-timeline`)
+- Result: READY (Join rendering and the real screen-reader check are open, see Known limitations)
