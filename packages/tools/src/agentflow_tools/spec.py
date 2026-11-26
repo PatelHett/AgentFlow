@@ -70,6 +70,8 @@ class ToolContext:
     execution_id: uuid.UUID | None
     connection: ResolvedConnection | None = None
     usage: ToolUsage = field(default_factory=ToolUsage)  # a handler that calls a model adds here
+    # Facts a handler reports for the audit record of this call (never secrets or raw content).
+    audit_details: dict[str, Any] = field(default_factory=dict)
 
 
 ToolHandler = Callable[[ToolContext, Any], Awaitable[BaseModel]]

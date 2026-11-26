@@ -126,6 +126,11 @@ def web_search_tool(deps: WebSearchDependencies) -> ToolSpec:
             if failed
             else []
         )
+        context.audit_details.update(
+            provider=response.provider,
+            result_count=len(cleaned.results),
+            cache_hit=cached is not None,
+        )
         return WebSearchOutput(
             results=cleaned.results,
             provider=response.provider,

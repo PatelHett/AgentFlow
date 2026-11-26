@@ -80,6 +80,10 @@ class PostgresAuditSink(_Tables):
             "idempotency_key": entry.idempotency_key,
             "duration_ms": entry.duration_ms,
         }
+        if entry.agent_version_id:
+            details["agent_version_id"] = entry.agent_version_id
+        if entry.details:  # tool-reported facts, e.g. web.search: provider, result_count, cache_hit
+            details["tool_details"] = entry.details
         with self._engine.begin() as conn:
             conn.execute(
                 insert(self._audit).values(

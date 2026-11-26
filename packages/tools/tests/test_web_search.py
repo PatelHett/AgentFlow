@@ -1,12 +1,14 @@
 """ADR-021 acceptance tests for the ``web.search`` tool, through the tool runner (the seam)."""
 
+import dataclasses
 import uuid
 
 import pytest
 from search_support import search_rig
-from tool_support import ORG_A, ORG_B, identity, make_rig
+from tool_support import EXECUTION, ORG_A, ORG_B, identity, make_rig
 
-from agentflow_tools import ToolError, ToolInputError
+from agentflow_agents import ToolAuditRecord, ToolCall
+from agentflow_tools import RegistryToolGateway, ToolError, ToolInputError
 from agentflow_tools.web_search import (
     EngineStatus,
     MockSearchProvider,
@@ -251,6 +253,62 @@ async def test_a_partial_response_is_not_cached() -> None:
     await rig.search({"query": "q"})
 
     assert len(provider.requests) == 2
+
+
+async def test_every_query_is_audited_with_execution_agent_version_and_cache_hit() -> None:
+    rig = search_rig()
+    agent_identity = dataclasses.replace(identity(), actor="agent", agent_version_id="av-7")
+    request = rig.rig.request(
+        "web.search", {"query": "latest release notes"}, identity=agent_identity
+    )
+
+    await rig.rig.runner.run(request)
+    await rig.rig.runner.run(request)
+
+    first, second = rig.rig.audit.entries
+    assert (first.organization_id, first.tool, first.outcome) == (ORG_A, "web.search", "succeeded")
+    assert first.execution_id == EXECUTION
+    assert first.agent_version_id == "av-7"
+    assert first.arguments["query"] == "latest release notes"
+    assert first.details == {"provider": "mock", "result_count": 5, "cache_hit": False}
+    assert first.duration_ms is not None
+    assert second.details == {"provider": "mock", "result_count": 5, "cache_hit": True}
+
+
+async def test_secret_like_text_in_a_query_is_redacted_in_the_audit_record() -> None:
+    rig = search_rig()
+
+    await rig.search({"query": "why does token=abc123supersecret fail with sk-abcdefgh12345"})
+
+    (entry,) = rig.rig.audit.entries
+    assert "abc123supersecret" not in entry.arguments["query"]
+    assert "sk-abcdefgh12345" not in entry.arguments["query"]
+    assert "why does" in entry.arguments["query"]
+
+
+async def test_a_failed_search_is_audited_with_its_query() -> None:
+    rig = search_rig(MockSearchProvider(error=SearchProviderUnavailable("down")))
+
+    with pytest.raises(SearchProviderUnavailable):
+        await rig.search({"query": "q"})
+
+    (entry,) = rig.rig.audit.entries
+    assert (entry.outcome, entry.arguments) == ("failed", {"query": "q"})
+
+
+async def test_the_agent_gateway_audit_record_carries_the_search_details() -> None:
+    rig = search_rig()
+    gateway = RegistryToolGateway(
+        rig.rig.runner, dataclasses.replace(identity(), agent_version_id="av-7")
+    )
+    call = ToolCall(tool="web.search", arguments={"query": "q"})
+
+    await gateway.invoke("researcher", call)
+    await gateway.audit("researcher", ToolAuditRecord(agent="researcher", call=call, outcome="succeeded"))
+
+    (entry,) = rig.rig.audit.entries
+    assert entry.details["cache_hit"] is False
+    assert entry.agent_version_id == "av-7"
 
 
 async def test_query_is_stripped_and_control_characters_removed() -> None:
