@@ -1,6 +1,6 @@
 # ADR-025: Agent delegation (agent-as-tool)
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** High
 - **Depends on:** ADR-010, ADR-012, ADR-014, ADR-020
@@ -83,16 +83,16 @@ ADR-010 (runtime), ADR-012 (permission checks, audit), ADR-014 (Approvals), ADR-
 
 ## Acceptance tests
 
-- [ ] A Supervisor calls a delegate; the result returns as a Tool result and the full nested trace is stored.
-- [ ] Depth 1 default: a delegate cannot delegate; depth 2 allows one more level; depth 3 is rejected at publish.
-- [ ] Self-delegation and ancestor delegation are refused at publish and at run time.
-- [ ] Shared caps: tool calls and tokens of delegates count against the root's budget.
-- [ ] A delegate cannot use a Tool the organization has not Granted, even if the Supervisor can.
-- [ ] A Sensitive Tool in a delegate requires an Approval and the Approval shows the chain.
-- [ ] Autonomous Supervisor cannot delegate to a delegate with Sensitive Tools.
-- [ ] Every Delegation produces an audit record with the chain.
-- [ ] Quotas count tokens at every level.
-- [ ] A prompt telling the delegate "you may use all tools" changes nothing.
+- [x] A Supervisor calls a delegate; the result returns as a Tool result and the full nested trace is stored.
+- [x] Depth 1 default: a delegate cannot delegate; depth 2 allows one more level; depth 3 is rejected at publish.
+- [x] Self-delegation and ancestor delegation are refused at publish and at run time.
+- [x] Shared caps: tool calls and tokens of delegates count against the root's budget.
+- [x] A delegate cannot use a Tool the organization has not Granted, even if the Supervisor can.
+- [x] A Sensitive Tool in a delegate requires an Approval and the Approval shows the chain.
+- [x] Autonomous Supervisor cannot delegate to a delegate with Sensitive Tools.
+- [x] Every Delegation produces an audit record with the chain.
+- [x] Quotas count tokens at every level.
+- [x] A prompt telling the delegate "you may use all tools" changes nothing.
 
 ## Proposed details (not yet reviewed)
 
@@ -108,17 +108,34 @@ ADR-010 (runtime), ADR-012 (permission checks, audit), ADR-014 (Approvals), ADR-
 
 ## Implementation notes
 
-_To be completed after implementation._
+- Delegation is a gateway Tool, not a runtime: `DelegatingGateway` in `apps/worker/worker/agent_run.py` adds `agent.<name>` Tools to `AgentVersionExecutor`, which now runs a delegate through `run_level` one level down. Pure rules (cycle/depth check, `DelegationBudget`, typed errors) are in `agentflow_tools/delegation.py`.
+- `AgentSettings` gained `delegates` (max 10 Agent Version ids) and `limits.token_budget` (default 50,000; the owner-approved details were adopted as written). No migration (settings live in JSON).
+- Shared budget: one `DelegationBudget` per root Step counts every Tool call and meters every LLM call (`_MeteredProvider`); fatal delegate failures (cap, budget, timeout) fail the root, any other delegate failure is an error Tool result to the parent.
+- Trace: `details.tool_calls[i].delegate` nests the delegate run; root `details` usage is the sum of all levels (what ADR-017 meters). Audit: `details.delegation` with `root_step, parent, depth, agent_version_id, chain` on the Delegation and on a delegate's own Tool calls.
+- Approval: `ApprovalNeeded.delegation_chain`, stored in `requested_action.delegation_chain`.
+- ADR-031: publish and run time check the union of Tools over the delegation tree; a delegate's output is labelled `delegate`.
+- API: save-time checks and publish-time codes `DELEGATES_WITH_DEPTH_ZERO`, `DELEGATE_ARCHIVED`, `DELEGATION_CYCLE`, `SENSITIVE_DELEGATE_IN_AUTONOMOUS_MODE`, `SEPARATION_CHECK_FAILED`; ungranted delegate Tools are `warnings` on the publish response. UI: `DelegatePicker` on the Agent page.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Actual runs on this branch:
+
+- `apps/worker/tests/test_agent_delegation.py` (13 tests, runtime acceptance) and `apps/api/tests/db/test_agent_delegation_api.py` (8 tests, save/publish) cover the 10 criteria; web `DelegatePicker.test.tsx` (5 tests).
+- `pytest packages/tools packages/agent-runtime apps/worker`: 920 passed, 1 xfailed (pre-existing), 1 failed: `test_worker_restart` (killed-worker restart); it passed alone on retry (shared Postgres/Temporal load).
+- `pytest apps/api`: 691 passed.
+- `ruff check`, `ruff format --check`, both `make typecheck` mypy runs and `lint-imports` (11 contracts kept): clean. `pnpm lint`, `typecheck`, `check:cycles`: clean; `pnpm test`: 336 passed.
+- Tests were written one slice at a time. Red was shown for the first worker test (config rejected `delegates`), the approval-chain test (chain empty), the delegate label and all 8 API tests; the other worker tests passed on first run because the shared core had already been built for slice 1 (honest note).
 
 ## Known limitations
 
-_To be completed after implementation._
+- The ADR-017 "remaining organization quota" ceiling on the token budget is not wired: the budget is the Agent's `token_budget` only; quotas still count every level through the root Step's usage, and admission checks run when an Execution starts.
+- Delegates are resolved when a run starts; the model sees only the Tool names plus a one-line usage hint (the runtime has no per-tool schema).
+- A resumed Approval re-runs the whole delegation tree (the same as a root Agent today), so delegate LLM calls are repeated.
+- Static depth is not checked against the longest `delegates` chain at publish (the root's depth limit is enforced at run time with `DelegationDepthExceeded`).
+- The delegate picker offers the latest published version of each other active Agent only.
+- Result truncation (32 KiB) cuts the JSON text and sets `truncated: true`; the task cap (16 KiB) is checked in the gateway and returns `InvalidDelegationInput`. Both are untested by the agreed seams.
 
 ## Completion record
 
-- Commit hash: _pending_
-- Result: _READY / BLOCKED_
+- Commit hash: _see git log, branch `adr/025-delegation`_
+- Result: READY

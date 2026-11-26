@@ -6,10 +6,12 @@ export const LIMIT_MAXIMA = {
   max_retries: 5,
   timeout_seconds: 600,
   delegation_depth: 2,
+  token_budget: 1_000_000,
 } as const;
 
 export const MAX_PROMPT_BYTES = 32 * 1024;
 export const MAX_TOOLS = 20;
+export const MAX_DELEGATES = 10;
 
 export function newSettings(name: string): AgentSettings {
   return {
@@ -20,8 +22,15 @@ export function newSettings(name: string): AgentSettings {
     model: "gpt-4o-mini",
     temperature: 0.2,
     allowed_tools: [],
-    limits: { max_tool_calls: 5, max_retries: 2, timeout_seconds: 120, delegation_depth: 1 },
+    limits: {
+      max_tool_calls: 5,
+      max_retries: 2,
+      timeout_seconds: 120,
+      delegation_depth: 1,
+      token_budget: 50_000,
+    },
     execution_mode: "approval",
+    delegates: [],
   };
 }
 
@@ -42,6 +51,7 @@ export function draftProblems(settings: AgentSettings): string[] {
   if (settings.temperature < 0 || settings.temperature > 2)
     problems.push("Temperature must be between 0.0 and 2.0.");
   if (settings.allowed_tools.length > MAX_TOOLS) problems.push("At most 20 Tools per Agent.");
+  if (settings.delegates.length > MAX_DELEGATES) problems.push("At most 10 delegates per Agent.");
   for (const [key, max] of Object.entries(LIMIT_MAXIMA)) {
     const value = settings.limits[key as keyof typeof LIMIT_MAXIMA];
     if (!Number.isInteger(value) || value < 0 || value > max)
@@ -93,6 +103,14 @@ export function publishMessage(code: string | null, tools: string[], fallback: s
       return "This Agent was imported. Read its system prompt, then confirm that you did before publishing.";
     case "SEPARATION_CHECK_FAILED":
       return "An Agent cannot hold a private-data Tool and an egress Tool together without an Owner or Admin override.";
+    case "DELEGATES_WITH_DEPTH_ZERO":
+      return "Delegation depth is 0: raise it to 1 or 2, or remove the delegates.";
+    case "DELEGATE_ARCHIVED":
+      return "A delegate is archived or gone. Pick another Agent Version.";
+    case "DELEGATION_CYCLE":
+      return "The delegates lead back to this Agent. Remove the cycle.";
+    case "SENSITIVE_DELEGATE_IN_AUTONOMOUS_MODE":
+      return `An Autonomous Agent may delegate only to Autonomous Agents without Sensitive Tools (${list}).`;
     default:
       return fallback;
   }

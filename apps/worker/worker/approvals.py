@@ -30,6 +30,7 @@ class ApprovalNeeded(_Message):
     arguments_digest: str | None = None
     arguments_size_bytes: int | None = None  # of the full arguments the digest covers
     context: dict[str, Any] = Field(default_factory=dict)  # untrusted upstream data
+    delegation_chain: list[str] = Field(default_factory=list)  # ADR-025: root Agent > ... > caller
 
 
 class ApprovalNeededError(Exception):

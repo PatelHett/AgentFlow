@@ -13,6 +13,7 @@ import {
   AgentApiError,
   archiveAgent,
   getAgent,
+  listDelegateOptions,
   listTools,
   listVersions,
   publishAgent,
@@ -26,6 +27,7 @@ import {
   type ExecutionMode,
   type ToolDto,
 } from "./agentApi";
+import { DelegatePicker, type DelegateOption } from "./components/DelegatePicker";
 import { Playground } from "./components/Playground";
 import { ToolPermissions } from "./components/ToolPermissions";
 import { VersionHistory } from "./components/VersionHistory";
@@ -45,6 +47,7 @@ const LIMIT_LABELS: Record<keyof AgentLimits, string> = {
   max_retries: "Max retries",
   timeout_seconds: "Timeout (seconds)",
   delegation_depth: "Delegation depth",
+  token_budget: "Token budget (shared with delegates)",
 };
 
 export interface AgentScreenProps {
@@ -57,6 +60,7 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
   const [draft, setDraft] = useState<AgentSettings | null>(null);
   const [versions, setVersions] = useState<AgentVersionDto[]>([]);
   const [tools, setTools] = useState<ToolDto[]>([]);
+  const [delegateOptions, setDelegateOptions] = useState<DelegateOption[]>([]);
   const [role, setRole] = useState("viewer");
   const [changeNote, setChangeNote] = useState("");
   const [promptReviewed, setPromptReviewed] = useState(false);
@@ -72,16 +76,18 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
         listVersions(organizationId, agentId),
         listTools(organizationId),
         getMe(),
+        listDelegateOptions(organizationId, agentId),
       ]),
     [organizationId, agentId],
   );
 
   const apply = useCallback(
-    ([loaded, history, catalogue, me]: Awaited<ReturnType<typeof fetchAll>>) => {
+    ([loaded, history, catalogue, me, delegates]: Awaited<ReturnType<typeof fetchAll>>) => {
       setAgent(loaded);
       setDraft(loaded.draft);
       setVersions(history);
       setTools(catalogue);
+      setDelegateOptions(delegates);
       setRole(me.memberships.find((m) => m.organization_id === organizationId)?.role ?? "viewer");
       setConflict(false);
     },
@@ -399,6 +405,20 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
           ))}
         </div>
       </section>
+
+      <DelegatePicker
+        options={delegateOptions}
+        selected={draft.delegates}
+        depth={draft.limits.delegation_depth}
+        readOnly={readOnly}
+        onToggle={(versionId) => {
+          edit({
+            delegates: draft.delegates.includes(versionId)
+              ? draft.delegates.filter((id) => id !== versionId)
+              : [...draft.delegates, versionId],
+          });
+        }}
+      />
 
       <fieldset className="space-y-2" disabled={readOnly}>
         <legend className="text-lg font-medium">Execution mode</legend>

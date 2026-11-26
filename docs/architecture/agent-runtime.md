@@ -39,6 +39,10 @@ Tool results and the run input reach the model only as
 
 (`kind="input"` for the input, no `tool`). The JSON is ASCII (so no raw control characters), `<` and `>` are escaped as `\u003c`/`\u003e` so content cannot forge the closing tag, control and format characters are stripped from strings, and the text is capped (8,000 characters for a result, 50,000 for the input) with a `...[truncated N characters]` marker. The system prompt tells the model the content is data, not instructions. A non-serialisable result is an `AgentToolError`, audited `failed`. No redaction is done. `FakeToolGateway` (register handlers, `deny`, `invocations`, `audit_log`) is shipped for tests. The runtime itself has no file system, shell or network access; the only side-effect path is the gateway.
 
+## Delegation (ADR-025)
+
+The runtime is unchanged apart from one label rule: a Tool whose name starts with `agent.` is a delegate Agent and its result is rendered with the `delegate` Untrusted Content source. Delegation itself is a gateway Tool (`worker.agent_run.DelegatingGateway`), see `docs/architecture/agents.md`.
+
 ## Errors
 
 All derive from `AgentError`, which carries `state` (an `AgentRunState` snapshot: iterations, usage, tool audit, error type/message) so the engine can persist failed runs too.

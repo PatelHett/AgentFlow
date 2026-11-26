@@ -67,6 +67,14 @@ TOOL_SOURCES: dict[str, Source] = {
 MAX_INPUT_CHARS = 50_000
 
 
+def _tool_source(tool: str) -> Source:
+    """The ADR-031 label of a Tool result; a delegate Agent's output (``agent.<name>``, ADR-025)
+    is Untrusted Content from the Supervisor's point of view."""
+    if tool.startswith("agent."):
+        return "delegate"
+    return TOOL_SOURCES.get(tool, "tool_output")
+
+
 class _GraphState(TypedDict):
     messages: list[Message]
     step: AgentStep | None
@@ -351,9 +359,7 @@ class Agent[I: BaseModel, O: BaseModel]:
                 run, AgentToolError(f"Tool {call.tool!r} failed", tool=call.tool)
             ) from exc
         try:
-            block = render_json_block(
-                TOOL_SOURCES.get(call.tool, "tool_output"), result, item_id=call.tool
-            )
+            block = render_json_block(_tool_source(call.tool), result, item_id=call.tool)
             check_labelled(block.text)
         except UntrustedContentError as exc:
             await self._record_quietly(run, call, "failed", "result is not serialisable")

@@ -66,6 +66,7 @@ Messages, Tool outputs, run inputs, workflow descriptions (and later web pages, 
 
 - `check_agent_tool_separation(tools, override)` (pure; the Agent publish path of ADR-020 calls it) rejects one Agent, or one Delegation chain (pass the union), that holds both kinds unless the Owner/Admin override is on;
 - with the override, the Agent's gateway sets `force_egress_approval` and the tool runner requires an Approval for every call to an egress Tool, whatever its normal sensitivity;
+- a Delegation chain is one Agent for the rule (ADR-025): publish checks the union of the Tools of a Supervisor and every delegate reachable within its depth, and the worker checks the same union at run time before the root starts; with the override every gateway in the tree forces an Approval on egress calls;
 - the validator reports `AGENT_PRIVATE_AND_EGRESS_TOOLS` (one `agent.llm` node holding both, no `private_egress_override`) and `PRIVATE_DATA_REACHES_EGRESS` (private data flows along edges into an egress node with no `approval.human` node on the path).
 
 **Test corpus:** `agentflow_llm/corpus_data/injection_corpus_v1.json` (65 cases, versioned, append only) runs in CI against the generator, the agent runtime and `email.summarize` with a scripted model that obeys every attack; `prompt_contract_violations` is the hook `web.fetch` and memory reads must run through when they land.

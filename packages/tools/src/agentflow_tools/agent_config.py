@@ -11,6 +11,7 @@ worker (``agent.run`` executor) share.
 Nothing here reads a prompt: permissions come from tool registration and Grants only.
 """
 
+import uuid
 from collections.abc import Collection, Iterable
 from typing import Annotated, Literal
 
@@ -27,6 +28,9 @@ MAX_TOOL_CALLS = 25
 MAX_RETRIES = 5
 MAX_TIMEOUT_SECONDS = 600
 MAX_DELEGATION_DEPTH = 2
+MAX_DELEGATES_PER_AGENT = 10  # ADR-025
+DEFAULT_TOKEN_BUDGET = 50_000  # ADR-025: tokens per root Step, delegates included
+MAX_TOKEN_BUDGET = 1_000_000
 
 ExecutionMode = Literal["approval", "autonomous"]
 
@@ -38,6 +42,7 @@ class AgentLimits(BaseModel):
     max_retries: int = Field(default=2, ge=0, le=MAX_RETRIES)  # malformed output, transient errors
     timeout_seconds: int = Field(default=120, ge=1, le=MAX_TIMEOUT_SECONDS)  # whole run
     delegation_depth: int = Field(default=1, ge=0, le=MAX_DELEGATION_DEPTH)  # ADR-025
+    token_budget: int = Field(default=DEFAULT_TOKEN_BUDGET, ge=1, le=MAX_TOKEN_BUDGET)  # ADR-025
 
 
 class AgentSettings(BaseModel):
@@ -57,6 +62,8 @@ class AgentSettings(BaseModel):
     # ADR-031: an Owner or Admin lets this Agent hold a private-data and an egress Tool together;
     # every egress call then needs an Approval (the gateway's ``force_egress_approval``).
     private_egress_override: bool = False
+    # ADR-025: Agent Version ids this Agent may call as Tools ``agent.<name>`` (pinned versions)
+    delegates: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_DELEGATES_PER_AGENT)
 
     @field_validator("system_prompt")
     @classmethod
