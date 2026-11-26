@@ -110,3 +110,8 @@ class WebhookRejectedError(Exception):
 
 class BillingUnavailableError(Exception):
     """Billing is not configured on this server (e.g. no webhook secret): HTTP 503."""
+
+
+class EncryptionNotConfiguredError(Exception):
+    """A secret cannot be stored because AGENTFLOW_ENCRYPTION_KEYS is not (validly) set:
+    HTTP 503 with a fixed, actionable message. Never carries the secret."""

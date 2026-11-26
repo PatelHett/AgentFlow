@@ -39,31 +39,35 @@ def _url(org: Org, suffix: str = "") -> str:
     return f"/organizations/{org.id}/llm-providers{suffix}"
 
 
-@pytest.fixture
-def upstream(client: TestClient) -> list[httpx.Request]:
-    """A fake OpenAI-compatible server; scripted through ``upstream.handler``."""
-    seen: list[httpx.Request] = []
-    state: dict[str, Handler] = {}
+class Upstream(list[httpx.Request]):
+    """Requests the fake provider received; set ``handler`` to script its answer."""
 
-    def default(_r: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "model": "llama-3.3-70b-versatile",
-                "choices": [{"message": {"role": "assistant", "content": "OK"}}],
-                "usage": {"prompt_tokens": 3, "completion_tokens": 1},
-            },
-        )
+    handler: Handler | None = None
+
+
+def _ok(_r: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "model": "llama-3.3-70b-versatile",
+            "choices": [{"message": {"role": "assistant", "content": "OK"}}],
+            "usage": {"prompt_tokens": 3, "completion_tokens": 1},
+        },
+    )
+
+
+@pytest.fixture
+def upstream(client: TestClient) -> Upstream:
+    """A fake OpenAI-compatible server standing in for Groq (no network)."""
+    seen = Upstream()
 
     def handle(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return state.get("handler", default)(request)
+        return (seen.handler or _ok)(request)
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
     client.app.dependency_overrides[get_llm_http_client] = lambda: http  # type: ignore[attr-defined]
-    seen_with_state = seen
-    seen_with_state.handler = state  # type: ignore[attr-defined]
-    return seen_with_state
+    return seen
 
 
 def _create(client: TestClient, org: Org, role: str = "admin", **overrides: Any) -> dict[str, Any]:
@@ -276,7 +280,7 @@ def test_duplicate_names_conflict(client: TestClient, build_org: Org) -> None:
 
 
 def test_test_connection_makes_one_tiny_call_and_reports_ok(
-    client: TestClient, build_org: Org, upstream: list[httpx.Request]
+    client: TestClient, build_org: Org, upstream: Upstream
 ) -> None:
     created = _create(client, build_org)
 
@@ -295,9 +299,9 @@ def test_test_connection_makes_one_tiny_call_and_reports_ok(
 
 
 def test_test_connection_reports_errors_without_leaking_the_key(
-    client: TestClient, build_org: Org, upstream: list[httpx.Request], caplog: pytest.LogCaptureFixture
+    client: TestClient, build_org: Org, upstream: Upstream, caplog: pytest.LogCaptureFixture
 ) -> None:
-    upstream.handler["handler"] = lambda _r: httpx.Response(  # type: ignore[attr-defined]
+    upstream.handler = lambda _r: httpx.Response(
         401, json={"error": {"message": f"Invalid API key {KEY}"}}
     )
     created = _create(client, build_org)
@@ -315,9 +319,9 @@ def test_test_connection_reports_errors_without_leaking_the_key(
 
 
 def test_the_organization_default_is_used_by_the_workflow_generator(
-    client: TestClient, build_org: Org, upstream: list[httpx.Request]
+    client: TestClient, build_org: Org, upstream: Upstream
 ) -> None:
-    upstream.handler["handler"] = lambda _r: httpx.Response(  # type: ignore[attr-defined]
+    upstream.handler = lambda _r: httpx.Response(
         200,
         json={
             "model": "llama-3.3-70b-versatile",
@@ -339,9 +343,15 @@ def test_the_organization_default_is_used_by_the_workflow_generator(
 
 
 def test_a_disabled_provider_is_not_used(
-    client: TestClient, build_org: Org, upstream: list[httpx.Request]
+    client: TestClient, build_org: Org, upstream: Upstream
 ) -> None:
-    _create(client, build_org, is_default=True, enabled=False)
+    created = _create(client, build_org, is_default=True)
+    disabled = client.patch(
+        _url(build_org, f"/{created['id']}"),
+        json={"enabled": False},
+        headers=build_org.headers["admin"],
+    )
+    assert disabled.json()["is_default"] is False  # disabling the default clears it
 
     response = client.post(
         f"/organizations/{build_org.id}/workflows/generate",

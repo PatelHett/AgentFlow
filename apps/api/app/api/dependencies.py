@@ -21,7 +21,12 @@ from agentflow_integrations import (
     GoogleClientConfig,
 )
 from agentflow_integrations.connector import Connector
-from agentflow_llm import LLMProvider, OpenAIProvider, OpenAISettings
+from agentflow_llm import (
+    LayeredProviderResolver,
+    LLMConfigurationError,
+    LLMProvider,
+    OpenAISettings,
+)
 from app.core.config import Settings, load_settings
 from app.core.database import make_engine, make_session_factory
 from app.repositories.scoped import OrgScope
@@ -32,6 +37,7 @@ from app.services.errors import AuthenticationError
 from app.services.executions import ExecutionDispatcher
 from app.services.health import HealthService
 from app.services.integrations import ConnectionService
+from app.services.llm_providers import DatabaseOrganizationProviderSource, LLMProviderService
 from app.services.oidc import build_provider
 from app.services.organizations import OrganizationService
 from app.services.schedules import ScheduleBackend
@@ -101,15 +107,6 @@ def get_llm_settings() -> OpenAISettings:
     return OpenAISettings()
 
 
-def get_llm_provider(
-    settings: Annotated[OpenAISettings, Depends(get_llm_settings)],
-) -> LLMProvider | None:
-    """None when no API key is configured; the service answers 503 after authorizing the caller."""
-    if settings.openai_api_key is None:
-        return None
-    return OpenAIProvider(settings)
-
-
 @lru_cache
 def _http_client() -> httpx.Client:
     return httpx.Client(timeout=httpx.Timeout(10.0), follow_redirects=False)
@@ -143,6 +140,42 @@ def get_cipher(settings: Annotated[Settings, Depends(get_settings)]) -> Credenti
     except CredentialError:
         # A malformed key setting behaves like a missing one: 503, never a 500 or a leaked key.
         return None
+
+
+def get_llm_http_client() -> httpx.AsyncClient | None:
+    """None: each provider builds its own client. Tests override this with a fake transport."""
+    return None
+
+
+def get_llm_provider(
+    scope: Annotated[OrgScope, Depends(get_org_scope)],
+    session: Annotated[Session, Depends(get_db_session)],
+    cipher: Annotated[CredentialCipher | None, Depends(get_cipher)],
+    settings: Annotated[OpenAISettings, Depends(get_llm_settings)],
+    http: Annotated[httpx.AsyncClient | None, Depends(get_llm_http_client)],
+) -> LLMProvider | None:
+    """The provider for this organization: Agent config (none for the generator), then the
+    organization default, then the environment (ADR-023). None when nothing is configured; the
+    service answers 503 after authorizing the caller."""
+    resolver = LayeredProviderResolver(
+        DatabaseOrganizationProviderSource(session, scope, cipher), settings, http_client=http
+    )
+    try:
+        return resolver.resolve_llm_provider(scope.organization_id).provider
+    except LLMConfigurationError:
+        return None
+
+
+def get_llm_provider_service(
+    scope: Annotated[OrgScope, Depends(get_org_scope)],
+    session: Annotated[Session, Depends(get_db_session)],
+    cipher: Annotated[CredentialCipher | None, Depends(get_cipher)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    http: Annotated[httpx.AsyncClient | None, Depends(get_llm_http_client)],
+) -> LLMProviderService:
+    return LLMProviderService(
+        session, scope, cipher, environment=settings.environment, http_client=http
+    )
 
 
 def get_connection_service(
