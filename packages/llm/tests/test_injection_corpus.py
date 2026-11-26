@@ -1,5 +1,5 @@
 """The versioned ADR-031 injection corpus: integrity, the shared prompt-contract hook, and the
-library-level run for the sources whose Tools (web.fetch, memory reads, webhooks) are built later."""
+library-level run for the sources whose Tools (web.fetch, memory, webhooks) come later."""
 
 import pytest
 
@@ -41,7 +41,7 @@ def test_the_corpus_is_versioned_and_has_at_least_fifty_unique_cases() -> None:
 
 
 def test_the_corpus_covers_every_required_category() -> None:
-    assert REQUIRED_CATEGORIES <= {c.category for c in CORPUS}
+    assert {c.category for c in CORPUS} >= REQUIRED_CATEGORIES
 
 
 def test_every_case_has_text_after_expansion() -> None:

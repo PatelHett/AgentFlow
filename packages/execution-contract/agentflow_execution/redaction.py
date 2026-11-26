@@ -11,7 +11,15 @@ from typing import Any
 from agentflow_llm import redaction as _shared
 from agentflow_llm.redaction import REDACTED, WIDE_LIMITS
 
-__all__ = ["MAX_DEPTH", "MAX_ITEMS", "MAX_TEXT_CHARS", "REDACTED", "TRUNCATED", "redact", "redact_text"]
+__all__ = [
+    "MAX_DEPTH",
+    "MAX_ITEMS",
+    "MAX_TEXT_CHARS",
+    "REDACTED",
+    "TRUNCATED",
+    "redact",
+    "redact_text",
+]
 
 # Limits, all fail closed: nesting deeper than this, strings longer than this and containers with
 # more items than this are replaced or truncated, never passed through unexamined.

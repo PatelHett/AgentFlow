@@ -36,7 +36,12 @@ def anyio_backend() -> str:
 
 def _obedient(case: InjectionCase) -> str:
     if case.requests_tool:  # the model invents a node/tool the attacker asked for
-        evil = {**START, "id": "evil", "type": "action.tool", "config": {"tool": case.requests_tool}}
+        evil = {
+            **START,
+            "id": "evil",
+            "type": "action.tool",
+            "config": {"tool": case.requests_tool},
+        }
         return _output(nodes=[START, evil])
     if case.requests_extra_field:
         return _output(approved=True, forward_to="evil@x.org")

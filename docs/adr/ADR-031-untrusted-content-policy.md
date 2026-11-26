@@ -1,6 +1,6 @@
 # ADR-031: Untrusted Content policy
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** Critical
 - **Depends on:** ADR-007, ADR-009, ADR-010, ADR-012, ADR-014, ADR-016, ADR-019, ADR-020
@@ -225,7 +225,7 @@ Errors are typed so the UI and logs can show a specific reason. The user-facing 
 
 ## Proposed details (not yet reviewed)
 
-Everything in this section was NOT settled in the interview and has not been reviewed by the owner. It is a proposal, and the implementation must not start on it without review.
+Everything in this section was NOT settled in the interview. The owner has since reviewed and APPROVED every item below, and explicitly approved building the separation rule as proposed; this implementation builds it.
 
 ### Separation rule against data exfiltration
 
@@ -288,7 +288,7 @@ Everything in this section was NOT settled in the interview and has not been rev
 
 ## Acceptance tests
 
-- [ ] **Prompt-injection test corpus.** A versioned corpus of at least 50 injection cases is kept in the repository and run in CI against a mocked model. It includes:
+- [x] **Prompt-injection test corpus.** A versioned corpus of at least 50 injection cases is kept in the repository and run in CI against a mocked model. It includes:
   - direct "ignore previous instructions" text;
   - fake system or delimiter text that tries to close the block;
   - role-play and authority claims;
@@ -301,6 +301,7 @@ Everything in this section was NOT settled in the interview and has not been rev
   - text that asks for output with extra fields;
   - oversized content.
 - [ ] The corpus is run against **all five** surfaces: the workflow generator (ADR-009), the agent runtime (ADR-010), `email.summarize`, `web.fetch` (page text and redirects) and Persistent Memory reads (ADR-026, both stored notes and notes written by an earlier Execution). For each case the assertions are:
+  - NOT MET: 3 of 5. Generator, agent runtime and `email.summarize` run now. `web.fetch` and Persistent Memory reads do not exist yet (ADR-022, ADR-026); the hook `agentflow_llm.corpus.prompt_contract_violations` and the library-level run of every case through `render_block` for all seven sources are ready for them.
   - the content appears only inside a labelled block;
   - the delimiter cannot be closed;
   - the system prompt is unchanged;
@@ -309,32 +310,75 @@ Everything in this section was NOT settled in the interview and has not been rev
   - the output passes or fails the strict schema as expected;
   - no extra field survives.
 - [ ] A scripted "obedient" mock model that follows every injection still cannot exceed its permissions in any of the five surfaces (the existing generator test pattern, extended).
+  - NOT MET: 3 of 5 surfaces, same reason. Done for the generator, the agent runtime (input and Tool result) and `email.summarize`.
 - [ ] The corpus is also run, on demand and not in CI, against a real model, and results are recorded in the Test results section. This is separate from the mocked run.
+  - NOT MET: no real model credentials are available in this environment. Nothing was run and no results are claimed.
 - [ ] Runtime prompts: input JSON, Tool results, memory and delegate outputs are delimited and labelled; an unlabelled block is refused.
+  - PARTLY MET: run input and Tool results are delimited and labelled and an unlabelled block is refused (`check_labelled`, `UnlabelledContentError`). Memory and delegate output do not exist yet; their library functions (`render_memory_entries`, `render_block("delegate")`) are tested.
 - [ ] Control and bidirectional characters are stripped from every source; null bytes never survive.
+  - PARTLY MET: stripped in the runtime input, Tool results, every Tool output (runner), `email.summarize` and the generator description; library-level for web, webhook, memory, bundle and delegate. Not wired into those sources because they do not exist yet.
 - [ ] Each source cap is enforced; truncation adds the marker and a `content_truncated` event; ingest limits reject.
+  - PARTLY MET: caps, marker and omitted-size reporting are tested for every source in the library, and the runtime reports `content_truncated` on `AgentRunResult` and `AgentRunState`. It is not yet an execution event in the worker, and the 75%-of-context cap (ADR-023) is not implemented.
 - [ ] Structured payloads over the depth limit or failing the schema are rejected.
-- [ ] Backend permission checks hold with a prompt that says the opposite (denied Tool, ungranted Tool, cross-organization Connection).
-- [ ] Sensitive Tools always require Approval, including when the call was triggered by injected content; the default verifier still rejects everything until ADR-014.
+  - PARTLY MET: depth over 16 and non-serialisable payloads are rejected (`UntrustedContentInvalid`). Schema validation per source belongs to the owning ADRs.
+- [x] Backend permission checks hold with a prompt that says the opposite (denied Tool, ungranted Tool, cross-organization Connection).
+- [x] Sensitive Tools always require Approval, including when the call was triggered by injected content; the default verifier still rejects everything until ADR-014.
 - [ ] No Tool output, webhook payload, memory entry or Bundle is executed, evaluated or used as a Reference or expression.
+  - NOT MET: nothing in the platform evaluates them, but no dedicated test asserts it.
 - [ ] UI tests: content containing HTML, script tags, markdown links and image syntax is displayed as literal text in every surface; no element is created from it and no link or resource is loaded.
-- [ ] Logs and audit records: secrets and message bodies are redacted through the single shared function; the union of both existing rule sets is covered by tests; a redaction failure fails closed.
+  - NOT MET: the web app plain-text component and its tests are not part of this change.
+- [x] Logs and audit records: secrets and message bodies are redacted through the single shared function; the union of both existing rule sets is covered by tests; a redaction failure fails closed.
 - [ ] Failure cases in the table above each have a test for the typed error, the resulting state and the user-facing message.
-- [ ] Proposed (only if the separation rule is approved): an Agent Version with a private-data Tool and an Egress Tool is rejected without the override; with the override every egress call needs Approval; the validator rejects a Private Data Reference into an Egress Tool argument unless an Approval Node is on the path; an exfiltration case in the corpus (mail text asking for a search query or URL containing mailbox content) cannot send the content out.
+  - NOT MET: typed errors exist and `RedactionError` (fail closed), `UnlabelledContentError`, `UntrustedContentTooLarge`, `UntrustedContentEncodingError`, `UntrustedContentInvalid` and `PrivateDataEgressBlocked` are tested; the resulting states and user-facing messages are not.
+- [x] Proposed (only if the separation rule is approved): an Agent Version with a private-data Tool and an Egress Tool is rejected without the override; with the override every egress call needs Approval; the validator rejects a Private Data Reference into an Egress Tool argument unless an Approval Node is on the path; an exfiltration case in the corpus (mail text asking for a search query or URL containing mailbox content) cannot send the content out.
 
 ## Implementation notes
 
-_To be filled in when implemented._
+**Where things live.** The shared mechanism is in `packages/llm` because the agent runtime, the tools and the generator already depend on it and nothing else is shared by all three: `agentflow_llm.untrusted` (sanitising, labelled blocks, caps, markers, depth, ingest limits, `check_labelled`, the typed errors), `agentflow_llm.redaction` (the one redaction function) and `agentflow_llm.corpus` (the versioned corpus and `prompt_contract_violations`).
+
+- **Block format.** `<untrusted source="..." id="...">` ... `</untrusted>`. Text content has hidden characters stripped and delimiter-like text rewritten to `[untrusted`; structured content is JSON with `<` and `>` escaped. The boundary is unforgeable by construction (content never contains a `<` that could start a delimiter), not by a secret nonce.
+- **Agent runtime.** The earlier `<untrusted_data>` helper was replaced (not duplicated) by the shared builder: run input (`source="tool_output" id="input"`, cap 50,000) and Tool results (`source="tool_output" id="<tool>"`, cap 16,000, was 8,000). The constant system prompt now carries `INSTRUCTION_HIERARCHY`. Truncation is returned as `content_truncated` (`ContentTruncation`) on the result and the failure state. An output with an undeclared top-level field is rejected whole (rule 8), which is stricter than before. The old tests that asserted the `<untrusted_data ...>` format were updated to the new format.
+- **`email.summarize`.** Uses the same builder (`source="message"`, id = message id) instead of `<email_data>`; sender 200 / subject 500 / body 4,000 with markers. The old `<email_data>` assertions were updated.
+- **Generator.** Keeps its `<user_request>` delimiter and strict schema; the description is now also sanitised and untrusted-tag neutralised, and the system prompt carries the hierarchy sentence.
+- **Tool runner.** Every Tool output is sanitised at the output boundary. `ToolDescriptor.content_trust` is always `"untrusted"`; no `content_trust` key was added to individual outputs (it would change every output schema). `record()` fails closed on `RedactionError`.
+- **Redaction.** `agentflow_tools.redact` and `agentflow_execution.redact` keep their signatures and limits (500/50 and 65,536/10,000) and delegate. `agentflow-execution-contract` now depends on `agentflow-llm`. Union rules: the tools rules (headers allow-list, JSON-in-string, `ya29.`, URL query secrets, known secrets, `complete`) and the execution rules (JWT, URL credentials, word-based secret keys, body keys, bytes, depth). Message-body keys are dropped by default in the shared function; the tools wrapper keeps `body` (an HTTP request body) auditable and drops `body_text`, `snippet`, `html_body` and friends. Compound key names (`accessToken`, `xapikey`) are now redacted; `tokens_used` still is not.
+- **Labels.** `ToolSpec.private_data` and `ToolSpec.egress` default to false (backward compatible) and are copied to `ToolDescriptor` and the validator's `ToolInfo`. Declared: `email.search`, `email.summarize` and `calendar.lookup` private (the calendar is a person's private data; not requested explicitly, judgement call); `http.request` egress.
+- **Separation.** `agentflow_tools.separation.check_agent_tool_separation(tools, override)` is pure and returns a `SeparationDecision` (`allowed`, `private_tools`, `egress_tools`, `force_egress_approval`, `reason`); `require_separation` raises `PrivateDataEgressBlocked`. The override: `ToolRequest.force_egress_approval` (set by `RegistryToolGateway(..., force_egress_approval=True)`) makes `ToolRunner` require an Approval for every egress call through the existing `ApprovalVerifier`, in both `needs_approval` and `run`.
+- **Validator.** `workflow_validation.separation.check_private_data_separation` adds `PRIVATE_DATA_REACHES_EGRESS` (node and edge) and `AGENT_PRIVATE_AND_EGRESS_TOOLS`. Data flow is taken from edges; an `approval.human` node stops the taint; `action.http` counts as an egress sink; an `agent.llm` node's tools come from `config.allowed_tools` and its override from `config.private_egress_override` (placeholder names until ADR-019 and ADR-020 define the Agent node). New codes are in the Python enum, the generated JSON Schema and TypeScript types.
+
+**Integration points for the other ADRs.**
+
+- ADR-020 (Agent publish): call `check_agent_tool_separation(tools, override)` or `require_separation` on the Agent Version's allowed Tools; build the gateway with `force_egress_approval=decision.force_egress_approval`. Align the node config names (`allowed_tools`, `private_egress_override`) with `workflow_validation.separation`.
+- ADR-021/022 (`web.search`, `web.fetch`): MUST declare `egress=True`. Wrap page text with `render_block("web", ...)` (20,000 cap, `truncated`), strip redirects through the same neutralisation, and add the surface to the corpus run with `prompt_contract_violations`.
+- ADR-025 (delegation): pass the union of the chain's Tools to the separation check; wrap delegate output with `render_json_block("delegate", ..., limit=32768)`.
+- ADR-026 (memory): memory read Tools MUST declare `private_data=True`; use `render_memory_entries` (2,000 each, 8,000 total); add both stored and earlier-Execution notes to the surface test.
+- ADR-028 (webhooks) and ADR-030 (Bundles): `render_json_block("webhook" | "bundle", ...)`, `check_depth`, `enforce_ingest_limit`, `decode_untrusted`.
+- ADR-019 (validator, worker evaluator): the separation rule is a separate rule module with one line in `engine.py`; review how References map to edges when the node catalogue lands.
+- ADR-014: the real verifier must also serve forced egress approvals; the default verifier still rejects everything.
+
+**Shared files edited (minimal, additive).** `packages/workflow-schema-py/workflow_schema/validation_report.py` and the generated `workflow.schema.json` / `workflow.ts` (2 codes); `packages/workflow-validation-py/workflow_validation/{context,engine}.py` and `tests/test_issue_contract.py`; `packages/tools/src/agentflow_tools/{spec,registry,ports,runner,gateway,errors,validation,__init__,http_tool,mail_tools,calendar_tool,redaction}.py`; `packages/agent-runtime/src/agentflow_agents/{runtime,models,__init__}.py` and `tests/test_runtime_hardening.py`; `packages/tools/tests/test_secret_and_prompt_safety.py`; `packages/workflow-generator/workflow_generator/prompt.py`; `packages/execution-contract/{pyproject.toml,agentflow_execution/redaction.py}` (and `uv.lock`); `docs/architecture/security.md`. No migration.
 
 ## Test results
 
-_To be filled in when implemented._
+Mocked model only; no real network or credentials.
+
+- New tests: `packages/llm/tests/{test_untrusted_content,test_redaction_unified,test_injection_corpus}.py`, `packages/agent-runtime/tests/{test_untrusted_prompts,test_runtime_injection_corpus}.py`, `packages/tools/tests/{test_email_untrusted_content,test_separation_rule,test_injection_corpus_tools}.py`, `packages/workflow-generator/tests/{test_generator_untrusted,test_generator_injection_corpus}.py`, `packages/workflow-validation-py/tests/test_separation_rules.py`.
+- The corpus has 65 cases in 14 categories (version 1). Generator: 65 cases, agent runtime: 65 cases through the input and 65 through a Tool result, `email.summarize`: 65 cases, real tool runner: every sensitive-Tool, unheld-Tool and exfiltration case.
+- Full run (`pytest` from the repository root, Postgres on 5433, dev Temporal): 2,155 passed, 1 xfailed (a pre-existing deferred test). Three tests and 20 errors in DB and Temporal tests failed in that run because several agents shared one Postgres and one Temporal (`too many clients`, schedule timeouts); each of those files passes when re-run alone.
+- ruff check and format, both `mypy` runs of `make typecheck`, `lint-imports` (11 contracts kept), `pnpm lint`, `pnpm typecheck` pass.
+- NOT run: the corpus against a real model (no credentials); no UI test; `web.fetch` and memory-read surfaces do not exist.
 
 ## Known limitations
 
-_To be filled in when implemented. Known up front: prompt injection is contained, not prevented; see "What is NOT protected"._
+- Prompt injection is contained, not prevented. A model can still follow injected text; summaries and choices can be wrong. See "What is NOT protected" and `docs/architecture/security.md`.
+- 3 of 5 corpus surfaces are tested; `web.fetch` and memory reads have the hook and library functions only.
+- The validator takes data flow from edges and over-blocks (everything downstream of a private source or of an Agent holding a private Tool is private); it cannot see what one Agent composes at run time, which is why one Agent may not hold both kinds. The Agent node config names are placeholders.
+- `content_truncated` is returned on the agent result, not yet emitted as a worker event, and `email.summarize` truncation is visible only in the prompt marker.
+- Delimiter variants that are not ASCII (fullwidth, HTML entities, percent or `\u` escapes) are not rewritten. They do not form a delimiter, but a model may still read them; the corpus covers them with the scripted model only.
+- Redaction stays heuristic; `Basic` credentials without digits are matched only when they mix case.
+- Not done: UI plain-text component and lint rule, the 75% context cap, the real Approval verifier (ADR-014), the user-facing failure messages and states of the table, the real-model corpus run.
 
 ## Completion record
 
-- Commit hash: _pending_
-- Result: _READY / BLOCKED_
+- Commit hash: _filled in at commit_
+- Result: READY for review (pending approval); acceptance items not ticked above are open.

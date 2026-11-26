@@ -48,3 +48,34 @@ The web CSP keeps `'unsafe-inline'` for scripts and styles: Next.js emits inline
 ## Authentication in production
 
 `AGENTFLOW_AUTH_PROVIDER=dev` is refused at startup. Production uses the `local` provider: operator-provisioned users with scrypt-hashed passwords (`secrets/agentflow_local_users`), no self-registration, no password reset, no MFA. It exists so the production stack is usable without a cloud identity provider; a real OIDC provider replaces it behind the same `OidcProvider` interface (ADR-004).
+
+## Untrusted Content policy (ADR-031)
+
+Messages, Tool outputs, run inputs, workflow descriptions (and later web pages, webhook payloads, memory and Bundles) are data, never instructions. The model is never a security boundary: permissions, Approvals, allowed Tools and output schemas are enforced by the backend. Prompt injection is **contained, not prevented**.
+
+**One mechanism** (`agentflow_llm.untrusted`, used by the agent runtime, `email.summarize` and the generator):
+
+- every item goes only in the user message, in `<untrusted source="..." id="...">` (sources: `message`, `web`, `tool_output`, `webhook`, `memory`, `bundle`, `delegate`); a block without a valid label is refused (`UnlabelledContentError`);
+- control, bidirectional, zero-width, BOM and NUL characters are stripped, line endings and NFC normalised; text that looks like the delimiter is rewritten (`[untrusted`), structured payloads have `<` and `>` escaped, so content cannot close a block;
+- caps per source (message 4,000, sender 200, subject 500, tool output 16,000, web 20,000, webhook 16,000, memory 2,000 per entry and 8,000 total, delegate 32 KiB); over the cap the content is cut with `[truncated: N characters omitted]` and the agent run reports `content_truncated`; ingest limits reject instead (`UntrustedContentTooLarge`); structured payloads over depth 16 are rejected;
+- the runner strips hidden characters from every Tool output; the agent output is rejected whole if it has a field the schema does not declare.
+
+**One redaction function** (`agentflow_llm.redaction`): the union of the former tool-audit and execution-log rules, wrapped by `agentflow_tools.redaction` and `agentflow_execution.redaction`. It fails closed: `RedactionError`, and the tool runner drops the audit record and fails the call.
+
+**Private data and Egress** (the separation rule, approved by the owner): `ToolSpec` declares `private_data` and `egress` (default false). `email.search`, `email.summarize` and `calendar.lookup` are private; `http.request` is egress. Any new Tool that sends data out (`web.search`, `web.fetch`, a send-email Tool, ...) MUST declare `egress=True`, and a memory read Tool MUST declare `private_data=True`.
+
+- `check_agent_tool_separation(tools, override)` (pure; the Agent publish path of ADR-020 calls it) rejects one Agent, or one Delegation chain (pass the union), that holds both kinds unless the Owner/Admin override is on;
+- with the override, the Agent's gateway sets `force_egress_approval` and the tool runner requires an Approval for every call to an egress Tool, whatever its normal sensitivity;
+- the validator reports `AGENT_PRIVATE_AND_EGRESS_TOOLS` (one `agent.llm` node holding both, no `private_egress_override`) and `PRIVATE_DATA_REACHES_EGRESS` (private data flows along edges into an egress node with no `approval.human` node on the path).
+
+**Test corpus:** `agentflow_llm/corpus_data/injection_corpus_v1.json` (65 cases, versioned, append only) runs in CI against the generator, the agent runtime and `email.summarize` with a scripted model that obeys every attack; `prompt_contract_violations` is the hook `web.fetch` and memory reads must run through when they land.
+
+**What is NOT protected** (see ADR-031 for the full list):
+
+- a model can still follow injected text: summaries and choices can be wrong. Containment limits the consequence, not the influence;
+- anything a granted, non-sensitive Tool can do with attacker-chosen arguments succeeds within caps and budgets;
+- exfiltration is reduced only by the separation rule. The static check follows edges, not what one Agent composes at run time (that is why one Agent cannot hold both kinds); Private data typed in as a literal, timing and size channels, and an approver who does not read the arguments are uncovered;
+- data derived from private data is private only by the conservative rule (everything downstream of a private source, or of an Agent holding a private Tool). This over-blocks;
+- the stripping rules do not cover new Unicode tricks, homoglyphs, fullwidth or entity-encoded delimiters (they are not interpreted as delimiters, but a model may read them), or text in images;
+- redaction is heuristic (key names and patterns); a secret in an unusual format can reach a log;
+- the UI plain-text rendering rule, the real approval verifier (ADR-014) and the web, memory, webhook and Bundle sources are not part of this change.

@@ -60,7 +60,11 @@ def test_private_data_reaching_an_egress_tool_is_an_error_on_the_node_and_the_ed
 
 def test_the_taint_follows_the_path_through_other_nodes() -> None:
     flow = _flow(
-        [_tool("mail", "email.search"), _tool("sum", "email.summarize"), _tool("web", "web.search")],
+        [
+            _tool("mail", "email.search"),
+            _tool("sum", "email.summarize"),
+            _tool("web", "web.search"),
+        ],
         [("mail", "sum"), ("sum", "web")],
     )
     assert _codes(flow) == [("PRIVATE_DATA_REACHES_EGRESS", "web", "e2")]
@@ -68,7 +72,10 @@ def test_the_taint_follows_the_path_through_other_nodes() -> None:
 
 def test_an_http_action_is_an_egress_sink_too() -> None:
     flow = _flow(
-        [_tool("mail", "email.search"), _node("post", "action.http", {"method": "POST", "url": "x"})],
+        [
+            _tool("mail", "email.search"),
+            _node("post", "action.http", {"method": "POST", "url": "x"}),
+        ],
         [("mail", "post")],
     )
     assert [c[:2] for c in _codes(flow)] == [("PRIVATE_DATA_REACHES_EGRESS", "post")]

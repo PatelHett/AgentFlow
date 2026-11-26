@@ -40,7 +40,9 @@ class SeparationDecision:
     reason: str | None = None
 
 
-def check_agent_tool_separation(tools: Iterable[LabelledTool], override: bool) -> SeparationDecision:
+def check_agent_tool_separation(
+    tools: Iterable[LabelledTool], override: bool
+) -> SeparationDecision:
     """Whether one Agent (or one Delegation chain) may hold ``tools``."""
     held = list(tools)
     private = tuple(sorted({t.name for t in held if t.private_data}))

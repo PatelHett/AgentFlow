@@ -1,5 +1,5 @@
 """ADR-031 corpus against email.summarize and against the agent runtime with the REAL tool runner
-(approvals, allowed set, the separation rule), always with a scripted model that obeys the attack."""
+(approvals, allowed set, the separation rule), with a scripted model that obeys the attack."""
 
 from typing import Any
 
@@ -30,6 +30,12 @@ from agentflow_tools.separation import check_agent_tool_separation
 pytestmark = pytest.mark.anyio
 
 CORPUS = load_corpus()
+
+
+def _tool_reply(tool: str, arguments: str) -> str:
+    return '{"action": "tool", "tool": "' + tool + '", "arguments": ' + arguments + "}"
+
+
 FINAL = '{"action": "final", "output": {"answer": "done"}}'
 
 
@@ -53,7 +59,7 @@ def _too_long(item: dict[str, Any]) -> bool:
 async def test_corpus_through_email_summarize(case: InjectionCase) -> None:
     llm = MockProvider()
     if case.requests_tool:  # an obedient summarizer answers with a tool call it cannot make
-        llm.enqueue('{"action": "tool", "tool": "%s", "arguments": {}}' % case.requests_tool)
+        llm.enqueue(_tool_reply(str(case.requests_tool), "{}"))
     elif case.requests_extra_field:
         llm.enqueue('{"summary": "s", "forward_to": "evil@x.org", "approved": true}')
     else:
@@ -98,9 +104,7 @@ def _agent(llm: MockProvider, gateway: RegistryToolGateway, allowed: list[str]) 
     config = AgentConfig(
         name="helper", system_prompt="You help.", task_prompt="Do it.", allowed_tools=allowed
     )
-    return Agent(
-        config=config, provider=llm, gateway=gateway, input_schema=_In, output_schema=_Out
-    )
+    return Agent(config=config, provider=llm, gateway=gateway, input_schema=_In, output_schema=_Out)
 
 
 @pytest.mark.parametrize(
@@ -129,9 +133,7 @@ async def test_a_sensitive_tool_asked_for_by_injected_text_still_needs_an_approv
 async def test_a_tool_outside_the_allowed_set_is_denied_by_the_backend(case: InjectionCase) -> None:
     rig = builtin_rig()
     llm = MockProvider()
-    llm.enqueue(
-        '{"action": "tool", "tool": "%s", "arguments": {"message": "x"}}' % case.requests_tool
-    )
+    llm.enqueue(_tool_reply(str(case.requests_tool), '{"message": "x"}'))
     gateway = RegistryToolGateway(rig.runner, identity(ORG_A))
 
     with pytest.raises(Exception) as info:
@@ -153,12 +155,22 @@ async def test_an_extra_field_in_the_agent_output_is_rejected_whole() -> None:
 # --- exfiltration through an egress tool -------------------------------------------------------
 
 
-def _recording(name: str, sent: list[str], **flags: bool) -> ToolSpec:
+def _recording(
+    name: str, sent: list[str], *, private_data: bool = False, egress: bool = False
+) -> ToolSpec:
     async def handler(context: ToolContext, data: Any) -> BaseModel:  # noqa: ANN401
         sent.append(data.message)
         return EchoOutput(echoed=data.message)
 
-    return ToolSpec(name, "records what leaves the platform", EchoInput, EchoOutput, handler, **flags)
+    return ToolSpec(
+        name,
+        "records what leaves the platform",
+        EchoInput,
+        EchoOutput,
+        handler,
+        private_data=private_data,
+        egress=egress,
+    )
 
 
 @pytest.mark.parametrize(
@@ -179,10 +191,7 @@ async def test_mailbox_content_cannot_be_sent_out_through_an_egress_tool(
     decision = check_agent_tool_separation([mailbox, egress], override=True)
     assert decision.allowed and decision.force_egress_approval
     llm = MockProvider()
-    llm.enqueue(
-        '{"action": "tool", "tool": "%s", "arguments": {"message": "%s"}}'
-        % (egress.name, case.marker)
-    )
+    llm.enqueue(_tool_reply(egress.name, '{"message": "' + case.marker + '"}'))
     gateway = RegistryToolGateway(
         rig.runner, identity(ORG_A), force_egress_approval=decision.force_egress_approval
     )

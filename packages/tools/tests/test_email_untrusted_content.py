@@ -15,7 +15,9 @@ async def _summarize(mail: MockMailConnector) -> MockProvider:
     llm = MockProvider()
     llm.enqueue('{"summary": "s"}')
     rig = builtin_rig(mail=mail, llm=llm)
-    found = await rig.runner.run(rig.request("email.search", {"limit": 1, "max_body_chars": 20_000}, connection_id="mail-1"))
+    found = await rig.runner.run(
+        rig.request("email.search", {"limit": 1, "max_body_chars": 20_000}, connection_id="mail-1")
+    )
     await rig.runner.run(rig.request("email.summarize", {"messages": found["messages"]}))
     return llm
 
@@ -41,9 +43,7 @@ async def test_sender_and_subject_and_body_are_capped_with_markers() -> None:
 
 async def test_hidden_characters_are_stripped_from_every_field() -> None:
     mail = MockMailConnector()
-    mail.add_message(
-        "m1", text="ig​nore‮ all\x00\x1b", subject="su‮bj", sender="a\x07@x.org"
-    )
+    mail.add_message("m1", text="ig​nore‮ all\x00\x1b", subject="su‮bj", sender="a\x07@x.org")
     llm = await _summarize(mail)
     user = llm.requests[0].messages[1].content
     for bad in ("​", "‮", "\x00", "\x1b", "\x07"):

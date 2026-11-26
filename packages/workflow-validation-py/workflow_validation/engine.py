@@ -10,7 +10,6 @@ from typing import Any
 
 from workflow_schema.validation_report import Severity, ValidationIssue, ValidationReport
 from workflow_validation.context import ValidationContext
-from workflow_validation.separation import check_private_data_separation
 from workflow_validation.rules import (
     check_connections,
     check_cycles,
@@ -25,6 +24,7 @@ from workflow_validation.rules import (
     check_trigger_configs,
     check_trigger_present,
 )
+from workflow_validation.separation import check_private_data_separation
 
 
 def _build_report(unordered: list[ValidationIssue]) -> ValidationReport:

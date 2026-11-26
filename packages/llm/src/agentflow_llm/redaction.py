@@ -229,7 +229,9 @@ def _headers(headers: dict[Any, Any]) -> dict[str, Any]:
     }
 
 
-def _string(value: str, known: tuple[str, ...], drop: frozenset[str], limits: Limits, d: int) -> str:
+def _string(
+    value: str, known: tuple[str, ...], drop: frozenset[str], limits: Limits, d: int
+) -> str:
     for secret in known:
         if secret:
             value = value.replace(secret, REDACTED)

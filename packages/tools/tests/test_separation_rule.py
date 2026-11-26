@@ -5,7 +5,7 @@ import uuid
 from typing import Any
 
 import pytest
-from tool_support import ORG_A, EchoInput, EchoOutput, builtin_rig, echo_spec, identity, make_rig
+from tool_support import ORG_A, builtin_rig, echo_spec, identity, make_rig
 
 from agentflow_agents import ToolCall
 from agentflow_tools import (
@@ -193,7 +193,3 @@ async def test_a_redaction_failure_drops_the_audit_record_and_fails_the_call() -
         await rig.runner.record(rig.request("test.echo", bad), "denied")
     assert "logging error" in str(info.value)
     assert rig.audit.entries == []
-
-
-def test_echo_models_are_importable_for_the_fixture() -> None:
-    assert EchoInput and EchoOutput

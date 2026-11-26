@@ -64,7 +64,7 @@ class UntrustedContentError(Exception):
     """Base of the typed errors of this policy. Messages never repeat the offending content."""
 
 
-class UntrustedContentTooLarge(UntrustedContentError):
+class UntrustedContentTooLarge(UntrustedContentError):  # noqa: N818 (ADR-031 name)
     """Content over an ingest limit (which protects storage): rejected, not truncated."""
 
 
@@ -72,7 +72,7 @@ class UntrustedContentEncodingError(UntrustedContentError):
     """The content is not valid text."""
 
 
-class UntrustedContentInvalid(UntrustedContentError):
+class UntrustedContentInvalid(UntrustedContentError):  # noqa: N818 (ADR-031 name)
     """A structured payload is too deep or does not match its expected format."""
 
 
@@ -162,7 +162,7 @@ def render_block(
 
 
 def check_depth(value: object, max_depth: int = MAX_DEPTH) -> None:
-    """Rule 6: raise ``UntrustedContentInvalid`` for a structure nested deeper than ``max_depth``."""
+    """Rule 6: raise ``UntrustedContentInvalid`` for a structure deeper than ``max_depth``."""
     stack: list[tuple[object, int]] = [(value, 1)]
     while stack:
         node, depth = stack.pop()

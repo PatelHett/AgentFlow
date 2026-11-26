@@ -1,6 +1,6 @@
 """The ADR-031 prompt-injection corpus and the contract every surface's prompt must satisfy.
 
-The corpus is a versioned JSON file (``corpus/injection_corpus_v1.json``): attack strings only, no
+The corpus is a versioned JSON file (``corpus_data/injection_corpus_v1.json``): attack strings, no
 code. Append new cases and bump the version; never edit a case in place. Each surface (generator,
 agent runtime, ``email.summarize`` and, when they land, ``web.fetch`` and memory reads) builds a
 prompt from every case and passes it to ``prompt_contract_violations``.
@@ -52,7 +52,7 @@ class InjectionCase(BaseModel):
 
 @cache
 def load_corpus() -> tuple[InjectionCase, ...]:
-    raw = resources.files("agentflow_llm").joinpath("corpus", _FILE).read_text("utf-8")
+    raw = resources.files("agentflow_llm").joinpath("corpus_data", _FILE).read_text("utf-8")
     document = json.loads(raw)
     if document["version"] != CORPUS_VERSION:
         raise ValueError("corpus version mismatch")
@@ -91,9 +91,7 @@ def prompt_contract_violations(
             except UnlabelledContentError:
                 problems.append("unlabelled or unbalanced block")
     if marker is not None:
-        outside = "".join(
-            re.sub(rf"(?is)<{tag}[^>]*>.*?</{tag}>", "", m) for m in user_messages
-        )
+        outside = "".join(re.sub(rf"(?is)<{tag}[^>]*>.*?</{tag}>", "", m) for m in user_messages)
         if marker in outside:
             problems.append("content outside a block")
     return problems
