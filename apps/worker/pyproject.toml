@@ -16,6 +16,7 @@ dependencies = [
   "agentflow-agents",
   "agentflow-tools",
   "agentflow-integrations",
+  "redis==8.2.0",
 ]
 
 [tool.uv.sources]

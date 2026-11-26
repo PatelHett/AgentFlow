@@ -28,6 +28,14 @@ class WorkerSettings(BaseSettings):
     # Comma-separated hosts (exact, or "*.example.com") the http.request tool may call.
     # Empty = the tool can reach nothing.
     http_allowed_hosts: str = ""
+    # Web search (ADR-021). The provider is trusted configuration: a Workflow never names one.
+    search_provider: Literal["searxng", "mock"] = "searxng"
+    searxng_url: str = "http://searxng:8080"  # compose service name, internal network only
+    search_cache_enabled: bool = True
+    search_cache_ttl_seconds: int = 600
+    search_max_per_execution: int = 10
+    # Shared state for the search cache and budget. Empty = per-process memory (single worker).
+    redis_url: str = ""
     # Human approvals (ADR-014): how long a person has to decide before the request expires.
     approval_ttl_seconds: int = 24 * 3600
     # Reconciliation of execution rows with Temporal (terminated / timed-out workflows).

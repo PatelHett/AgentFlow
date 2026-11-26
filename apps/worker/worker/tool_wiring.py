@@ -6,6 +6,7 @@ This is the only place tools are registered for the worker; workflows and users 
 from collections.abc import Callable
 
 import httpx
+import redis.asyncio
 from sqlalchemy import Engine
 
 from agentflow_integrations import CredentialCipher, GmailConnector, GoogleClientConfig
@@ -13,7 +14,18 @@ from agentflow_integrations.connector import Connector
 from agentflow_llm import LLMProvider
 from agentflow_tools import BuiltinDependencies, ToolRunner, default_tool_registry
 from agentflow_tools.netguard import HttpPolicy
+from agentflow_tools.web_search import (
+    InMemorySearchBudget,
+    InMemorySearchCache,
+    MockSearchProvider,
+    SearchBudget,
+    SearchCache,
+    SearchProvider,
+    WebSearchDependencies,
+)
+from agentflow_tools.web_search.searxng import SearxngProvider
 from worker.config import WorkerSettings
+from worker.search_redis import RedisSearchBudget, RedisSearchCache
 from worker.tool_adapters import (
     PostgresApprovalVerifier,
     PostgresAuditSink,
@@ -21,6 +33,31 @@ from worker.tool_adapters import (
     PostgresIdempotencyStore,
     PostgresToolPermissions,
 )
+
+
+def build_web_search_dependencies(settings: WorkerSettings) -> WebSearchDependencies:
+    """The Search Provider, cache and budget `web.search` uses (ADR-021), from trusted settings."""
+    provider: SearchProvider = (
+        MockSearchProvider()
+        if settings.search_provider == "mock"
+        else SearxngProvider(settings.searxng_url)
+    )
+    cache: SearchCache | None = None
+    budget: SearchBudget = InMemorySearchBudget()
+    if settings.redis_url:
+        client = redis.asyncio.from_url(settings.redis_url, decode_responses=True)
+        budget = RedisSearchBudget(client)
+        if settings.search_cache_enabled:
+            cache = RedisSearchCache(client)
+    elif settings.search_cache_enabled:
+        cache = InMemorySearchCache()
+    return WebSearchDependencies(
+        provider=provider,
+        cache=cache,
+        budget=budget,
+        max_searches_per_execution=settings.search_max_per_execution,
+        cache_ttl_seconds=settings.search_cache_ttl_seconds,
+    )
 
 
 def build_tool_runner(
@@ -31,7 +68,9 @@ def build_tool_runner(
     )
     registry = default_tool_registry(
         BuiltinDependencies(
-            llm_provider=provider_factory, http_policy=HttpPolicy(allowed_hosts=hosts)
+            llm_provider=provider_factory,
+            http_policy=HttpPolicy(allowed_hosts=hosts),
+            web_search=build_web_search_dependencies(settings),
         )
     )
     # Compose passes empty strings for unset values: empty means "not configured".
