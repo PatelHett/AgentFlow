@@ -164,7 +164,8 @@ CI_ENV = POSTGRES_HOST_PORT=35433 TEMPORAL_HOST_PORT=37233 REDIS_HOST_PORT=36380
 
 ci-test:
 	@set -e; trap '$(CI_ENV) $(CI_COMPOSE) down -v --remove-orphans' EXIT; \
-	$(CI_ENV) $(CI_COMPOSE) up -d --wait postgres temporal-namespace; \
+	$(CI_ENV) $(CI_COMPOSE) up -d --wait postgres temporal; \
+	$(CI_ENV) $(CI_COMPOSE) run --rm --no-deps temporal-namespace; \
 	export AGENTFLOW_DATABASE_URL=postgresql+psycopg://agentflow:agentflow_dev_only@localhost:35433/agentflow; \
 	export AGENTFLOW_TEMPORAL_ADDRESS=localhost:37233; \
 	uv run pytest; \
