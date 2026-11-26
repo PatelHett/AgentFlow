@@ -352,3 +352,48 @@ async def test_an_explicitly_transient_error_is_retried(harness: Harness) -> Non
 
     assert result.status == ExecutionStatus.COMPLETED
     assert calls == 2
+
+
+async def test_an_oversized_node_output_fails_the_execution_instead_of_hanging(
+    harness: Harness,
+) -> None:
+    async def huge(ctx: NodeContext) -> NodeResult:
+        return NodeResult(output={"text": "x" * 3_000_000})
+
+    harness.registry.register("action.transform", huge)
+    request = harness.request(linear(flaky_node(max_attempts=3)))
+
+    with pytest.raises(WorkflowFailureError):
+        await asyncio.wait_for((await harness.start(request)).result(), timeout=60)
+
+    store = harness.store
+    assert store.statuses[request.execution_id] is ExecutionStatus.FAILED
+    assert (store.errors[request.execution_id] or {})["type"] == "PayloadTooLarge"
+    assert store.step_statuses(request.execution_id)["flaky"] is StepStatus.FAILED
+    assert store.attempts(request.execution_id, "flaky") == 1
+
+
+async def test_upstream_outputs_that_together_exceed_the_cap_fail_the_next_node(
+    harness: Harness,
+) -> None:
+    async def big(ctx: NodeContext) -> NodeResult:
+        return NodeResult(output={"text": "x" * 300_000})
+
+    harness.registry.register("action.transform", big)
+    definition = graph(
+        [
+            trigger(),
+            node("a", "action.transform", {"expression": "1"}),
+            node("b", "action.transform", {"expression": "1"}),
+            node("join", "action.transform", {"expression": "1"}),
+        ],
+        [edge("start", "a"), edge("start", "b"), edge("a", "join"), edge("b", "join")],
+    )
+    request = harness.request(definition)
+
+    with pytest.raises(WorkflowFailureError):
+        await asyncio.wait_for((await harness.start(request)).result(), timeout=60)
+
+    store = harness.store
+    assert (store.errors[request.execution_id] or {})["type"] == "PayloadTooLarge"
+    assert store.statuses[request.execution_id] is ExecutionStatus.FAILED

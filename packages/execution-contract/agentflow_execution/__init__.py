@@ -14,6 +14,7 @@ from agentflow_execution.client import (
 from agentflow_execution.contract import (
     APPROVAL_SIGNAL,
     DEFAULT_TASK_QUEUE,
+    MAX_PAYLOAD_BYTES,
     SIGNAL_NAME,
     STATUS_QUERY_NAME,
     TERMINAL_STATUSES,
@@ -26,6 +27,7 @@ from agentflow_execution.contract import (
     SignalMessage,
     approval_decided_signal,
     new_trace_id,
+    payload_size,
     valid_trace_id,
     workflow_id_for,
 )
@@ -58,6 +60,8 @@ from agentflow_execution.scheduling import (
 )
 
 __all__ = [
+    "MAX_PAYLOAD_BYTES",
+    "payload_size",
     "APPROVAL_SIGNAL",
     "ApprovalStatus",
     "approval_decided_signal",

@@ -1,5 +1,6 @@
 """Names and message shapes shared by the API and the worker. Pure data: no I/O, no Temporal."""
 
+import json
 import re
 import uuid
 from enum import StrEnum
@@ -59,6 +60,18 @@ class ErrorType(StrEnum):
     MISSED_SCHEDULE = "MissedSchedule"  # ADR-015: a late scheduled run that was dropped
     APPROVAL_REJECTED = "ApprovalRejected"  # ADR-014: a person rejected the guarded operation
     APPROVAL_EXPIRED = "ApprovalExpired"  # ADR-014: nobody decided in time
+    PAYLOAD_TOO_LARGE = "PayloadTooLarge"  # ADR-011: a node output or activity input over the cap
+
+
+# Largest JSON payload (a node output, or all the upstream outputs of one node) that travels
+# through Temporal. Temporal warns at 512 KiB and fails the workflow task at 2 MiB, which would
+# hang the run; staying under the warning limit turns it into a clean typed failure instead.
+MAX_PAYLOAD_BYTES = 500_000
+
+
+def payload_size(value: object) -> int:
+    """Size in bytes of ``value`` as it would be serialised into a Temporal payload."""
+    return len(json.dumps(value, ensure_ascii=False, default=str).encode())
 
 
 _TRACE_ID = re.compile(r"[0-9a-f]{32}")

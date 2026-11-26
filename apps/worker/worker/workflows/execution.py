@@ -20,6 +20,7 @@ from temporalio.exceptions import TimeoutError as TemporalTimeoutError
 with workflow.unsafe.imports_passed_through():
     from agentflow_execution import (
         APPROVAL_SIGNAL,
+        MAX_PAYLOAD_BYTES,
         SIGNAL_NAME,
         STATUS_QUERY_NAME,
         WORKFLOW_NAME,
@@ -29,6 +30,7 @@ with workflow.unsafe.imports_passed_through():
         ExecutionResult,
         ExecutionStatus,
         SignalMessage,
+        payload_size,
     )
     from worker.activities import execution as acts
     from worker.approvals import (
@@ -170,6 +172,16 @@ class ExecutionWorkflow:
                     skipped.append(node.id)
                     continue
                 upstream = {source: outputs[source] for source in sources}
+                size = payload_size(upstream)
+                if size > MAX_PAYLOAD_BYTES:
+                    raise NodeFailedError(
+                        node.id,
+                        {
+                            "type": ErrorType.PAYLOAD_TOO_LARGE.value,
+                            "message": f"upstream outputs are {size} bytes; "
+                            f"the limit is {MAX_PAYLOAD_BYTES}",
+                        },
+                    )
             outcome = await self._run_node(ref, node, request.trigger_input, upstream)
             outputs[node.id] = outcome.output
             branches[node.id] = outcome.branch
@@ -182,7 +194,17 @@ class ExecutionWorkflow:
                 retry_policy=STATE_RETRY,
             )
         has_executed_successor = {e.source for e in plan.edges if e.target in executed}
-        return {nid: outputs[nid] for nid in outputs if nid not in has_executed_successor}
+        final = {nid: outputs[nid] for nid in outputs if nid not in has_executed_successor}
+        size = payload_size(final)
+        if size > MAX_PAYLOAD_BYTES:
+            raise NodeFailedError(
+                None,
+                {
+                    "type": ErrorType.PAYLOAD_TOO_LARGE.value,
+                    "message": f"execution output is {size} bytes; the limit is {MAX_PAYLOAD_BYTES}",
+                },
+            )
+        return final
 
     async def _run_node(
         self,

@@ -11,7 +11,7 @@ from typing import Any
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from agentflow_execution import ErrorType
+from agentflow_execution import MAX_PAYLOAD_BYTES, ErrorType, payload_size
 from agentflow_tools import ToolRunner
 from agentflow_tools.validation import tool_infos
 from worker.approvals import (
@@ -205,6 +205,18 @@ class ExecutionActivities:
                 # another attempt would repeat.
                 non_retryable=not isinstance(exc, TransientError | OSError),
             ) from exc
+        size = payload_size(result.output)
+        if size > MAX_PAYLOAD_BYTES:
+            error = _error(
+                ErrorType.PAYLOAD_TOO_LARGE,
+                f"node output is {size} bytes; the limit is {MAX_PAYLOAD_BYTES}",
+            )
+            await asyncio.to_thread(
+                self._store.fail_step, org, execution_id, node.id, attempt, error
+            )
+            raise ApplicationError(
+                error["message"], type=ErrorType.PAYLOAD_TOO_LARGE.value, non_retryable=True
+            )
         details = {**(result.details or {})}
         if data.ref.trace_id is not None:
             details["trace_id"] = data.ref.trace_id
