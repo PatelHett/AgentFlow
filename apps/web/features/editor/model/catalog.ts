@@ -7,7 +7,7 @@ export type Position = WorkflowNode["metadata"]["position"];
 
 /** Sidebar grouping. Independent of the schema category: approvals are "action" nodes there. */
 export type PaletteGroup =
-  "triggers" | "agents" | "actions" | "conditions" | "approvals" | "outputs";
+  "triggers" | "agents" | "actions" | "conditions" | "control" | "approvals" | "outputs";
 
 export interface NodeSpec {
   type: NodeType;
@@ -21,6 +21,7 @@ export const PALETTE_GROUPS: { id: PaletteGroup; label: string }[] = [
   { id: "agents", label: "AI Agents" },
   { id: "actions", label: "Actions" },
   { id: "conditions", label: "Conditions" },
+  { id: "control", label: "Control flow" },
   { id: "approvals", label: "Approvals" },
   { id: "outputs", label: "Outputs" },
 ];
@@ -78,7 +79,19 @@ export const NODE_SPECS: NodeSpec[] = [
     type: "condition.branch",
     label: "Branch",
     group: "conditions",
-    description: "Route on a true/false expression",
+    description: "Choose exactly one path: ordered cases plus else",
+  },
+  {
+    type: "control.join",
+    label: "Join",
+    group: "control",
+    description: "Wait for parallel paths (all, any or optional)",
+  },
+  {
+    type: "control.for_each",
+    label: "For-Each",
+    group: "control",
+    description: "Run a fixed body once per item (capped)",
   },
   {
     type: "approval.human",
@@ -112,13 +125,31 @@ export function contractFor(type: NodeType): NodeContract {
   return { inputs: inputs.map((p) => ({ ...p })), outputs: outputs.map((p) => ({ ...p })) };
 }
 
+export interface BranchCase {
+  name: string;
+  expression: string;
+}
+
+/** The ordered cases of a Branch in the ADR-024 form, or null for the two-way form. */
+export function branchCases(config: unknown): BranchCase[] | null {
+  const cases = (config as { cases?: unknown } | null)?.cases;
+  if (!Array.isArray(cases)) return null;
+  return cases.map((c: Partial<BranchCase>) => ({
+    name: c.name ?? "",
+    expression: c.expression ?? "",
+  }));
+}
+
 /**
- * Outgoing handles of a node: conditions branch on `true` / `false`, an output node (ADR-019)
- * ends the workflow and has none, others have one output.
+ * Outgoing handles of a node: a two-way condition branches on `true` / `false`, a Branch with
+ * cases (ADR-024) on each case name and `else`, an output node (ADR-019) ends the workflow and
+ * has none, others have one output.
  */
-export function sourceHandles(type: NodeType): (string | null)[] {
+export function sourceHandles(type: NodeType, config?: unknown): (string | null)[] {
   if (type === "output") return [];
-  return type === "condition.branch" ? ["true", "false"] : [null];
+  if (type !== "condition.branch") return [null];
+  const cases = branchCases(config);
+  return cases ? [...cases.map((c) => c.name), "else"] : ["true", "false"];
 }
 
 /** Whether the node type can receive edges (triggers start a workflow and take no input). */
@@ -126,7 +157,7 @@ export function acceptsInput(type: NodeType): boolean {
   return !type.startsWith("trigger.");
 }
 
-export type ConfigFieldKind = "text" | "textarea" | "select" | "json";
+export type ConfigFieldKind = "text" | "textarea" | "select" | "number" | "json";
 
 export interface ConfigField {
   key: string;
@@ -177,6 +208,36 @@ export function configFieldsFor(type: NodeType): ConfigField[] {
       return [{ key: "expression", label: "Expression", kind: "textarea", required: true }];
     case "condition.branch":
       return [{ key: "expression", label: "Condition", kind: "textarea", required: true }];
+    case "control.join":
+      return [
+        {
+          key: "policy",
+          label: "Join policy",
+          kind: "select",
+          required: true,
+          options: ["all", "any", "optional"],
+          help: "all: every path; any: first completed path; optional: marked paths may fail",
+        },
+      ];
+    case "control.for_each":
+      return [
+        {
+          key: "items",
+          label: "Items (a list Reference)",
+          kind: "text",
+          required: true,
+          help: "e.g. {{ nodes.search.output.messages }}",
+        },
+        { key: "max_items", label: "Max items (1-100)", kind: "number", required: true },
+        { key: "concurrency", label: "Concurrency (1-5)", kind: "number", required: true },
+        {
+          key: "on_item_failure",
+          label: "When an item fails",
+          kind: "select",
+          required: true,
+          options: ["fail_fast", "continue"],
+        },
+      ];
     case "agent.llm":
       return [
         { key: "prompt", label: "Prompt", kind: "textarea", required: true },
@@ -226,6 +287,21 @@ export function buildNode(type: NodeType, id: string, position: Position): Workf
       return { ...base, type, category: "action", config: { expression: "" } };
     case "condition.branch":
       return { ...base, type, category: "condition", config: { expression: "" } };
+    case "control.join":
+      return { ...base, type, category: "control", config: { policy: "all" } };
+    case "control.for_each":
+      return {
+        ...base,
+        type,
+        category: "control",
+        config: {
+          items: "",
+          max_items: 20,
+          concurrency: 1,
+          on_item_failure: "fail_fast",
+          body: { nodes: [], edges: [] },
+        },
+      };
     case "agent.llm":
       return { ...base, type, category: "agent", config: { prompt: "" } };
     case "approval.human":

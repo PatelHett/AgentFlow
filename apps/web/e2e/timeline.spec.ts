@@ -90,7 +90,7 @@ test("a failed Execution: skipped branch, retries, hostile payloads as text, tru
   const grid = page.getByRole("treegrid", { name: "Execution timeline" });
   await expect(grid.getByRole("row", { name: /right/ })).toContainText("Skipped");
   await expect(grid.getByRole("row", { name: /right/ })).toContainText("branch not taken");
-  await expect(grid.getByRole("row", { name: /left/ })).toContainText("Completed");
+  await expect(grid.getByRole("row", { name: /^Completed left / })).toContainText("Completed");
   await expect(grid.getByRole("row", { name: /fetch/ })).toContainText("3 attempts");
 
   await page.getByRole("button", { name: "Expand fetch" }).click();

@@ -203,6 +203,7 @@ class ExecutionStepRepository(ScopedRepository[ExecutionStep]):
         loaded, so an Execution of many large Steps stays cheap to list."""
         keys = (
             *("model", "skip_reason", "parent_step_id", "iteration_index", "iteration_total"),
+            *("branch", "join", "for_each"),
             *("llm_calls", "prompt_tokens", "completion_tokens", "estimated_cost_usd"),
             *("llm_correlation_ids", "trace_id"),
         )

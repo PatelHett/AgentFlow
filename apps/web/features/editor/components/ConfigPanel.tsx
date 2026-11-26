@@ -1,4 +1,4 @@
-import type { PortField } from "@agentflow/workflow-schema";
+import type { PortField, WorkflowGraph } from "@agentflow/workflow-schema";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 
@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
 import { configFieldsFor, specFor, type ConfigField, type WorkflowNode } from "../model/catalog";
+import { BranchEditor, ForEachBodyEditor, JoinEdges, type EditFn } from "./ControlFlowPanels";
 
 export interface ConfigPanelProps {
   node: WorkflowNode | null;
@@ -16,6 +17,9 @@ export interface ConfigPanelProps {
   onDelete: (id: string) => void;
   /** One-click upgrade of a deprecated agent.llm node; absent when Agents are not available. */
   onUpgrade?: (id: string) => void;
+  /** ADR-024: structural edits (Branch cases, For-Each body, Join paths) and the graph's edges. */
+  onEdit?: EditFn;
+  edges?: NonNullable<WorkflowGraph["edges"]>;
 }
 
 const CONTROL =
@@ -51,6 +55,19 @@ function FieldControl({
   value: string;
   onChange: (value: string) => void;
 }) {
+  if (field.kind === "number") {
+    return (
+      <Input
+        id={id}
+        type="number"
+        required={field.required}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      />
+    );
+  }
   if (field.kind === "select") {
     return (
       <select
@@ -132,6 +149,8 @@ export function ConfigPanel({
   onRename,
   onDelete,
   onUpgrade,
+  onEdit,
+  edges,
 }: ConfigPanelProps) {
   if (!node) {
     return (
@@ -193,38 +212,53 @@ export function ConfigPanel({
       {fields.length === 0 && (
         <p className="text-sm text-muted-foreground">This node has no settings.</p>
       )}
-      {fields.map((field) => {
-        const raw = config[field.key];
-        if (field.kind === "json") {
+      {fields
+        .filter(
+          (f) => !(node.type === "condition.branch" && "cases" in config && f.key === "expression"),
+        )
+        .map((field) => {
+          const raw = config[field.key];
+          if (field.kind === "json") {
+            return (
+              <div key={`${node.id}-${field.key}`} className="space-y-1.5">
+                <Label htmlFor={fieldId(field.key)}>{field.label}</Label>
+                <JsonField
+                  id={fieldId(field.key)}
+                  value={raw}
+                  onCommit={(value) => {
+                    onConfigChange(node.id, { [field.key]: value });
+                  }}
+                />
+                {field.help && <p className="text-xs text-muted-foreground">{field.help}</p>}
+              </div>
+            );
+          }
           return (
-            <div key={`${node.id}-${field.key}`} className="space-y-1.5">
+            <div key={field.key} className="space-y-1.5">
               <Label htmlFor={fieldId(field.key)}>{field.label}</Label>
-              <JsonField
+              <FieldControl
+                field={field}
                 id={fieldId(field.key)}
-                value={raw}
-                onCommit={(value) => {
-                  onConfigChange(node.id, { [field.key]: value });
+                value={typeof raw === "string" || typeof raw === "number" ? String(raw) : ""}
+                onChange={(value) => {
+                  onConfigChange(node.id, {
+                    [field.key]:
+                      field.kind === "number" ? (value === "" ? "" : Number(value)) : value,
+                  });
                 }}
               />
               {field.help && <p className="text-xs text-muted-foreground">{field.help}</p>}
             </div>
           );
-        }
-        return (
-          <div key={field.key} className="space-y-1.5">
-            <Label htmlFor={fieldId(field.key)}>{field.label}</Label>
-            <FieldControl
-              field={field}
-              id={fieldId(field.key)}
-              value={typeof raw === "string" ? raw : ""}
-              onChange={(value) => {
-                onConfigChange(node.id, { [field.key]: value });
-              }}
-            />
-            {field.help && <p className="text-xs text-muted-foreground">{field.help}</p>}
-          </div>
-        );
-      })}
+        })}
+
+      {onEdit && node.type === "condition.branch" && <BranchEditor node={node} onEdit={onEdit} />}
+      {onEdit && node.type === "control.join" && (
+        <JoinEdges node={node} edges={edges ?? []} onEdit={onEdit} />
+      )}
+      {onEdit && node.type === "control.for_each" && (
+        <ForEachBodyEditor node={node} onEdit={onEdit} />
+      )}
 
       <Ports title="Inputs" ports={node.inputs} />
       <Ports title="Outputs" ports={node.outputs} />

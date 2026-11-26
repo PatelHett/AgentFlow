@@ -11,6 +11,20 @@ ISSUE_FIELDS = {"code", "severity", "message", "node_id", "edge_id", "suggested_
 # Published API values. Adding a code is fine; renaming or removing one breaks clients, so
 # this literal list must only ever grow.
 PUBLISHED_CODES = {
+    "BRANCH_MISSING_ELSE",
+    "BRANCH_DUPLICATE_CASE",
+    "BRANCH_HANDLE_UNKNOWN",
+    "JOIN_WITHOUT_FANOUT",
+    "JOIN_TOO_FEW_INPUTS",
+    "JOIN_TOO_MANY_INPUTS",
+    "JOIN_INVALID_POLICY",
+    "JOIN_REQUIRED",
+    "FANOUT_TOO_WIDE",
+    "FOR_EACH_UNBOUNDED",
+    "FOR_EACH_CONCURRENCY_TOO_HIGH",
+    "FOR_EACH_BODY_INVALID",
+    "NESTING_TOO_DEEP",
+    "IMPLICIT_JOIN",
     "BROKEN_CONNECTION",
     "DUPLICATE_ID",
     "INCOMPATIBLE_EDGE_TYPES",

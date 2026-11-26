@@ -58,3 +58,10 @@ Two node types were added without touching the existing ones:
 - `agent.run` (category `agent`): config `{agent_version_id, inputs, evaluator?}`. It names an immutable Agent Version (ADR-020), never the live Agent, and holds no tool list. `inputs` values are literals or References. `evaluator` is an opaque object here; ADR-027 defines it.
 
 `agent.llm` is unchanged and still valid; the validator warns `DEPRECATED_NODE`. `action.tool` is unchanged apart from `arguments` values, which may now hold References (`{{ nodes.<id>.output.<port> }}`, `{{ payload.<field> }}`). New Tools are data (a registered name plus typed ports), never schema. The new `IssueCode` values and the new node types are part of the committed JSON Schema and generated TypeScript (`make schema`).
+
+## Control flow (ADR-024)
+
+- `NodeCategory.CONTROL` and two node types: `control.join` (`config.policy`: `all` default, `any`, `optional`) and `control.for_each` (`items`: a Reference to a list, `max_items` 1-100 default 20, `concurrency` 1-5 default 1, `on_item_failure`: `fail_fast` default or `continue`, `body`: `{nodes, edges}` of ordinary typed nodes). The body is stored inside the node, acyclic, with exactly one entry (no incoming body edge) and one exit; it may not contain a trigger or an `output` node and may contain one more For-Each (depth 2). Both new types take `payload: any` and produce `payload: object`.
+- `condition.branch` config is either `{expression}` (two-way, handles `true`/`false`) or `{cases: [{name, expression}]}` (1 to 10 cases; name `^[a-z][a-z0-9_]{0,31}$`, `else` reserved); in the second form the edge handles are the case names and a mandatory `else`.
+- `WorkflowEdge.optional` (default false, serialised only when true) marks an incoming edge of a Join as optional.
+- Body node ids are unique across the whole graph. Step keys of body nodes are `<for_each>[<i>]/<node>`.

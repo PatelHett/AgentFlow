@@ -67,8 +67,46 @@ export interface StepInfo {
   parent_step_id: string | null;
   iteration_index: number | null;
   iteration_total: number | null;
+  branch: string | null; // ADR-024: the path a Branch chose
+  join: JoinInfo | null; // ADR-024: a Join's policy and the outcome of each incoming path
+  for_each: ForEachInfo | null; // ADR-024: items and failures of a For-Each
   tool_call_count: number;
   would_have_called: boolean;
+}
+
+export interface JoinInfo {
+  policy: string;
+  inputs: { node_id: string; status: string }[];
+}
+
+export interface ForEachInfo {
+  count: number;
+  failed: number;
+}
+
+export function parseJoin(v: unknown): JoinInfo | null {
+  if (!isObj(v)) return null;
+  const policy = str(v["policy"]);
+  if (policy === null) return null;
+  const raw = Array.isArray(v["inputs"]) ? (v["inputs"] as unknown[]) : [];
+  const inputs = raw.flatMap((i) => {
+    if (!isObj(i)) return [];
+    const node = str(i["node_id"]);
+    const status = str(i["status"]);
+    return node !== null && status !== null ? [{ node_id: node, status }] : [];
+  });
+  return { policy, inputs };
+}
+
+export function parseForEach(v: unknown): ForEachInfo | null {
+  if (!isObj(v)) return null;
+  const count = int(v["count"]);
+  return count === null ? null : { count, failed: int(v["failed"]) ?? 0 };
+}
+
+/** A skip reason as shown: the worker writes slugs such as `branch_not_taken`. */
+export function skipLabel(reason: string): string {
+  return reason.replace(/_/g, " ");
 }
 
 /** The detail form of a Step: payloads (or a preview when over 64 KiB) and Tool calls. */
@@ -177,6 +215,9 @@ export function parseStepInfo(v: unknown): StepInfo | null {
     parent_step_id: str(v["parent_step_id"]),
     iteration_index: int(v["iteration_index"]),
     iteration_total: int(v["iteration_total"]),
+    branch: str(v["branch"]),
+    join: parseJoin(v["join"]),
+    for_each: parseForEach(v["for_each"]),
     tool_call_count: int(v["tool_call_count"]) ?? 0,
     would_have_called: v["would_have_called"] === true,
   };

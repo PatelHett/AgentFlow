@@ -44,7 +44,21 @@ export type IssueCode =
   | "OUTPUT_UNFED"
   | "UNKNOWN_AGENT_VERSION"
   | "AGENT_VERSION_NOT_VISIBLE"
-  | "DEPRECATED_NODE";
+  | "DEPRECATED_NODE"
+  | "BRANCH_MISSING_ELSE"
+  | "BRANCH_DUPLICATE_CASE"
+  | "BRANCH_HANDLE_UNKNOWN"
+  | "JOIN_WITHOUT_FANOUT"
+  | "JOIN_TOO_FEW_INPUTS"
+  | "JOIN_TOO_MANY_INPUTS"
+  | "JOIN_INVALID_POLICY"
+  | "JOIN_REQUIRED"
+  | "FANOUT_TOO_WIDE"
+  | "FOR_EACH_UNBOUNDED"
+  | "FOR_EACH_CONCURRENCY_TOO_HIGH"
+  | "FOR_EACH_BODY_INVALID"
+  | "NESTING_TOO_DEEP"
+  | "IMPLICIT_JOIN";
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "Severity".
@@ -64,6 +78,8 @@ export interface WorkflowGraph {
     | LlmAgentNode
     | HumanApprovalNode
     | AgentRunNode
+    | JoinNode
+    | ForEachNode
     | OutputNode
   )[];
   schema_version?: "1.0";
@@ -74,6 +90,7 @@ export interface WorkflowGraph {
  */
 export interface WorkflowEdge {
   id: string;
+  optional?: boolean;
   source: string;
   source_handle?: string | null;
   target: string;
@@ -287,11 +304,25 @@ export interface BranchConditionNode {
   type: "condition.branch";
 }
 /**
+ * Either the two-way form (``expression``: handles ``true``/``false``) or, ADR-024, ordered
+ * ``cases`` evaluated top to bottom with a mandatory ``else`` edge.
+ *
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "BranchConditionConfig".
  */
 export interface BranchConditionConfig {
+  cases?: BranchCase[] | null;
+  expression?: string | null;
+}
+/**
+ * One case of a Branch (ADR-024): the edge handle is ``name``; ``else`` is reserved.
+ *
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "BranchCase".
+ */
+export interface BranchCase {
   expression: string;
+  name: string;
 }
 export interface ExecutionConfig6 {
   max_attempts?: number;
@@ -393,12 +424,90 @@ export interface ExecutionConfig9 {
 }
 /**
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "JoinNode".
+ */
+export interface JoinNode {
+  category: "control";
+  config: JoinConfig;
+  execution?: ExecutionConfig10;
+  id: string;
+  inputs?: PortField[];
+  metadata: NodeMetadata;
+  outputs?: PortField[];
+  type: "control.join";
+}
+/**
+ * ``all`` waits for every path, ``any`` for the first completed one, ``optional`` tolerates
+ * failed or skipped paths on edges marked optional (ADR-024).
+ *
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "JoinConfig".
+ */
+export interface JoinConfig {
+  policy?: "all" | "any" | "optional";
+}
+export interface ExecutionConfig10 {
+  max_attempts?: number;
+  retry_backoff_seconds?: number;
+  timeout_seconds?: number | null;
+}
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "ForEachNode".
+ */
+export interface ForEachNode {
+  category: "control";
+  config: ForEachConfig;
+  execution?: ExecutionConfig12;
+  id: string;
+  inputs?: PortField[];
+  metadata: NodeMetadata;
+  outputs?: PortField[];
+  type: "control.for_each";
+}
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "ForEachConfig".
+ */
+export interface ForEachConfig {
+  body: ForEachBody;
+  concurrency?: number;
+  items: string;
+  max_items?: number;
+  on_item_failure?: "fail_fast" | "continue";
+}
+/**
+ * The fixed sub-graph of a For-Each (ADR-024): validated like a graph, stored in the Node.
+ *
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
+ * via the `definition` "ForEachBody".
+ */
+export interface ForEachBody {
+  edges?: WorkflowEdge[];
+  nodes: (
+    | ManualTriggerNode
+    | ScheduleTriggerNode
+    | WebhookTriggerNode
+    | HttpActionNode
+    | ToolActionNode
+    | TransformActionNode
+    | BranchConditionNode
+    | LlmAgentNode
+    | HumanApprovalNode
+    | AgentRunNode
+    | JoinNode
+    | ForEachNode
+    | OutputNode
+  )[];
+}
+/**
+ * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "OutputNode".
  */
 export interface OutputNode {
   category: "output";
   config: OutputConfig;
-  execution?: ExecutionConfig10;
+  execution?: ExecutionConfig11;
   id: string;
   inputs?: PortField[];
   metadata: NodeMetadata;
@@ -412,7 +521,12 @@ export interface OutputNode {
  * via the `definition` "OutputConfig".
  */
 export interface OutputConfig {}
-export interface ExecutionConfig10 {
+export interface ExecutionConfig11 {
+  max_attempts?: number;
+  retry_backoff_seconds?: number;
+  timeout_seconds?: number | null;
+}
+export interface ExecutionConfig12 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -421,7 +535,7 @@ export interface ExecutionConfig10 {
  * This interface was referenced by `WorkflowGraph`'s JSON-Schema
  * via the `definition` "ExecutionConfig".
  */
-export interface ExecutionConfig11 {
+export interface ExecutionConfig13 {
   max_attempts?: number;
   retry_backoff_seconds?: number;
   timeout_seconds?: number | null;
@@ -465,6 +579,8 @@ export interface WorkflowGraph1 {
     | LlmAgentNode
     | HumanApprovalNode
     | AgentRunNode
+    | JoinNode
+    | ForEachNode
     | OutputNode
   )[];
   schema_version?: "1.0";

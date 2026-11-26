@@ -35,6 +35,21 @@ class ToolCallRecord(BaseModel):
     approval_state: str | None = None  # a Sensitive call that is waiting, read-only
 
 
+class JoinInput(BaseModel):
+    node_id: str
+    status: str
+
+
+class JoinSummary(BaseModel):
+    policy: str
+    inputs: list[JoinInput] = Field(default_factory=list)
+
+
+class ForEachSummary(BaseModel):
+    count: int
+    failed: int = 0
+
+
 class StepSummary(BaseModel):
     """A Step without its payloads: what the Timeline needs (ADR-032)."""
 
@@ -57,6 +72,9 @@ class StepSummary(BaseModel):
     parent_step_id: uuid.UUID | None = None  # ADR-024 nesting
     iteration_index: int | None = None
     iteration_total: int | None = None
+    branch: str | None = None  # ADR-024: the path a Branch chose
+    join: JoinSummary | None = None  # ADR-024: a Join's policy and the outcome of its paths
+    for_each: ForEachSummary | None = None  # ADR-024: item count and failures of a For-Each
     tool_call_count: int = 0
     would_have_called: bool = False  # some Tool call was recorded but not executed
 

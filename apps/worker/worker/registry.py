@@ -43,6 +43,7 @@ from worker.agent_versions import AgentVersionLoader
 from worker.approvals import ApprovalNeeded, ApprovalNeededError
 from worker.errors import NodeExecutionError
 from worker.expressions import ExpressionError, evaluate
+from worker.messages import JoinStatus
 from worker.plan import PlanNode
 from worker.references import _MISSING, ReferenceScope, resolve_argument
 
@@ -61,6 +62,8 @@ class NodeContext:
     # live predecessors), and the current For-Each element (ADR-024) when inside a body.
     referenced: dict[str, dict[str, Any]] = field(default_factory=dict)
     item: Any = _MISSING
+    item_index: int | None = None  # ADR-024: position of ``item`` in the For-Each list
+    join: JoinStatus | None = None  # ADR-024: the outcome of the paths into a Join node
 
     @property
     def variables(self) -> dict[str, Any]:
@@ -73,6 +76,7 @@ class NodeContext:
         }
         if self.item is not _MISSING:
             shared["item"] = self.item
+            shared["item_index"] = self.item_index
         return {**self.flattened, **shared, "input": self.trigger_input, "upstream": self.upstream}
 
     @property
@@ -100,6 +104,7 @@ class NodeResult:
 
 
 NodeHandler = Callable[[NodeContext], Awaitable[NodeResult]]
+ELSE_HANDLE = "else"
 
 
 @dataclass
@@ -163,14 +168,73 @@ async def transform_handler(ctx: NodeContext) -> NodeResult:
     return NodeResult(output=value if isinstance(value, dict) else {"value": value})
 
 
-async def branch_handler(ctx: NodeContext) -> NodeResult:
+def _truth(case: str, expression: str, ctx: NodeContext) -> bool:
+    """A Branch condition must be a boolean: there is no truthiness coercion (ADR-024)."""
     try:
-        matched = bool(evaluate(_expression(ctx), ctx.variables))
+        value = evaluate(expression, ctx.variables)
     except ExpressionError as exc:
         raise NodeExecutionError(ErrorType.EXPRESSION_ERROR, str(exc)) from exc
-    # A condition forwards its input data so the selected branch can keep working with it.
+    if not isinstance(value, bool):
+        raise NodeExecutionError(
+            ErrorType.BRANCH_RESULT_NOT_BOOLEAN,
+            f"Branch {ctx.node.id!r} case {case!r}: expression {expression!r} returned "
+            f"{type(value).__name__}, not a boolean",
+        )
+    return value
+
+
+async def branch_handler(ctx: NodeContext) -> NodeResult:
+    """ADR-024: ordered ``cases`` top to bottom, the first true one is chosen, else ``else``. The
+    two-way form (``expression``) maps onto the cases ``true`` and ``else`` (handle ``false``)."""
+    cases = ctx.node.config.get("cases")
+    if isinstance(cases, list):
+        chosen = ELSE_HANDLE
+        for case in cases:
+            if _truth(str(case["name"]), str(case["expression"]), ctx):
+                chosen = str(case["name"])
+                break
+        # A condition forwards its input data so the selected branch can keep working with it.
+        return NodeResult(output={**ctx.flattened, "case": chosen}, branch=chosen)
+    matched = _truth("true", _expression(ctx), ctx)
     return NodeResult(
         output={**ctx.flattened, "matched": matched}, branch="true" if matched else "false"
+    )
+
+
+async def join_handler(ctx: NodeContext) -> NodeResult:
+    """``control.join`` (ADR-024): the output is keyed by incoming node id; skipped or failed
+    paths are ``null`` and listed in ``status``."""
+    status = ctx.join
+    if status is None:
+        raise NodeExecutionError(ErrorType.ACTIVITY_FAILED, "a Join ran without path outcomes")
+    if status.fail:
+        detail = "; ".join(f"{node}: {message}" for node, message in sorted(status.errors.items()))
+        raise NodeExecutionError(
+            ErrorType.JOIN_FAILED, f"every path into Join {ctx.node.id!r} failed ({detail})"
+        )
+    output: dict[str, Any] = {node: ctx.upstream.get(node) for node in sorted(ctx.upstream)}
+    for node in [*status.skipped, *status.failed]:
+        output[node] = None
+    output["status"] = {
+        "completed": sorted(status.completed),
+        "skipped": sorted(status.skipped),
+        "failed": sorted(status.failed),
+    }
+    inputs = [
+        {"node_id": node, "status": label}
+        for label, group in (
+            ("completed", status.completed),
+            ("skipped", status.skipped),
+            ("failed", status.failed),
+        )
+        for node in sorted(group)
+    ]
+    return NodeResult(output=output, details={"join": {"policy": status.policy, "inputs": inputs}})
+
+
+async def for_each_placeholder(ctx: NodeContext) -> NodeResult:
+    raise NodeExecutionError(
+        ErrorType.ACTIVITY_FAILED, "a For-Each is run by the interpreter, not by a handler"
     )
 
 
@@ -495,6 +559,8 @@ def default_registry(
     registry.register("agent.llm", make_agent_handler(provider_factory, resolver))
     registry.register("approval.human", approval_handler)
     registry.register("output", output_handler)
+    registry.register("control.join", join_handler)
+    registry.register("control.for_each", for_each_placeholder)
     if tools is not None:
         registry.register("action.tool", make_tool_handler(tools))
     if tools is not None and agent_versions is not None:

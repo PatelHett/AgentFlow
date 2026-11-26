@@ -85,17 +85,57 @@
       "title": "AgentRunNode",
       "type": "object"
     },
-    "BranchConditionConfig": {
+    "BranchCase": {
       "additionalProperties": false,
+      "description": "One case of a Branch (ADR-024): the edge handle is ``name``; ``else`` is reserved.",
       "properties": {
         "expression": {
           "minLength": 1,
           "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_]{0,31}$",
+          "type": "string"
         }
       },
       "required": [
+        "name",
         "expression"
       ],
+      "title": "BranchCase",
+      "type": "object"
+    },
+    "BranchConditionConfig": {
+      "additionalProperties": false,
+      "description": "Either the two-way form (``expression``: handles ``true``/``false``) or, ADR-024, ordered\n``cases`` evaluated top to bottom with a mandatory ``else`` edge.",
+      "properties": {
+        "cases": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/BranchCase"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "expression": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
       "title": "BranchConditionConfig",
       "type": "object"
     },
@@ -194,6 +234,180 @@
         }
       },
       "title": "ExecutionConfig",
+      "type": "object"
+    },
+    "ForEachBody": {
+      "additionalProperties": false,
+      "description": "The fixed sub-graph of a For-Each (ADR-024): validated like a graph, stored in the Node.",
+      "properties": {
+        "edges": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WorkflowEdge"
+          },
+          "type": "array"
+        },
+        "nodes": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "action.http": "#/$defs/HttpActionNode",
+                "action.tool": "#/$defs/ToolActionNode",
+                "action.transform": "#/$defs/TransformActionNode",
+                "agent.llm": "#/$defs/LlmAgentNode",
+                "agent.run": "#/$defs/AgentRunNode",
+                "approval.human": "#/$defs/HumanApprovalNode",
+                "condition.branch": "#/$defs/BranchConditionNode",
+                "control.for_each": "#/$defs/ForEachNode",
+                "control.join": "#/$defs/JoinNode",
+                "output": "#/$defs/OutputNode",
+                "trigger.manual": "#/$defs/ManualTriggerNode",
+                "trigger.schedule": "#/$defs/ScheduleTriggerNode",
+                "trigger.webhook": "#/$defs/WebhookTriggerNode"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ManualTriggerNode"
+              },
+              {
+                "$ref": "#/$defs/ScheduleTriggerNode"
+              },
+              {
+                "$ref": "#/$defs/WebhookTriggerNode"
+              },
+              {
+                "$ref": "#/$defs/HttpActionNode"
+              },
+              {
+                "$ref": "#/$defs/ToolActionNode"
+              },
+              {
+                "$ref": "#/$defs/TransformActionNode"
+              },
+              {
+                "$ref": "#/$defs/BranchConditionNode"
+              },
+              {
+                "$ref": "#/$defs/LlmAgentNode"
+              },
+              {
+                "$ref": "#/$defs/HumanApprovalNode"
+              },
+              {
+                "$ref": "#/$defs/AgentRunNode"
+              },
+              {
+                "$ref": "#/$defs/JoinNode"
+              },
+              {
+                "$ref": "#/$defs/ForEachNode"
+              },
+              {
+                "$ref": "#/$defs/OutputNode"
+              }
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "nodes"
+      ],
+      "title": "ForEachBody",
+      "type": "object"
+    },
+    "ForEachConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/ForEachBody"
+        },
+        "concurrency": {
+          "default": 1,
+          "maximum": 5,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "items": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "max_items": {
+          "default": 20,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "on_item_failure": {
+          "default": "fail_fast",
+          "enum": [
+            "fail_fast",
+            "continue"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "body"
+      ],
+      "title": "ForEachConfig",
+      "type": "object"
+    },
+    "ForEachNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "control",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/ForEachConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "control.for_each",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "ForEachNode",
       "type": "object"
     },
     "HttpActionConfig": {
@@ -392,10 +606,95 @@
         "OUTPUT_UNFED",
         "UNKNOWN_AGENT_VERSION",
         "AGENT_VERSION_NOT_VISIBLE",
-        "DEPRECATED_NODE"
+        "DEPRECATED_NODE",
+        "BRANCH_MISSING_ELSE",
+        "BRANCH_DUPLICATE_CASE",
+        "BRANCH_HANDLE_UNKNOWN",
+        "JOIN_WITHOUT_FANOUT",
+        "JOIN_TOO_FEW_INPUTS",
+        "JOIN_TOO_MANY_INPUTS",
+        "JOIN_INVALID_POLICY",
+        "JOIN_REQUIRED",
+        "FANOUT_TOO_WIDE",
+        "FOR_EACH_UNBOUNDED",
+        "FOR_EACH_CONCURRENCY_TOO_HIGH",
+        "FOR_EACH_BODY_INVALID",
+        "NESTING_TOO_DEEP",
+        "IMPLICIT_JOIN"
       ],
       "title": "IssueCode",
       "type": "string"
+    },
+    "JoinConfig": {
+      "additionalProperties": false,
+      "description": "``all`` waits for every path, ``any`` for the first completed one, ``optional`` tolerates\nfailed or skipped paths on edges marked optional (ADR-024).",
+      "properties": {
+        "policy": {
+          "default": "all",
+          "enum": [
+            "all",
+            "any",
+            "optional"
+          ],
+          "type": "string"
+        }
+      },
+      "title": "JoinConfig",
+      "type": "object"
+    },
+    "JoinNode": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "const": "control",
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/JoinConfig"
+        },
+        "execution": {
+          "$ref": "#/$defs/ExecutionConfig",
+          "default": {
+            "max_attempts": 1,
+            "retry_backoff_seconds": 0,
+            "timeout_seconds": null
+          }
+        },
+        "id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "inputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "metadata": {
+          "$ref": "#/$defs/NodeMetadata"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/PortField"
+          },
+          "type": "array"
+        },
+        "type": {
+          "const": "control.join",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "metadata",
+        "type",
+        "category",
+        "config"
+      ],
+      "title": "JoinNode",
+      "type": "object"
     },
     "LlmAgentConfig": {
       "additionalProperties": false,
@@ -1060,6 +1359,10 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
           "type": "string"
         },
+        "optional": {
+          "default": false,
+          "type": "boolean"
+        },
         "source": {
           "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
           "type": "string"
@@ -1109,6 +1412,8 @@
                 "agent.run": "#/$defs/AgentRunNode",
                 "approval.human": "#/$defs/HumanApprovalNode",
                 "condition.branch": "#/$defs/BranchConditionNode",
+                "control.for_each": "#/$defs/ForEachNode",
+                "control.join": "#/$defs/JoinNode",
                 "output": "#/$defs/OutputNode",
                 "trigger.manual": "#/$defs/ManualTriggerNode",
                 "trigger.schedule": "#/$defs/ScheduleTriggerNode",
@@ -1146,6 +1451,12 @@
               },
               {
                 "$ref": "#/$defs/AgentRunNode"
+              },
+              {
+                "$ref": "#/$defs/JoinNode"
+              },
+              {
+                "$ref": "#/$defs/ForEachNode"
               },
               {
                 "$ref": "#/$defs/OutputNode"

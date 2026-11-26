@@ -15,6 +15,7 @@ from workflow_validation.catalog_rules import (
     check_output_nodes,
 )
 from workflow_validation.context import ValidationContext
+from workflow_validation.control_flow import check_control_flow, flatten
 from workflow_validation.references import check_references
 from workflow_validation.rules import (
     check_connections,
@@ -59,21 +60,25 @@ def validate(
     workflow_definition: Mapping[str, Any], context: ValidationContext
 ) -> ValidationReport:
     issues: list[ValidationIssue] = []
+    # ADR-024: For-Each body nodes are validated through a flat view of the definition so every
+    # node, tool, separation and Reference rule also covers them.
+    flat, body_ids = flatten(workflow_definition)
     issues.extend(check_structure(workflow_definition))
     issues.extend(check_trigger_present(workflow_definition))
-    issues.extend(check_connections(workflow_definition))
-    issues.extend(check_reachability(workflow_definition))
+    issues.extend(check_connections(flat))
+    issues.extend(check_reachability(flat))
     issues.extend(check_cycles(workflow_definition))
-    issues.extend(check_node_configs(workflow_definition))
-    issues.extend(check_trigger_configs(workflow_definition))
-    issues.extend(check_edge_types(workflow_definition))
-    issues.extend(check_integrations(workflow_definition, context))
-    issues.extend(check_tool_nodes(workflow_definition, context))
-    issues.extend(check_duplicate_ids(workflow_definition))
-    issues.extend(check_edge_semantics(workflow_definition))
-    issues.extend(check_private_data_separation(workflow_definition, context))
+    issues.extend(check_node_configs(flat))
+    issues.extend(check_trigger_configs(flat))
+    issues.extend(check_edge_types(flat))
+    issues.extend(check_integrations(flat, context))
+    issues.extend(check_tool_nodes(flat, context))
+    issues.extend(check_duplicate_ids(flat))
+    issues.extend(check_edge_semantics(flat))
+    issues.extend(check_private_data_separation(flat, context))
     issues.extend(check_output_nodes(workflow_definition))
-    issues.extend(check_deprecated_nodes(workflow_definition))
-    issues.extend(check_agent_run_nodes(workflow_definition, context))
-    issues.extend(check_references(workflow_definition, context))
+    issues.extend(check_deprecated_nodes(flat))
+    issues.extend(check_agent_run_nodes(flat, context))
+    issues.extend(check_references(flat, context, for_each_body=body_ids))
+    issues.extend(check_control_flow(workflow_definition))
     return _build_report(issues)

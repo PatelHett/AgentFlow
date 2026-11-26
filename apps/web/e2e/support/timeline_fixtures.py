@@ -76,16 +76,18 @@ def _step(
     conn: Connection, org: uuid.UUID, execution: uuid.UUID, node: str, attempt: int, status: str,
     start: float | None, end: float | None, *, error: dict[str, Any] | None = None,
     details: dict[str, Any] | None = None, input_: dict[str, Any] | None = None,
-    output: dict[str, Any] | None = None,
+    output: dict[str, Any] | None = None, step_id: uuid.UUID | None = None,
 ) -> None:  # fmt: skip
     conn.execute(
         text(
-            "insert into execution_steps (organization_id, execution_id, node_id, attempt, status,"
-            " error, details, input, output, started_at, finished_at, created_at) values (:o, :e,"
+            "insert into execution_steps (id, organization_id, execution_id, node_id, attempt,"
+            " status, error, details, input, output, started_at, finished_at, created_at) values"
+            " (coalesce(cast(:id as uuid), gen_random_uuid()), :o, :e,"
             " :n, :a, :s, cast(:err as jsonb), cast(:d as jsonb), cast(:i as jsonb),"
             " cast(:out as jsonb), :st, :fin, :cr)"
         ),
         {
+            "id": step_id,
             "o": org,
             "e": execution,
             "n": node,
@@ -179,6 +181,29 @@ def seed_timeline_fixtures(database_url: str) -> None:
                data={"status": "COMPLETED"})  # fmt: skip
         _event(conn, org, live, "step.status", "step second running", node="second", attempt=1,
                data={"status": "RUNNING"})  # fmt: skip
+        # 6. ADR-024 structure: a Branch (skipped path), a fan-out with a Join, and a For-Each.
+        flow = _execution(conn, ctx, status="COMPLETED", trigger="schedule", seconds=30, offset=600)
+        _step(conn, org, flow, "start", 1, "COMPLETED", 600, 601)
+        _step(conn, org, flow, "pick", 1, "COMPLETED", 601, 602,
+              details={"branch": "big"}, output={"case": "big"})  # fmt: skip
+        _step(conn, org, flow, "small_path", 1, "SKIPPED", None, None,
+              details={"skip_reason": "branch_not_taken"})  # fmt: skip
+        _step(conn, org, flow, "left", 1, "COMPLETED", 602, 606)
+        _step(conn, org, flow, "right", 1, "COMPLETED", 602, 604)
+        _step(conn, org, flow, "merge", 1, "COMPLETED", 606, 607,
+              details={"join": {"policy": "all", "inputs": [
+                  {"node_id": "left", "status": "completed"},
+                  {"node_id": "right", "status": "completed"}]}})  # fmt: skip
+        loop_id = uuid.uuid4()
+        _step(conn, org, flow, "loop", 1, "COMPLETED", 607, 615, step_id=loop_id,
+              details={"for_each": {"count": 3, "failed": 1}})  # fmt: skip
+        for i in range(3):
+            failed_item = i == 1
+            _step(conn, org, flow, f"loop[{i}]/work", 1, "FAILED" if failed_item else "COMPLETED",
+                  607 + i, 609 + i,
+                  error={"type": "ToolFailed", "message": "item exploded"} if failed_item else None,
+                  details={"parent_step_id": str(loop_id), "iteration_index": i,
+                           "iteration_total": 3})  # fmt: skip
     engine.dispose()
 
 

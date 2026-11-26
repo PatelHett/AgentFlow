@@ -69,8 +69,10 @@ def check_deprecated_nodes(definition: Mapping[str, Any]) -> list[ValidationIssu
 def agent_version_ids(definition: Mapping[str, Any]) -> list[str]:
     """The Agent Version ids the ``agent.run`` nodes of a definition name (the caller looks them up
     and passes the ones it found as ``ValidationContext.agent_versions``)."""
+    from workflow_validation.control_flow import flatten  # noqa: PLC0415 (import cycle)
+
     found: list[str] = []
-    for node in _nodes(definition):
+    for node in _nodes(flatten(definition)[0]):
         config = node.get("config")
         if node.get("type") == "agent.run" and isinstance(config, Mapping):
             version_id = config.get("agent_version_id")

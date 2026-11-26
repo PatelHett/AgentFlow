@@ -1,8 +1,10 @@
 import type { WorkflowGraph } from "@agentflow/workflow-schema";
 
 import {
+  branchCases,
   buildNode,
   configFieldsFor,
+  type BranchCase,
   type NodeType,
   type Position,
   type WorkflowNode,
@@ -332,4 +334,269 @@ function deepEqual(a: unknown, b: unknown): boolean {
     return false;
   }
   return keys.every((key) => key in right && deepEqual(left[key], right[key]));
+}
+
+// --- ADR-024: Branch cases, Join edges and For-Each bodies ------------------------------------
+
+type Edge = NonNullable<WorkflowGraph["edges"]>[number];
+
+function setEdges(state: EditorState, change: (edges: Edge[]) => Edge[]): EditorState {
+  const { graph } = state.document;
+  return commit(state, { ...graph, edges: change(graph.edges ?? []) });
+}
+
+function withBranchCases(
+  state: EditorState,
+  id: string,
+  change: (cases: BranchCase[]) => BranchCase[],
+  remap: (edge: Edge) => Edge | null = (edge) => edge,
+): EditorState {
+  const node = state.document.graph.nodes.find((n) => n.id === id);
+  const cases = node?.type === "condition.branch" ? branchCases(node.config) : null;
+  if (node === undefined || cases === null) return state;
+  const next = commit(state, {
+    ...state.document.graph,
+    nodes: state.document.graph.nodes.map((n) =>
+      n.id === id ? ({ ...n, config: { cases: change(cases) } } as WorkflowNode) : n,
+    ),
+    edges: (state.document.graph.edges ?? []).flatMap((e) => {
+      if (e.source !== id) return [e];
+      const mapped = remap(e);
+      return mapped === null ? [] : [mapped];
+    }),
+  });
+  return next;
+}
+
+/** Two-way Branch -> cases: `true` stays the first case, the `false` edges move to `else`. */
+export function convertBranchToCases(state: EditorState, id: string): EditorState {
+  const node = state.document.graph.nodes.find((n) => n.id === id);
+  if (node?.type !== "condition.branch" || branchCases(node.config) !== null) return state;
+  const expression = (node.config as { expression?: string }).expression ?? "";
+  const { graph } = state.document;
+  return commit(state, {
+    ...graph,
+    nodes: graph.nodes.map((n) =>
+      n.id === id
+        ? ({ ...n, config: { cases: [{ name: "true", expression }] } } as WorkflowNode)
+        : n,
+    ),
+    edges: (graph.edges ?? []).map((e) =>
+      e.source === id && e.source_handle === "false" ? { ...e, source_handle: "else" } : e,
+    ),
+  });
+}
+
+export function addBranchCase(state: EditorState, id: string): EditorState {
+  return withBranchCases(state, id, (cases) => {
+    const taken = new Set(cases.map((c) => c.name));
+    let n = cases.length + 1;
+    while (taken.has(`case_${String(n)}`)) n += 1;
+    return [...cases, { name: `case_${String(n)}`, expression: "" }];
+  });
+}
+
+export function removeBranchCase(state: EditorState, id: string, index: number): EditorState {
+  const node = state.document.graph.nodes.find((n) => n.id === id);
+  const gone = branchCases(node?.config)?.[index]?.name;
+  if (gone === undefined) return state;
+  return withBranchCases(
+    state,
+    id,
+    (cases) => cases.filter((_, i) => i !== index),
+    (edge) => (edge.source_handle === gone ? null : edge),
+  );
+}
+
+export function renameBranchCase(
+  state: EditorState,
+  id: string,
+  index: number,
+  name: string,
+): EditorState {
+  const node = state.document.graph.nodes.find((n) => n.id === id);
+  const old = branchCases(node?.config)?.[index]?.name;
+  if (old === undefined || old === name) return state;
+  return withBranchCases(
+    state,
+    id,
+    (cases) => cases.map((c, i) => (i === index ? { ...c, name } : c)),
+    (edge) => (edge.source_handle === old ? { ...edge, source_handle: name } : edge),
+  );
+}
+
+export function setBranchCaseExpression(
+  state: EditorState,
+  id: string,
+  index: number,
+  expression: string,
+): EditorState {
+  return withBranchCases(state, id, (cases) =>
+    cases.map((c, i) => (i === index ? { ...c, expression } : c)),
+  );
+}
+
+/** Cases are evaluated top to bottom: moving a case changes which one wins. */
+export function moveBranchCase(
+  state: EditorState,
+  id: string,
+  index: number,
+  delta: -1 | 1,
+): EditorState {
+  return withBranchCases(state, id, (cases) => {
+    const target = index + delta;
+    if (target < 0 || target >= cases.length) return cases;
+    const next = [...cases];
+    const moved = next[index];
+    const other = next[target];
+    if (moved === undefined || other === undefined) return cases;
+    next[index] = other;
+    next[target] = moved;
+    return next;
+  });
+}
+
+/** Marks an edge into a Join as optional (a failed or skipped optional path does not fail it). */
+export function setEdgeOptional(
+  state: EditorState,
+  edgeId: string,
+  optional: boolean,
+): EditorState {
+  return setEdges(state, (edges) =>
+    edges.map((e) => {
+      if (e.id !== edgeId) return e;
+      const rest = { ...e };
+      delete rest.optional;
+      return optional ? { ...rest, optional: true } : rest;
+    }),
+  );
+}
+
+type ForEachNode = Extract<WorkflowNode, { type: "control.for_each" }>;
+type Body = ForEachNode["config"]["body"];
+export const MAX_BODY_NODES = 20;
+
+/** Types that may sit in a For-Each body: no triggers and no output node (ADR-024). */
+export function bodyNodeTypes(): NodeType[] {
+  return NODE_BODY_TYPES;
+}
+const NODE_BODY_TYPES: NodeType[] = [
+  "action.transform",
+  "action.tool",
+  "action.http",
+  "agent.run",
+  "condition.branch",
+  "approval.human",
+  "control.join",
+  "control.for_each",
+];
+
+/** The body as the editor shows it: an ordered chain, or null when it is a general sub-graph. */
+export function chainOrder(body: Body): string[] | null {
+  const nodes = body.nodes;
+  const edges = body.edges ?? [];
+  if (nodes.length === 0) return [];
+  if (edges.length !== nodes.length - 1) return null;
+  const next = new Map(edges.map((e) => [e.source, e.target]));
+  const targets = new Set(edges.map((e) => e.target));
+  const start = nodes.find((n) => !targets.has(n.id));
+  if (start === undefined || next.size !== edges.length) return null;
+  const order = [start.id];
+  for (let id = next.get(start.id); id !== undefined; id = next.get(id)) order.push(id);
+  return order.length === nodes.length ? order : null;
+}
+
+function chainEdges(forEachId: string, ids: string[]): Edge[] {
+  return ids.slice(1).map((target, i) => ({
+    id: `${forEachId}_e${String(i + 1)}`,
+    source: ids[i] ?? "",
+    target,
+    source_handle: null,
+  }));
+}
+
+function allNodeIds(nodes: WorkflowNode[]): Set<string> {
+  const ids = new Set<string>();
+  for (const n of nodes) {
+    ids.add(n.id);
+    if (n.type === "control.for_each")
+      for (const inner of allNodeIds(n.config.body.nodes)) ids.add(inner);
+  }
+  return ids;
+}
+
+function withBody(state: EditorState, id: string, change: (body: Body) => Body): EditorState {
+  return mapNode(state, id, (node) =>
+    node.type === "control.for_each"
+      ? { ...node, config: { ...node.config, body: change(node.config.body) } }
+      : node,
+  );
+}
+
+/** Appends a node to the end of the body chain (the body keeps one entry and one exit). */
+export function addBodyNode(state: EditorState, forEachId: string, type: NodeType): EditorState {
+  const taken = allNodeIds(state.document.graph.nodes);
+  const prefix = `${forEachId}_${type === "agent.run" ? "agent" : (type.split(".")[1] ?? type)}`;
+  return withBody(state, forEachId, (body) => {
+    const order = chainOrder(body);
+    if (order === null || body.nodes.length >= MAX_BODY_NODES) return body;
+    let n = 1;
+    while (taken.has(`${prefix}_${String(n)}`)) n += 1;
+    const id = `${prefix}_${String(n)}`;
+    const node = buildNode(type, id, { x: 0, y: 0 });
+    return {
+      nodes: [...body.nodes, node] as Body["nodes"],
+      edges: chainEdges(forEachId, [...order, id]),
+    };
+  });
+}
+
+export function removeBodyNode(state: EditorState, forEachId: string, bodyId: string): EditorState {
+  return withBody(state, forEachId, (body) => {
+    const order = chainOrder(body);
+    if (order === null) return body;
+    const rest = order.filter((i) => i !== bodyId);
+    return { nodes: body.nodes.filter((n) => n.id !== bodyId), edges: chainEdges(forEachId, rest) };
+  });
+}
+
+export function moveBodyNode(
+  state: EditorState,
+  forEachId: string,
+  bodyId: string,
+  delta: -1 | 1,
+): EditorState {
+  return withBody(state, forEachId, (body) => {
+    const order = chainOrder(body);
+    if (order === null) return body;
+    const from = order.indexOf(bodyId);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= order.length) return body;
+    const next = [...order];
+    const a = next[from];
+    const b = next[to];
+    if (a === undefined || b === undefined) return body;
+    next[from] = b;
+    next[to] = a;
+    return { nodes: body.nodes, edges: chainEdges(forEachId, next) };
+  });
+}
+
+export function updateBodyNodeConfig(
+  state: EditorState,
+  forEachId: string,
+  bodyId: string,
+  patch: Record<string, unknown>,
+): EditorState {
+  return withBody(state, forEachId, (body) => ({
+    ...body,
+    nodes: body.nodes.map((n) =>
+      n.id === bodyId ? ({ ...n, config: { ...n.config, ...patch } } as typeof n) : n,
+    ),
+  }));
+}
+
+/** Replaces the whole body (the JSON editor for a body that is not a simple chain). */
+export function setForEachBody(state: EditorState, forEachId: string, body: Body): EditorState {
+  return withBody(state, forEachId, () => body);
 }

@@ -13,6 +13,7 @@ import {
 } from "react";
 
 import { escapeText } from "../model/payload";
+import { skipLabel } from "../model/schemas";
 import type { TimelineRow } from "../model/timeline";
 import { windowRows } from "../model/virtual";
 
@@ -64,7 +65,21 @@ function Notes({ row }: { row: TimelineRow }) {
     return step.failure_reason ? <span>{firstLine(escapeText(step.failure_reason))}</span> : null;
   if (step.status === "FAILED" && step.failure_reason)
     notes.push(firstLine(escapeText(step.failure_reason)));
-  if (step.status === "SKIPPED" && step.skip_reason) notes.push(escapeText(step.skip_reason));
+  if (step.status === "SKIPPED" && step.skip_reason)
+    notes.push(escapeText(skipLabel(step.skip_reason)));
+  if (step.branch !== null) notes.push(`took ${escapeText(step.branch)}`);
+  if (step.join !== null) {
+    const paths = step.join.inputs.map((i) => `${escapeText(i.node_id)} ${escapeText(i.status)}`);
+    notes.push(`join ${escapeText(step.join.policy)}: ${paths.join(", ")}`);
+  }
+  if (step.iteration_index !== null)
+    notes.push(
+      `item ${String(step.iteration_index + 1)}${step.iteration_total !== null ? ` of ${String(step.iteration_total)}` : ""}`,
+    );
+  if (step.for_each !== null && row.childStats === null)
+    notes.push(
+      `${String(step.for_each.count)} items${step.for_each.failed > 0 ? `, ${String(step.for_each.failed)} failed` : ""}`,
+    );
   if (step.would_have_called) notes.push("Would have called a Tool (not executed)");
   if (row.attemptCount > 1) notes.push(`${String(row.attemptCount)} attempts`);
   if (row.parallelGroup !== null) notes.push("parallel");

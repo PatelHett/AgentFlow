@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 
 import { getStepDetail, getStepPayload, listLogs } from "../api";
 import { escapeText } from "../model/payload";
+import { skipLabel } from "../model/schemas";
 import type { ExecutionEvent, StepDetail, StepInfo, ToolCall } from "../model/schemas";
 
 import { formatDateTime, formatDuration } from "./format";
@@ -360,7 +361,23 @@ export function Inspector({
               <Field label="Duration">{formatDuration(current.duration_ms)}</Field>
             )}
             {current.skip_reason !== null && (
-              <Field label="Skipped because">{escapeText(current.skip_reason)}</Field>
+              <Field label="Skipped because">{escapeText(skipLabel(current.skip_reason))}</Field>
+            )}
+            {current.branch !== null && (
+              <Field label="Branch took">{escapeText(current.branch)}</Field>
+            )}
+            {current.join !== null && (
+              <Field label="Join">
+                {escapeText(current.join.policy)}:{" "}
+                {current.join.inputs
+                  .map((i) => `${escapeText(i.node_id)} ${escapeText(i.status)}`)
+                  .join(", ")}
+              </Field>
+            )}
+            {current.for_each !== null && (
+              <Field label="For-Each">
+                {String(current.for_each.count)} items, {String(current.for_each.failed)} failed
+              </Field>
             )}
             {current.trace_id !== null && (
               <Field label="Trace id">{escapeText(current.trace_id)}</Field>

@@ -118,6 +118,37 @@ def test_execution_detail_is_a_summary_with_payload_sizes_and_step_additions(
     assert body["steps_total"] == 2
 
 
+def test_control_flow_details_are_exposed_on_the_step_summary(
+    client: TestClient, session: Session, alpha: Fixture
+) -> None:
+    """ADR-024: a Branch's chosen path, a Join's policy and path outcomes, a For-Each's counts."""
+    execution = new_execution(session, alpha)
+    add_step(session, alpha, execution, "br", details={"branch": "big"})
+    add_step(
+        session,
+        alpha,
+        execution,
+        "j",
+        details={
+            "join": {
+                "policy": "any",
+                "inputs": [{"node_id": "a", "status": "completed"}, {"node_id": "b"}, "junk"],
+            }
+        },
+        offset=1,
+    )
+    add_step(
+        session, alpha, execution, "loop", details={"for_each": {"count": 4, "failed": 1}}, offset=2
+    )
+
+    branch, join, loop = get(client, alpha, f"/{execution}").json()["steps"]
+
+    assert branch["branch"] == "big"
+    assert join["join"] == {"policy": "any", "inputs": [{"node_id": "a", "status": "completed"}]}
+    assert loop["for_each"] == {"count": 4, "failed": 1}
+    assert branch["join"] is None and branch["for_each"] is None
+
+
 def test_step_detail_returns_redacted_payloads_and_tool_calls(
     client: TestClient, session: Session, alpha: Fixture
 ) -> None:

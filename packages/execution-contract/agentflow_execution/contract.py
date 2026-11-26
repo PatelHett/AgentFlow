@@ -4,7 +4,7 @@ import json
 import re
 import uuid
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -71,6 +71,13 @@ class ErrorType(StrEnum):
     REFERENCE_TYPE_ERROR = "ReferenceTypeError"  # the resolved value does not match its port type
     REFERENCE_VALUE_TOO_LARGE = "ReferenceValueTooLarge"  # a resolved value over 256 KiB
     AGENT_VERSION_UNAVAILABLE = "AgentVersionUnavailable"  # the Agent Version is archived/removed
+    # ADR-024: control flow
+    BRANCH_RESULT_NOT_BOOLEAN = "BranchResultNotBoolean"
+    FOR_EACH_TOO_MANY_ITEMS = "ForEachTooManyItems"
+    FOR_EACH_INVALID_ITEMS = "ForEachInvalidItems"
+    JOIN_FAILED = "JoinFailed"
+    EXECUTION_TOO_LARGE = "ExecutionTooLarge"
+    ITEM_TOO_LARGE = "ItemTooLarge"
 
 
 # Largest JSON payload (a node output, or all the upstream outputs of one node) that travels
@@ -116,6 +123,9 @@ class ExecutionRequest(_Message):
     trigger_input: dict[str, Any] = Field(default_factory=dict)
     timeout_seconds: int | None = Field(default=None, gt=0)  # whole-execution budget
     trace_id: str | None = None  # correlates API request, workflow, activities, LLM calls
+    # ADR-024: what a failed parallel path does to its running siblings: cancel them at once
+    # (default) or let them finish for up to 30 s first
+    on_failure: Literal["fail_fast", "finish_siblings"] = "fail_fast"
 
 
 class ExecutionResult(_Message):

@@ -399,7 +399,7 @@ async def test_upstream_outputs_that_together_exceed_the_cap_fail_the_next_node(
             trigger(),
             node("a", "action.transform", {"expression": "1"}),
             node("b", "action.transform", {"expression": "1"}),
-            node("join", "action.transform", {"expression": "1"}),
+            node("join", "control.join", {"policy": "all"}),  # ADR-024: convergence needs a Join
         ],
         [edge("start", "a"), edge("start", "b"), edge("a", "join"), edge("b", "join")],
     )
