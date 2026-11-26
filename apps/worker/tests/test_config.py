@@ -3,7 +3,8 @@ import pytest
 from worker.config import WorkerSettings
 
 
-def test_defaults_point_at_local_temporal() -> None:
+def test_defaults_point_at_local_temporal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTFLOW_TEMPORAL_ADDRESS", raising=False)  # `make ci` exports its own
     settings = WorkerSettings(_env_file=None)
 
     assert settings.temporal_address == "localhost:7233"
