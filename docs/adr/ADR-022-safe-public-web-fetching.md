@@ -1,0 +1,134 @@
+# ADR-022: Safe public web fetching
+
+- **Status:** Proposed (not implemented)
+- **Phase:** 7 – Agent Platform
+- **Priority:** High
+- **Depends on:** ADR-012, ADR-019, ADR-021
+- **Gate:** Previous ADR must be READY with all acceptance tests passing before this one starts.
+
+## Decision
+
+A separate Tool, `web.fetch`, may read any PUBLIC web page: GET only, `http` and `https` only, ports 80 and 443 only, no credentials, no cookies, no userinfo in URLs. The existing `http.request` Tool stays allow-list-only and is not changed. The SSRF guard still blocks private, loopback, link-local, carrier-grade NAT, cloud-metadata and Docker network ranges, so internal compose services are unreachable. DNS is resolved once and the connection is pinned to the validated IP. Every redirect is re-validated. Fetched content is size-, time- and type-limited, converted to plain text with scripts stripped, truncated before it reaches a model, and is Untrusted Content. An organization can switch the Tool off.
+
+## Context
+
+`http.request` (ADR-012) only reaches allow-listed hosts, which suits known APIs but not "read this page the search returned". `agentflow_tools.netguard` already implements the hard parts: scheme, no userinfo, port check, resolution of all addresses, blocking of every non-global address (`ipaddress.is_global`, which covers private, CGNAT, link-local and metadata ranges, with IPv4-in-IPv6, NAT64 and 6to4 unwrapping), and connecting to the validated address (DNS rebinding). `web.fetch` reuses that code with an "any public host" policy instead of an allow-list.
+
+## Alternatives considered
+
+- Widening the `http.request` allow-list to `*`: rejected; it would remove the control that makes POST and authenticated calls safe.
+- A headless browser: rejected; executes remote scripts, huge attack surface.
+- Fetching through a third-party reader service: rejected; sends URLs (possibly private context) to a third party and needs a key.
+- Allowing arbitrary ports: rejected; internal admin services often listen on unusual ports.
+
+## Consequences
+
+- + Agents can read pages without broadening `http.request`.
+- + One tested SSRF implementation for both Tools.
+- - Fetching is an exfiltration channel (URL paths and query strings leave the platform); mitigated by ADR-031.
+- - Some sites block bots or need JavaScript; those pages return little or nothing.
+
+## Scope (requirements)
+
+### Tool
+
+`web.fetch(url)`:
+
+- Read-only; an Egress Tool for ADR-031 (the URL leaves the platform).
+- Output: `{final_url, status, content_type, text, truncated, bytes_read, fetched_at}`.
+
+### Request rules
+
+- Method GET only. No request body. No custom headers from the caller. A fixed `User-Agent: AgentFlow-Fetch/1.0`, `Accept` limited to the allowed content types, no `Cookie`, no `Authorization`, no stored cookie jar, no HTTP credentials.
+- Scheme `http` or `https`; ports 80 and 443 only; URL with userinfo rejected; maximum URL length 2,048; IDNA hostnames normalised; literal IP hosts are allowed only if public.
+- The guard resolves the host once, requires every address to be non-blocked (private, loopback, link-local, CGNAT, multicast, reserved, cloud metadata such as 169.254.169.254, IPv6 unique local, and the Docker network ranges), then connects to the validated IP with the original `Host` header and SNI (rebinding-safe).
+- Redirects: at most 3; each hop is fully re-validated (scheme, port, userinfo, resolution, blocked addresses); a redirect from `https` to `http` is refused.
+- Response: `Content-Type` must be `text/html`, `text/plain`, `text/xml`, `application/xhtml+xml`, `application/json` or `application/xml`; others are refused (no binary download). Size cap 2 MiB enforced while streaming (reading stops at the cap); `Content-Length` over the cap is refused early. Total time cap 10 s including redirects. Content-Encoding limited to `gzip`/`deflate`/`br` with a decompressed size cap equal to the size cap (decompression-bomb safe).
+- Text extraction: HTML is parsed without executing anything; `script`, `style`, `noscript`, `template`, `iframe`, comments and hidden form fields are removed; visible text and link text are kept; whitespace is normalised. JSON and plain text are passed through. The extracted text is truncated to 20,000 characters before reaching the model (Proposed details) and `truncated: true` is set.
+- Per-domain rate limit: 10 fetches per minute per registered domain per organization (Proposed details).
+- Per-Execution fetch cap: 20.
+- Organization switch: an Owner or Admin can disable `web.fetch` for the organization (default enabled; Grants are still required). When disabled, validation reports `MISSING_PERMISSION`-class issues and run time fails with `ToolDenied`.
+
+## Validation rules
+
+Save time: Tool is Granted and not disabled; `url` literal must be a valid `http(s)` URL without userinfo and with an allowed port (a literal that fails is an error; a Reference is checked at run time); Agent publish (ADR-020) requires the Grant.
+
+Run time (in order): organization switch, Grant, per-Execution cap, URL syntax, scheme/port/userinfo, DNS resolution, blocked-address check, per-domain rate limit, connect, redirects (each re-validated), content type, size, time.
+
+## Limits
+
+- Response size: 2 MiB. Time: 10 s total. Redirects: 3. Fetches per Execution: 20. Per-domain: 10 per minute per organization.
+- URL length: 2,048. Text returned to the model: 20,000 characters.
+- Ports: 80, 443. Methods: GET.
+- Concurrent fetches per worker: 20 (Proposed details).
+
+## Failure cases
+
+| Situation | Typed error | State | What the user sees |
+| --- | --- | --- | --- |
+| Blocked address, port, scheme, userinfo | `FetchBlocked` (a `ToolPermissionError`) | Step FAILED, not retried | "This address is not allowed" (no resolved IP shown) |
+| Host does not resolve | `FetchDnsError` | retried per `max_attempts` | Host name |
+| Timeout | `FetchTimeout` | retried, then FAILED | 10 s limit |
+| Too large | `FetchTooLarge` | Step FAILED | Limit 2 MiB |
+| Disallowed content type | `FetchUnsupportedContent` | Step FAILED | Type returned |
+| Too many redirects or unsafe redirect | `FetchRedirectError` | Step FAILED | Hop count |
+| HTTP 4xx/5xx | `FetchHttpError` (status) | 5xx retryable, 4xx not | Status code |
+| Fetch cap or rate limit | `FetchLimitExceeded` | Step FAILED, not retried | Which limit |
+| Disabled for organization | `ToolDenied` | Step FAILED | Ask an Admin |
+
+Inside an Agent the error is returned to the model as a Tool result and recorded on the Tool call.
+
+## Security considerations
+
+- Fetched pages are Untrusted Content (ADR-031): hidden text, comments and instruction-like phrases can try to steer the Agent. Content is delimited and labelled, rendered as plain text everywhere, and never executed.
+- Rebinding: validation and connection use the same resolved address. Redirects cannot reach internal hosts because each hop is re-validated. IPv4-in-IPv6 and numeric host tricks (decimal, octal, hex) are normalised by the IP parser and blocked.
+- Internal compose services (Postgres, Redis, Temporal, API, SearXNG, Ollama) live on private ranges and by name resolve to private addresses, so they cannot be fetched. The worker's network policy should additionally deny egress to the compose network from the fetch client where possible (defence in depth, ADR-018).
+- Exfiltration: a URL can encode private data. `web.fetch` is an Egress Tool: the ADR-031 separation rule applies to Agents holding Private Data. The audit log records every URL (redacted).
+- No credentials, cookies or custom headers: a fetch can never use an organization's Connection.
+- The backend enforces all limits independent of prompts. The model supplies only a URL string.
+
+## Related ADRs
+
+ADR-012 (`http.request`, netguard, registry), ADR-016 (audit, redaction), ADR-018 (network policy), ADR-019 (Web Fetch Preset), ADR-020, ADR-021 (search returns URLs), ADR-031 (Untrusted Content, egress rule), ADR-032 (inspector shows truncation).
+
+## Acceptance tests
+
+- [ ] Public host fetch succeeds against a local stub server mapped through a test resolver; no real internet is used.
+- [ ] Rejected: `file:`, `ftp:`, `gopher:`, URL with userinfo, ports other than 80/443, non-GET.
+- [ ] Rejected: loopback, `10/8`, `172.16/12`, `192.168/16`, `169.254.169.254`, `100.64/10`, IPv6 `::1`, `fc00::/7`, `fe80::/10`, IPv4-mapped IPv6, a Docker network name.
+- [ ] DNS rebinding: a resolver that returns a public address then a private one connects only to the first; the second answer is never used.
+- [ ] Redirect to a private address or to `http` from `https` is refused; the 4th redirect is refused.
+- [ ] Response over 2 MiB, slow response over 10 s, decompression bomb and disallowed content type are rejected.
+- [ ] Scripts, styles and hidden content are stripped; output truncated at the model cap with `truncated: true`.
+- [ ] Per-Execution cap (21st fetch fails) and per-domain rate limit enforced.
+- [ ] Organization switch disables the Tool; `http.request` behaviour and tests are unchanged.
+- [ ] Fetched text appears in prompts only inside Untrusted Content delimiters; injection corpus (ADR-031) passes.
+
+## Proposed details (not yet reviewed)
+
+- 20,000-character text cap, 10 per minute per domain, 20 concurrent fetches per worker, allowed content-type list and the `Accept` header, decompression handling.
+- Default of the organization switch (enabled) and the settings location (organization settings, Owner/Admin).
+- Error names `FetchBlocked`, `FetchDnsError`, `FetchTimeout`, `FetchTooLarge`, `FetchUnsupportedContent`, `FetchRedirectError`, `FetchHttpError`, `FetchLimitExceeded`.
+
+## Notes
+
+- `is_global` treats everything not globally routable as blocked; this includes the documentation and benchmarking ranges, which is intended.
+- JavaScript-rendered pages are out of scope by design.
+- Deferred roadmap items (no ADR): MCP, social-media, data-analysis, document, meeting and developer agents.
+
+## Implementation notes
+
+_To be completed after implementation._
+
+## Test results
+
+_To be completed after implementation (actual command output summary, not assumptions)._
+
+## Known limitations
+
+_To be completed after implementation._
+
+## Completion record
+
+- Commit hash: _pending_
+- Result: _READY / BLOCKED_

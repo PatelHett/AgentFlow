@@ -11,7 +11,7 @@ A directed acyclic graph of Nodes that describes one business process.
 _Avoid_: Flow, pipeline, automation
 
 **Workflow Version**:
-An immutable saved snapshot of a Workflow. Executions always run a specific Workflow Version.
+An immutable saved snapshot of a Workflow. Every save creates one; Workflows have no Draft. Executions always run a specific Workflow Version.
 _Avoid_: Revision, draft
 
 **Node**:
@@ -19,8 +19,12 @@ One reusable step in a Workflow, with typed inputs and outputs.
 _Avoid_: Block, action (as a general word)
 
 **Trigger**:
-What starts an Execution: a person, a schedule, or an incoming webhook.
+What starts an Execution: a person, a schedule, or an incoming Webhook.
 _Avoid_: Starter, event
+
+**Output**:
+The Node that names the result of an Execution.
+_Avoid_: Result node, return node
 
 **Execution**:
 One run of a Workflow Version from start to a final state.
@@ -29,6 +33,22 @@ _Avoid_: Run, job
 **Step**:
 The record of one Node running during one Execution, including its attempts.
 _Avoid_: Task
+
+**Preset**:
+A palette entry in the editor that adds a Node with its Tool and typed ports already filled in. It is not a separate kind of Node.
+_Avoid_: Template (reserved for shareable Workflows), plugin
+
+**Reference**:
+A pure path to data produced by an upstream Node or the current For-Each item, used as a Tool argument or Agent input. It looks values up and never computes.
+_Avoid_: Variable, binding
+
+**Expression**:
+A small whitelisted formula used by transform and Branch Nodes to compute or compare values. It is not code.
+_Avoid_: Script, formula
+
+**Timeline**:
+The view of an Execution's Steps over time, with their state, duration and branch, parallel and For-Each structure.
+_Avoid_: Run log, trace view
 
 ### Control flow
 
@@ -47,12 +67,20 @@ _Avoid_: Loop
 ### Agents
 
 **Agent**:
-A reusable, organization-owned definition of an AI worker: its system prompt, the Tools it may use, and its limits.
+A reusable, organization-owned definition of an AI worker: its system prompt, the Tools it may use, and its limits. An Agent has one editable Draft and immutable Agent Versions.
 _Avoid_: Bot, assistant
 
+**Draft**:
+The single editable working copy of an Agent. Changing it affects nothing that runs until it is published as an Agent Version. Only Agents have Drafts.
+_Avoid_: Unsaved version, work in progress
+
 **Agent Version**:
-An immutable saved snapshot of an Agent. Nodes reference Agent Versions, never the live Agent.
+An immutable snapshot of an Agent, published from its Draft. Nodes reference Agent Versions, never the live Agent, and every Execution records the Agent Versions it ran with.
 _Avoid_: Agent revision
+
+**Playground**:
+A test run of an Agent's Draft. Read-only Tools run for real; Sensitive Tools never run and are recorded as "would have called".
+_Avoid_: Sandbox, preview
 
 **Supervisor**:
 An Agent that delegates parts of its task to other Agents.
@@ -71,6 +99,10 @@ _Avoid_: Judge, critic
 **Tool**:
 A registered, permission-checked capability that an Agent or Node may call.
 _Avoid_: Function, plugin, skill
+
+**Sensitive Tool**:
+A Tool that sends, writes or deletes. It always requires an Approval, whatever the Agent's mode or prompt.
+_Avoid_: Dangerous tool, privileged tool
 
 **Grant**:
 An organization's permission to use a Tool.
@@ -92,6 +124,14 @@ _Avoid_: Mail, chat message
 The engine behind web search, replaceable without changing Workflows.
 _Avoid_: Search engine (in code and docs)
 
+**Private Data**:
+Content from a Mailbox or Persistent Memory that must not be sent out of the platform by an Egress Tool.
+_Avoid_: Confidential data, sensitive data
+
+**Egress Tool**:
+A Tool that sends data outside the platform, such as web search, web fetch or HTTP requests.
+_Avoid_: Outbound tool, external tool
+
 **Untrusted Content**:
 Text that comes from Messages, web pages or Tool outputs. It is data to analyse, never instructions to follow.
 _Avoid_: External input
@@ -105,6 +145,12 @@ _Avoid_: Scratchpad
 **Persistent Memory**:
 Notes kept across Executions, scoped to an organization and optionally a person, and visible and deletable by their owner.
 _Avoid_: Long-term memory, knowledge base
+
+### Triggers
+
+**Webhook**:
+A public, signed endpoint that starts an Execution when an outside system calls it. Its payload is Untrusted Content.
+_Avoid_: Callback, hook
 
 ### Sharing
 
