@@ -13,7 +13,7 @@ from typing import Any
 
 MAX_EXPRESSION_LENGTH = 1000
 MAX_EXPRESSION_DEPTH = 40  # nesting of the parsed tree; the evaluator recurses this deep at most
-MAX_RESULT_SIZE = 100_000  # longest string or list any step of an expression may produce
+MAX_RESULT_SIZE = 1_000_000  # longest string or list any step of an expression may produce
 
 
 class ExpressionError(Exception):

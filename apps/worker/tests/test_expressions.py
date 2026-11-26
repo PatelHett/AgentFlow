@@ -87,10 +87,10 @@ def test_deep_nesting_and_junk_are_typed_errors(expression: str) -> None:
 
 
 def test_results_built_from_large_variables_are_bounded() -> None:
-    big = "x" * 40_000
+    big = "x" * 400_000
     with pytest.raises(ExpressionError):
         evaluate("v + v + v", {"v": big})
     with pytest.raises(ExpressionError):
         evaluate("v * 3", {"v": big})
     with pytest.raises(ExpressionError):
-        evaluate("w + w + w", {"w": [0] * 40_000})
+        evaluate("w + w + w", {"w": [0] * 400_000})
