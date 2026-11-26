@@ -87,6 +87,18 @@ with one conditional `UPDATE approval_requests SET consumed_at ...` that require
 arguments digest. The grant token is the request id, so a forged id grants nothing. Single use: a
 second call with the same grant fails. The port's `verify` gained the `execution_id` parameter.
 
+## What the approver sees, expiry and exactly-once
+
+- The request stores the tool arguments complete (credentials redacted, bodies kept, nothing
+  truncated) with `arguments_digest` and `arguments_size_bytes` in `requested_action`; the grant binds
+  that digest. Arguments above 64 KiB are refused before a request exists
+  (`ApprovalArgumentsTooLargeError`, the execution fails as `ToolDenied`). The API returns
+  `requested_action` without dropping bodies; `context` (upstream data) still drops email bodies.
+- Expiry is decided with the database clock (`clock_timestamp()`) by both the worker and the API
+  (list, read, decide, `decided_at`), so clock skew cannot give different answers at the boundary.
+- The tool runner replays a stored idempotent result before it checks the (single-use) grant, so a
+  retry after a crash does not turn a completed approved call into `ToolDenied`.
+
 ## Audit and observability (ADR-016)
 
 - `audit_logs`: `approval.requested` and `approval.expired` (actor `system`, written by the worker);
@@ -108,4 +120,6 @@ Execution is cancelled. Pending requests expire at the TTL, which frees the slot
 - `apps/worker/tests/persistence/test_approval_persistence.py` (real Postgres): rows, events, audit,
   expiry, and the verifier (expired, used, unapproved, mis-bound grants).
 - `apps/api/tests/db/test_approval_api.py` and `test_approval_history.py`: roles, organization
-  isolation, duplicates, late decision, requester rule, untrusted content, audit, immutability.
+  isolation, duplicates, late decision (database clock), requester rule, untrusted content, complete
+  arguments, audit, immutability. `test_approval_concurrency.py`: simultaneous decisions on separate
+  connections, exactly one wins.

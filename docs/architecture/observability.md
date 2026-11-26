@@ -40,7 +40,7 @@ The worker's `PostgresExecutionStore` appends an event in the same transaction a
 
 Cursors are opaque, keyset based (`created_at,id` or `seq`), stable under inserts; a cursor this server did not issue is a 422. Roles: any member with `execution:read` (viewer and up). Another organization's execution is a 404 on every endpoint.
 
-Usage: step usage comes from `details` (`llm_calls`, tokens, `estimated_cost_usd` as a decimal string). Execution usage is the sum; `cost_complete` is false if any call used a model with no known price (cost then covers only priced calls).
+Usage: step usage comes from `details` (`llm_calls`, tokens, `estimated_cost_usd` as a decimal string). `agent.llm` and `action.tool` steps that call a model (`email.summarize`) both write it. Execution usage is the sum; `cost_complete` is false if any call used a model with no known price (cost then covers only priced calls).
 
 ## Real-time updates (SSE)
 
