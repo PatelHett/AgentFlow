@@ -36,9 +36,9 @@ def agent_version_info(
             if isinstance(allowed, list)
             else ()
         ),
-        structured_output=ModelRegistry().capabilities_for(
-            model if isinstance(model, str) else None
-        ).schema_output,
+        structured_output=ModelRegistry()
+        .capabilities_for(model if isinstance(model, str) else None)
+        .schema_output,
         max_tokens=tokens if isinstance(tokens, int) else None,
     )
 

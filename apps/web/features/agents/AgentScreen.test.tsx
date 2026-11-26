@@ -114,13 +114,10 @@ describe("AgentScreen", () => {
     await user.click(screen.getByRole("button", { name: "Save Draft" }));
 
     await waitFor(() => {
-      expect(mocked.saveDraft).toHaveBeenCalledWith(
-        "org",
-        "a1",
-        expect.objectContaining({ limits: expect.objectContaining({ max_tokens: 4000 }) }),
-        1,
-      );
+      expect(mocked.saveDraft).toHaveBeenCalledTimes(1);
     });
+    const saved = mocked.saveDraft.mock.calls[0]?.[2];
+    expect(saved?.limits.max_tokens).toBe(4000);
   });
 
   it("saves the Draft with the revision it read and marks it saved", async () => {

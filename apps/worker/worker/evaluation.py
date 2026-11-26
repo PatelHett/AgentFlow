@@ -230,9 +230,7 @@ class _Loop:
             "max_attempts": self._cfg.max_attempts,
             "evaluator_agent_version_id": self._cfg.agent_version_id,
             "attempts": list(self._attempts),
-            **(
-                {"reasons": last.reasons, "suggested_fixes": last.suggested_fixes} if last else {}
-            ),
+            **({"reasons": last.reasons, "suggested_fixes": last.suggested_fixes} if last else {}),
         }
 
     def _details(self, outcome: str, *, error_code: str | None = None) -> dict[str, Any]:
@@ -347,8 +345,10 @@ class _Loop:
         verified = outcome == "passed"
         verdict = "pass" if verified else "fail"
         return AgentRunResult(
-            output={**output, "evaluation": {"verdict": verdict, "attempts": attempts,
-                                             "verified": verified}},
+            output={
+                **output,
+                "evaluation": {"verdict": verdict, "attempts": attempts, "verified": verified},
+            },
             details=self._details(outcome),
         )
 
@@ -377,7 +377,11 @@ class _Loop:
             )
         except NodeExecutionError as exc:
             self._record(
-                n, "generation", request.agent_version_id, started, exc.details,
+                n,
+                "generation",
+                request.agent_version_id,
+                started,
+                exc.details,
                 error_code=(exc.details or {}).get("error_code", exc.error_type.value),
             )
             if not self._base and exc.details:
@@ -390,7 +394,11 @@ class _Loop:
             ) from exc
         self._base = _snapshot_of(result.details or {})
         self._record(
-            n, "generation", request.agent_version_id, started, result.details,
+            n,
+            "generation",
+            request.agent_version_id,
+            started,
+            result.details,
             output=result.output,
         )
         await self._save()
@@ -457,13 +465,18 @@ class _Loop:
                 raise self._failure(
                     "EvaluatorFailed",
                     f"The evaluator failed on attempt {n}: {exc}",
-                    error_type=exc.error_type if isinstance(exc, NodeExecutionError)
+                    error_type=exc.error_type
+                    if isinstance(exc, NodeExecutionError)
                     else ErrorType.AGENT_FAILED,
                     retryable=exc.retryable if isinstance(exc, NodeExecutionError) else False,
                     cause=code,
                 ) from exc
             self._record(
-                n, "evaluation", cfg.agent_version_id, started, result.details,
+                n,
+                "evaluation",
+                cfg.agent_version_id,
+                started,
+                result.details,
                 verdict=verdict.verdict,
                 reasons=verdict.reasons,
                 suggested_fixes=verdict.suggested_fixes,

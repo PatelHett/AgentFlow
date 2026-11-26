@@ -128,7 +128,10 @@ class Rig:
         return await self.registry.handler("agent.run")(ctx)
 
     async def failure(
-        self, agent: uuid.UUID, judge: uuid.UUID, **kwargs: Any  # noqa: ANN401
+        self,
+        agent: uuid.UUID,
+        judge: uuid.UUID,
+        **kwargs: Any,  # noqa: ANN401
     ) -> NodeExecutionError:
         with pytest.raises(NodeExecutionError) as info:
             await self.run(agent, judge, **kwargs)
@@ -264,7 +267,13 @@ async def test_every_attempt_is_recorded_with_attempt_phase_tokens_and_agent_ver
     assert result.details is not None
     attempts = result.details["evaluation"]["attempts"]
     summary = [
-        (a["attempt"], a["phase"], a["agent_version_id"], a["prompt_tokens"], a["completion_tokens"])
+        (
+            a["attempt"],
+            a["phase"],
+            a["agent_version_id"],
+            a["prompt_tokens"],
+            a["completion_tokens"],
+        )
         for a in attempts
     ]
     assert summary == [

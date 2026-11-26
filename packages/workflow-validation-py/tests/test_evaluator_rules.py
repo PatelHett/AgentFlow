@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+
 from workflow_schema import IssueCode, Severity, WorkflowGraph
 from workflow_validation import AgentVersionInfo, ValidationContext, validate
 
@@ -100,7 +101,9 @@ def test_a_rubric_reference_is_not_allowed() -> None:
 def test_an_edge_back_to_an_earlier_node_is_still_rejected_and_the_evaluator_adds_no_edge() -> None:
     definition = workflow()
     assert len(definition["edges"]) == 2  # trigger -> agent -> output: nothing for the Evaluator
-    definition["edges"].append({"id": "back", "source": "write", "target": "t", "source_handle": None})
+    definition["edges"].append(
+        {"id": "back", "source": "write", "target": "t", "source_handle": None}
+    )
     assert "UNSUPPORTED_CYCLE" in issues(definition)
 
 
@@ -114,7 +117,9 @@ def test_an_evaluator_that_delegates_or_has_an_evaluator_of_its_own_is_nested() 
     assert issues(workflow(), context(delegation_depth=1))["EVALUATOR_NESTED"] is Severity.ERROR
     assert issues(workflow(), context(delegates=("x",)))["EVALUATOR_NESTED"] is Severity.ERROR
     judge_node = node(
-        "judge", "agent.run", {"agent_version_id": JUDGE, "evaluator": evaluator(agent_version_id=AGENT)}
+        "judge",
+        "agent.run",
+        {"agent_version_id": JUDGE, "evaluator": evaluator(agent_version_id=AGENT)},
     )
     both = workflow(extra=[judge_node])
     both["edges"].append({"id": "e9", "source": "write", "target": "judge", "source_handle": None})
@@ -126,7 +131,9 @@ def test_an_evaluator_with_a_sensitive_tool_is_rejected_at_save() -> None:
     assert found["EVALUATOR_SENSITIVE_TOOL"] is Severity.ERROR
 
 
-def test_the_same_agent_version_is_an_error_and_another_version_of_the_same_agent_a_warning() -> None:
+def test_the_same_agent_version_is_an_error_and_another_version_of_the_same_agent_a_warning() -> (
+    None
+):
     same = workflow(evaluator(agent_version_id=AGENT))
     assert issues(same)["EVALUATOR_SAME_AGENT"] is Severity.ERROR
     sibling = ValidationContext(

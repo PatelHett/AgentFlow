@@ -46,7 +46,6 @@ from worker.expressions import ExpressionError, evaluate
 from worker.plan import PlanNode
 from worker.references import _MISSING, ReferenceScope, resolve_argument
 
-
 if TYPE_CHECKING:
     from worker.evaluation import StepBudget
 
@@ -425,7 +424,9 @@ class AgentRunRequest:
     approval_request_id: uuid.UUID | None = None
     input_source: str = "tool_output"  # ADR-031 label of the run input ("webhook" for a webhook)
     # ADR-027: set by the attempt loop for the runs it makes; never by the handler
-    role: str = "agent"  # "evaluator": non-sensitive Tools only, Autonomous, no delegation, no memory
+    role: str = (
+        "agent"  # "evaluator": non-sensitive Tools only, Autonomous, no delegation, no memory
+    )
     budget: "StepBudget | None" = None  # the Step's shared token / tool-call / time pool
     output_model: type[BaseModel] | None = None  # what the final output must validate against
     checkpoints: StepCheckpoints | None = None

@@ -132,8 +132,10 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
     edit({ limits: { ...draft.limits, [key]: raw === "" ? 0 : Number(raw) } });
   };
   const setTokenBudget = (raw: string) => {
-    const { max_tokens: _removed, ...rest } = draft.limits;
-    edit({ limits: raw === "" ? rest : { ...rest, max_tokens: Number(raw) } });
+    const limits = { ...draft.limits };
+    if (raw === "") delete limits.max_tokens;
+    else limits.max_tokens = Number(raw);
+    edit({ limits });
   };
 
   /** Run a server action: one request in flight, errors shown in plain language. */

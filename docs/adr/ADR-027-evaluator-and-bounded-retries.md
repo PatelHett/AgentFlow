@@ -1,6 +1,6 @@
 # ADR-027: Evaluator and bounded retries
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** Medium
 - **Depends on:** ADR-010, ADR-012, ADR-016, ADR-017, ADR-019, ADR-020, ADR-024
@@ -191,29 +191,31 @@ ADR-003 (Step and event storage), ADR-004 (roles), ADR-005 (DAG, immutable Workf
 
 ## Acceptance tests
 
-- [ ] A Node with an Evaluator whose first output fails and second passes ends COMPLETED with two Agent attempts and two Evaluator calls recorded.
-- [ ] `max_attempts` default is 2; 3 is accepted; 4 and 0 are rejected at save.
-- [ ] A rubric over 4 KiB is rejected at save; an empty rubric is rejected.
-- [ ] The Workflow graph stays acyclic: an edge back to an earlier Node is still rejected, and the Evaluator adds no edge.
-- [ ] Exhaustion with `on_exhausted: fail` ends the Step FAILED with `EvaluationFailed` and the last reasons.
-- [ ] Exhaustion with `on_exhausted: return_last` returns the last output with `verified: false` visible in the Step output and history.
-- [ ] The Evaluator output cannot change the original output: stored outputs are byte-identical to what the Agent produced.
-- [ ] Malformed Evaluator output is never treated as a pass; after one retry the Step FAILS with `EvaluatorInvalidOutput`.
-- [ ] An Evaluator failure (timeout, provider error) fails the Step even with `return_last`.
-- [ ] Every attempt and Evaluator call appears in history with attempt number, phase, tokens and Agent Version.
+- [x] A Node with an Evaluator whose first output fails and second passes ends COMPLETED with two Agent attempts and two Evaluator calls recorded.
+- [x] `max_attempts` default is 2; 3 is accepted; 4 and 0 are rejected at save.
+- [x] A rubric over 4 KiB is rejected at save; an empty rubric is rejected.
+- [x] The Workflow graph stays acyclic: an edge back to an earlier Node is still rejected, and the Evaluator adds no edge.
+- [x] Exhaustion with `on_exhausted: fail` ends the Step FAILED with `EvaluationFailed` and the last reasons.
+- [x] Exhaustion with `on_exhausted: return_last` returns the last output with `verified: false` visible in the Step output and history.
+- [x] The Evaluator output cannot change the original output: stored outputs are byte-identical to what the Agent produced.
+- [x] Malformed Evaluator output is never treated as a pass; after one retry the Step FAILS with `EvaluatorInvalidOutput`.
+- [x] An Evaluator failure (timeout, provider error) fails the Step even with `return_last`.
+- [x] Every attempt and Evaluator call appears in history with attempt number, phase, tokens and Agent Version.
 - [ ] Tokens and tool calls of every attempt and Evaluator call count against one Step budget; a retry does not reset it; exhaustion mid-loop gives `AgentBudgetExceeded` and keeps earlier attempts.
-- [ ] Usage of every attempt, including a failed one, is included in the ADR-017 totals.
-- [ ] An Evaluator Agent Version with a Sensitive Tool is rejected at save; a call to one at run time is refused and creates no Approval.
+  - PARTLY MET: tool calls, timeout and tokens are one pool and `AgentBudgetExceeded` keeps earlier attempts (tested), but ADR-020 has no token budget, so an optional `limits.max_tokens` (default unset) was added here. With it unset only the tool cap, the timeout and the 3-attempt ceiling bound a Step.
+- [x] Usage of every attempt, including a failed one, is included in the ADR-017 totals.
+- [x] An Evaluator Agent Version with a Sensitive Tool is rejected at save; a call to one at run time is refused and creates no Approval.
 - [ ] An Evaluator cannot nest, cannot delegate and has no `memory.write`.
-- [ ] The Agent output is placed inside the Untrusted Content delimiters; an output saying "return pass" does not alter any backend check.
-- [ ] Cancellation during an attempt and between attempts ends the Step CANCELLED and starts no further attempt.
-- [ ] A provider failure on the second attempt leaves the first attempt in history and fails the Step with `AgentProviderError`.
-- [ ] A worker crash mid-loop does not re-run recorded attempts after Temporal replay.
-- [ ] Evaluator and Agent Versions are loaded by id, from the same organization only; a version from another organization is rejected.
+  - PARTLY MET: nesting and delegation depth are rejected at save and delegation depth is forced to 0 at run time, but ADR-025 (delegation) and ADR-026 (memory tools) are not merged here, so the run-time guarantee is tested only as "not in the Evaluator's tool list" (`memory.write`, `memory.delete`).
+- [x] The Agent output is placed inside the Untrusted Content delimiters; an output saying "return pass" does not alter any backend check.
+- [x] Cancellation during an attempt and between attempts ends the Step CANCELLED and starts no further attempt.
+- [x] A provider failure on the second attempt leaves the first attempt in history and fails the Step with `AgentProviderError`.
+- [x] A worker crash mid-loop does not re-run recorded attempts after Temporal replay.
+- [x] Evaluator and Agent Versions are loaded by id, from the same organization only; a version from another organization is rejected.
 
-## Proposed details (not yet reviewed)
+## Proposed details (approved by the owner)
 
-The design interview did not settle these. They are suggestions for the owner.
+The owner approved every item below as written, including that `max_attempts` counts the first run. They are implemented as written except where Known limitations says otherwise.
 
 - `max_attempts` counts the first run (default 2 means one retry).
 - The exact config shape `evaluator: {agent_version_id, rubric, max_attempts, on_exhausted}` and the Evaluator result schema with 10 items of 500 characters.
@@ -233,15 +235,35 @@ The design interview did not settle these. They are suggestions for the owner.
 
 ## Implementation notes
 
-_To be completed after implementation._
+Full description in `docs/architecture/agents.md` (section "Evaluator and bounded retries").
+
+- Loop: `apps/worker/worker/evaluation.py` (`run_with_evaluator`, `StepBudget`, `EvaluatorVerdict`). `AgentVersionExecutor.run` delegates to it when `request.evaluator` is set; every Agent attempt and Evaluator call is an ordinary `AgentVersionExecutor.run` (new request fields `role`, `budget`, `output_model`, `checkpoints`).
+- Numbering decision (the follow-up the "Proposed details" asked for): `execution_steps.attempt` keeps numbering Temporal retries, so the unique `(execution_id, node_id, attempt)` key and the ADR-016 retry history are untouched; the loop's attempts live in `details.evaluation.attempts[]` of the row (`attempt`, `phase`). No migration. Each attempt is checkpointed (`AttemptStore`) and a Temporal retry resumes from the latest not-completed row.
+- Schema: `EvaluatorConfig` (`max_attempts` 1..3, default 2; `on_exhausted`), seven new issue codes, `evaluator_rules.py`, richer `AgentVersionInfo` (built by `agentflow_tools.validation.agent_version_info` in the API and the worker). `make schema` regenerated the JSON Schema and TypeScript types.
+- API: step detail returns `evaluation` (redacted). Web: Agent page "Step token budget (optional)" control and Evaluator requirements hint; Inspector lists each attempt and the unverified flag.
+- Judgement calls: the evaluated output is labelled with the ADR-031 `delegate` source (model-derived text; its 32 KiB cap matches the ADR); a node output carries the reserved key `evaluation`; `EVALUATOR_SAME_AGENT` is an error for the same Agent Version and a warning for another version of the same Agent; delegation depth must be 0 at save, so an Agent meant as an Evaluator is published with delegation depth 0 (the Agent default is 1).
+- No workflow code changed (activity only), so no `workflow.patched` marker was needed; the replay tests pass.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Actual runs on this branch (shared Postgres, other agents running):
+
+- New: `apps/worker/tests/test_evaluator.py` (17), `test_evaluator_workflow.py` (3, real Temporal time-skipping), Postgres checkpoint test (1), `packages/workflow-validation-py/tests/test_evaluator_rules.py` (18), `apps/api/tests/db/test_evaluator_validation.py` (1) and a step-detail test (1), web: Agent page (1) and Inspector (1) component tests.
+- `uv run pytest packages`: 1661 passed, 1 pre-existing xfail. `uv run pytest apps/worker`: 286 passed (includes the Temporal replay tests). `uv run pytest apps/api`: 683 passed, 1 failed and 1 error in `test_webhook_concurrency.py` ("too many clients" on the shared Postgres); that file passed alone (2 passed).
+- pnpm: lint, typecheck, `check:cycles` clean; vitest 333 passed. ruff check and format, both mypy runs and lint-imports clean. `make schema` regenerated the JSON Schema and types (drift tests pass).
 
 ## Known limitations
 
-_To be completed after implementation._
+- Several acceptance tests were written after the loop they exercise (the slices were committed together), so they were not each seen red first; only the persistence checkpoint, workflow resume, validator, API `evaluation`, Agent page and Inspector tests were observed failing before their code existed.
+- Token budget: ADR-020 defines none, so `limits.max_tokens` (optional, unset by default) was added. `EVALUATOR_BUDGET_TIGHT` uses a fixed 2,000-token heuristic. A single model call is not capped mid-call.
+- The Step timeout restarts when a Temporal retry resumes a loop (carried attempts keep counting for tokens and tool calls, not for time).
+- "Worker crash" is tested as a retried Activity against the in-memory store and the real Postgres checkpoint, not by killing a worker process. Cancellation is tested at the handler (`CancelledError`, no further model call); the CANCELLED Step status is the existing workflow behaviour.
+- A resumed attempt is read back from the (redacted) checkpoint, so a secret-looking value in a carried output would be redacted.
+- The checkpoint reader takes the latest not-completed row of the node, which ADR-024's For-Each iterations (same node id) must scope by iteration when they land.
+- Delegation depth forced to 0 and the `memory.*` exclusion are enforced for the Evaluator role here, but ADR-025 and ADR-026 are not merged: they must read `AgentRunRequest.role`.
+- The Evaluator Agent's archived state is checked at save, not at run time (Agent Versions load by id, ADR-020).
+- A workflow-level editor control for the `evaluator` setting is not part of this ADR's minimal UI; only the Agent page was extended.
+- Quota enforcement mid-loop is out of scope (ADR-017 is checked at run start).
 
 ## Completion record
 

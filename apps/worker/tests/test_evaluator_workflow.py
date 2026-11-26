@@ -147,7 +147,10 @@ async def test_a_worker_retry_does_not_run_the_recorded_attempts_again(rig: Rig)
     assert result.status == ExecutionStatus.COMPLETED
     assert len(rig.llm.requests) == 6  # the first generation and evaluation were not repeated
     steps = rig.harness.store.steps
-    first, second = steps[(request.execution_id, "write", 1)], steps[(request.execution_id, "write", 2)]
+    first, second = (
+        steps[(request.execution_id, "write", 1)],
+        steps[(request.execution_id, "write", 2)],
+    )
     assert (first.status, second.status) == (StepStatus.FAILED, StepStatus.COMPLETED)
     assert first.details is not None and second.details is not None
     assert [a["phase"] for a in first.details["evaluation"]["attempts"]] == [

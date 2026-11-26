@@ -28,7 +28,9 @@ def evaluator_version_ids(definition: Mapping[str, Any]) -> list[str]:
     return found
 
 
-def _agent_nodes(definition: Mapping[str, Any]) -> list[tuple[Mapping[str, Any], Mapping[str, Any]]]:
+def _agent_nodes(
+    definition: Mapping[str, Any],
+) -> list[tuple[Mapping[str, Any], Mapping[str, Any]]]:
     return [
         (n, n["config"])
         for n in _nodes(definition)
@@ -66,8 +68,10 @@ def check_evaluators(
             continue
         node_id = _str_id(node)
 
-        def problem(code: IssueCode, severity: Severity, message: str, fix: str) -> None:
-            issues.append(_issue(code, severity, message, fix, node_id=node_id))
+        def problem(
+            code: IssueCode, severity: Severity, message: str, fix: str, _node: str | None = node_id
+        ) -> None:
+            issues.append(_issue(code, severity, message, fix, node_id=_node))
 
         if "rubric" in evaluator and (error := _rubric_problem(evaluator["rubric"])):
             problem(

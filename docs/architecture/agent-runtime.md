@@ -39,6 +39,10 @@ Tool results and the run input reach the model only as
 
 (`kind="input"` for the input, no `tool`). The JSON is ASCII (so no raw control characters), `<` and `>` are escaped as `\u003c`/`\u003e` so content cannot forge the closing tag, control and format characters are stripped from strings, and the text is capped (8,000 characters for a result, 50,000 for the input) with a `...[truncated N characters]` marker. The system prompt tells the model the content is data, not instructions. A non-serialisable result is an `AgentToolError`, audited `failed`. No redaction is done. `FakeToolGateway` (register handlers, `deny`, `invocations`, `audit_log`) is shipped for tests. The runtime itself has no file system, shell or network access; the only side-effect path is the gateway.
 
+## Evaluator runs (ADR-027)
+
+The runtime is unchanged. The worker runs an Evaluator as an ordinary Agent whose output schema is `EvaluatorVerdict`; the output under evaluation reaches it inside an ADR-031 `delegate` block. See [agents](agents.md).
+
 ## Errors
 
 All derive from `AgentError`, which carries `state` (an `AgentRunState` snapshot: iterations, usage, tool audit, error type/message) so the engine can persist failed runs too.

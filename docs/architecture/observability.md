@@ -58,6 +58,8 @@ Retention: `PostgresExecutionStore.purge_execution_events(retention_days=30)` de
 
 Failed attempts: when an agent step fails, the usage the runtime accumulated (LLM calls, tokens, cost, correlation ids) is stored in the failed step's `details` and in its event, so totals (execution usage, monthly token quota) include failed and retried attempts. Usage counters are stored and read as whole non-negative numbers.
 
+Evaluator attempts (ADR-027): a Step with an Evaluator keeps `details.evaluation` (outcome, verified flag and every Agent attempt and Evaluator call with attempt number, phase, tokens, model, Agent Version id and Tool calls); the step detail returns it redacted. `details` usage is the sum of every call the delivery made, failed or not, so quotas and history agree.
+
 Events grow with executions (storage growth is the stated trade-off); there is no retention job yet.
 
 ## Structured logs in production (ADR-018)
