@@ -1,6 +1,6 @@
 # ADR-024: DAG control-flow semantics
 
-- **Status:** Proposed (not implemented)
+- **Status:** Implemented (pending approval)
 - **Phase:** 7 – Agent Platform
 - **Priority:** Critical
 - **Depends on:** ADR-005, ADR-007, ADR-011, ADR-016, ADR-019
@@ -123,22 +123,22 @@ ADR-005 (DAG), ADR-007 (validator), ADR-011 (interpreter, Temporal), ADR-014 (Ap
 
 ## Acceptance tests
 
-- [ ] Cycles, including through a For-Each body, are still rejected.
-- [ ] Branch without `else` is rejected (`BRANCH_MISSING_ELSE`); exactly one path runs; unchosen paths are SKIPPED Steps; non-boolean result fails.
-- [ ] Existing two-way `condition.branch` Workflow Versions run unchanged.
-- [ ] Fan-out runs branches concurrently; Join `all`, `any` and `optional` behave as specified, including a failed and a skipped input.
-- [ ] `JOIN_WITHOUT_FANOUT` and `JOIN_TOO_FEW_INPUTS` are rejected.
-- [ ] For-Each with 21 items and default `max_items` fails with `ForEachTooManyItems`; 101 `max_items` is rejected at save; concurrency 6 rejected.
-- [ ] Results keep input order with concurrency 5 and out-of-order completion.
-- [ ] `fail_fast` stops remaining items; `continue` completes with failures reported.
-- [ ] Nesting depth 3 rejected (`NESTING_TOO_DEEP`); total body-execution cap enforced.
-- [ ] `{{ item.x }}` works in the body and is rejected outside.
-- [ ] Deterministic order: two replays of the same history yield identical command sequences (Temporal replayer test).
-- [ ] Worker killed mid For-Each resumes without re-running completed iterations.
-- [ ] Maximum-size For-Each stays under the history limit (test with a time-skipping environment and an event-count assertion).
-- [ ] Cancellation closes every running iteration CANCELLED.
+- [x] Cycles, including through a For-Each body, are still rejected. _`test_control_flow.py`, `test_control_flow_join_for_each.py` (validator): a cycle inside a body and a top-level cycle give `UNSUPPORTED_CYCLE`._
+- [x] Branch without `else` is rejected (`BRANCH_MISSING_ELSE`); exactly one path runs; unchosen paths are SKIPPED Steps; non-boolean result fails. _Worker `test_control_flow_branch_join.py`; non-boolean results fail with `BranchResultNotBoolean`, the Branch Step is FAILED._
+- [x] Existing two-way `condition.branch` Workflow Versions run unchanged. _Covered by the existing two-way test and a new one; one deliberate change: a two-way condition that returned a non-boolean used to be coerced by truthiness and now fails (see Known limitations)._
+- [x] Fan-out runs branches concurrently; Join `all`, `any` and `optional` behave as specified, including a failed and a skipped input. _Concurrency is asserted by the number of simultaneously running handlers; `all` with a failed path ends FAILED with the Join SKIPPED (`upstream_failed`), `any` ignores one failure and fails with `JoinFailed` only when all fail, `optional` tolerates a failed optional path and fails on a required one._
+- [x] `JOIN_WITHOUT_FANOUT` and `JOIN_TOO_FEW_INPUTS` are rejected. _Validator tests._
+- [x] For-Each with 21 items and default `max_items` fails with `ForEachTooManyItems`; 101 `max_items` is rejected at save; concurrency 6 rejected. _Validator tests for 101 and 6; the worker test for 21 items asserts no item started._
+- [x] Results keep input order with concurrency 5 and out-of-order completion. _Handlers finish in reverse order, `results` stay in index order, five items ran at once._
+- [x] `fail_fast` stops remaining items; `continue` completes with failures reported. _`fail_fast` also cancels the iterations still running (their Steps are CANCELLED)._
+- [x] Nesting depth 3 rejected (`NESTING_TOO_DEEP`); total body-execution cap enforced. _The 200 cap is `MAX_BODY_EXECUTIONS`, fails with `ExecutionTooLarge` before the items run._
+- [x] `{{ item.x }}` works in the body and is rejected outside. _Validator: `item` in a body is accepted and outside is `ITEM_OUTSIDE_FOR_EACH`. Worker: `item` in an Expression in the body; Reference resolution of `item` in tool arguments is ADR-019's tested path._
+- [x] Deterministic order: two replays of the same history yield identical command sequences (Temporal replayer test). _`replay/test_replay_control_flow.py`: two runs issue the same activity sequence (siblings start in node-id order whatever the definition order), recorded histories replay twice; three histories (`adr024-*.json`) joined the replay corpus._
+- [x] Worker killed mid For-Each resumes without re-running completed iterations. _Real Temporal and Postgres: the worker is SIGKILLed while item 2 runs; items 0, 1 and 3 ran once, item 2 twice._
+- [x] Maximum-size For-Each stays under the history limit (test with a time-skipping environment and an event-count assertion). _100 items x 8 body nodes at concurrency 5 completes below 51,200 events; 100 x 11 nodes (1,100 Steps) fails with `ExecutionTooLarge` at the 1,000-Step cap (see Known limitations)._
+- [x] Cancellation closes every running iteration CANCELLED. _Three iterations running at cancellation are CANCELLED, the not-yet-started ones have no Step._
 
-## Proposed details (not yet reviewed)
+## Proposed details (approved by the owner, adopted as written)
 
 - Node type names `control.join`, `control.for_each`; the Branch `cases` plus `else` shape and keeping the two-way form compatible.
 - Join output shape, 30 s sibling grace and the `on_failure` setting, `IMPLICIT_JOIN` warning, output-only implicit join.
@@ -154,17 +154,38 @@ ADR-005 (DAG), ADR-007 (validator), ADR-011 (interpreter, Temporal), ADR-014 (Ap
 
 ## Implementation notes
 
-_To be completed after implementation._
+- **Schema (`make schema`).** New category `control`; `control.join` (`policy` all/any/optional) and `control.for_each` (`items`, `max_items`, `concurrency`, `on_item_failure`, `body` of `{nodes, edges}` with typed nodes); `condition.branch` config is either `expression` (two-way) or `cases: [{name, expression}]`; `WorkflowEdge.optional` (serialised only when true). The `else` path is an edge with handle `else`, not a config field. New `IssueCode`s: the ADR's plus `JOIN_REQUIRED`, `JOIN_TOO_MANY_INPUTS` and `FANOUT_TOO_WIDE`.
+- **Validator (`workflow_validation/control_flow.py`).** `flatten()` builds one flat view (top-level nodes, body nodes, body edges, synthetic edges into the body entry and out of its exit) so the node, tool, separation and Reference rules also cover body nodes; ADR-019's `check_references(for_each_body=...)` receives the body ids. Cycles, structure, nesting and Branch/Join/For-Each rules run per level.
+- **Interpreter (`worker/workflows/execution.py`).** A new scheduler behind `workflow.patched("control-flow-v1")`: one task per node created in plan order (the plan breaks ties by node id and keeps edges in id order), each waiting for its predecessors with `workflow.wait_condition`. Path outcomes are completed, skipped or failed; Join policies and failure propagation live in `_settle_join`. A For-Each is run by the workflow itself with two new activities (`start_for_each`, `finish_for_each`); iterations are tasks behind a semaphore of `concurrency`, dispatched in index order. Executions recorded before the patch replay on the untouched `_execute_legacy`.
+- **Data and Steps.** A body Step has the key `<for_each>[<i>]/<node>` in `node_id` (no migration), `details.parent_step_id` (the For-Each Step's id), `iteration_index`, `iteration_total`. The For-Each Step stores its list in its `input.items`; body activities read one element by reference (`ItemRef`), so item data is never in history. Step `details`: `branch` (Branch), `join` `{policy, inputs}` (Join), `for_each` `{count, failed}`. Skip reasons are `branch_not_taken` and `upstream_failed`; a Step skipped by a top-level Branch has the Branch as `parent_step_id`.
+- **Limits in the interpreter.** 10 running Steps (semaphore), 1,000 Steps, 200 body executions, a running history estimate (6 events per activity, stop at 40,000), 256 KiB per item. `ExecutionRequest.on_failure` (`fail_fast` default, `finish_siblings` waits up to 30 s for running siblings).
+- **API and UI.** `StepSummary` gains `branch`, `join`, `for_each`. Editor: palette entries, Branch cases (add, rename, reorder, remove; edges follow renames), Join paths (optional flag), For-Each settings and a body editor (an ordered chain, at most 20 nodes, no triggers or `output`; a general sub-graph is edited as JSON). Timeline: "took <path>", Join policy and path outcomes, "item i of n", For-Each counts, skipped rows under their Branch, humanised skip reasons.
+- **Shared files touched (minimal edits).** `agentflow_execution/contract.py` (six `ErrorType` members, `ExecutionRequest.on_failure`); worker `store.py` (`begin_step(details)`, `record_skipped(reasons, structures)`, `step_id`, `load_item`), `postgres_store.py`, `registry.py` (Branch and Join handlers, `NodeContext.item_index`/`join`), `messages.py`, `plan.py` (rewritten ordering, nested body plans), `references.py` (`nodes_read_by`); validation `engine.py`, `rules.py`, `catalog_rules.py`; schema `models.py`, `ports.py`, `validation_report.py` and the generated JSON Schema and TypeScript; API `repositories/scoped.py`, `schemas/executions.py`, `services/executions.py`; tests `execution_support.py` (in-memory store), `test_workflow_execution.py` (one test now uses a Join), `restart/test_worker_restart.py`, `timeline.spec.ts`, `timeline_fixtures.py`.
+- **Judgement calls.** (1) The BRANCH_MISSING_ELSE rule applies to the `cases` form only: a two-way Branch without a `false` edge was valid before and must still run. (2) A node that receives the paths of a fan-out without a Join is rejected (`JOIN_REQUIRED`); an `output` node only warns (`IMPLICIT_JOIN`). (3) A failure is tolerated by a Join only when a Join with policy `any` or `optional` lies downstream of the failed node (static check); otherwise `fail_fast` cancels the siblings at once. (4) Join output is `{<node id>: output, ..., "status": {completed, skipped, failed}}`. (5) A For-Each result for an iteration whose exit node was skipped by a Branch is `null`. (6) The Steps cap (1,000) is lower than 100 items x 20 nodes (2,000), so that maximum is refused with `ExecutionTooLarge`; a loop of up to 100 items x 9 nodes fits.
 
 ## Test results
 
-_To be completed after implementation (actual command output summary, not assumptions)._
+Actual runs on branch `adr/024-control-flow` (Postgres on localhost:5433, Temporal on 7233 with unique queues, time-skipping environments for the rest):
+
+- `uv run pytest apps/worker -q`: **300 passed, 1 skipped** (the skip is the opt-in history recorder). It includes the new `test_control_flow_branch_join.py` (11), `test_control_flow_for_each.py` (10), `test_control_flow_limits.py` (3), `replay/test_replay_control_flow.py` (7 run, 1 skipped), the real-worker kill test in `restart/` against Temporal on 7233 and Postgres, and all 38 recorded histories (3 new). One earlier whole-suite run had a load-related timeout in `scheduling/test_scheduled_trace_and_quota.py`; that file passed alone (13 passed).
+- `uv run pytest packages -q`: **1,662 passed, 1 xfailed** (the existing agent-runtime xfail). New: `test_control_flow.py` and `test_control_flow_join_for_each.py` (validator, 18), plus the JSON Schema, port-contract and issue-code drift tests, regenerated with `make schema`.
+- `uv run pytest apps/api -q` (with a copied `.env`, not committed): **684 passed**; new test for the Step summary fields in `test_execution_timeline_api.py`.
+- `ruff check .`, `ruff format --check .`, both `mypy` runs of `make typecheck` and `lint-imports` (11 contracts kept): clean. `pnpm lint`, `pnpm typecheck`, `pnpm check:cycles`: clean. `pnpm test`: **352 passed** (web) and 17 (shared packages); `pnpm build`: succeeds.
+- Playwright (own API on :8100, Next on :3100): **16 passed, 1 failed**. New: `control-flow.spec.ts` (the Timeline with a Branch, a Join and a For-Each; the editor building Branch cases, a Join and a For-Each body, saving and reloading). The failure is `agent.spec.ts` ("The model provider is not configured"), which fails identically on a clean worktree of the integration head `12cf93e`.
+- The red-then-green order was followed for the worker interpreter, the replay, limits and restart tests, the web model and the Timeline. The validator rules and the API summary fields were implemented in the same step as their tests.
 
 ## Known limitations
 
-_To be completed after implementation._
+- **Behaviour changes for stored versions.** `load_plan` re-validates, so a version that converged a fan-out at a plain node (a diamond without a Join) is now refused with `WorkflowInvalid` (`JOIN_REQUIRED`); a two-way condition whose expression was not a boolean used to be coerced and now fails with `BranchResultNotBoolean`. The skip reason is now `branch_not_taken` (older rows read `branch not taken`; the UI shows both).
+- `on_failure` is only a field of `ExecutionRequest`: no API or UI sets it, and `finish_siblings` has no automated test. An Approval in a For-Each body is keyed by the body Step (one request per iteration) but is not covered by an automated test.
+- The failure-absorption rule is static (a downstream `any`/`optional` Join), not a path analysis; a failure that an `any` Join could absorb never triggers fail-fast, even when another path to the Join is required.
+- `item` always means the innermost For-Each element; an inner body cannot read the outer item except through the inner `items` Reference.
+- The editor edits a For-Each body as a chain; a general sub-graph needs the JSON editor, body nodes have no canvas positions, and body edges are not drawn.
+- The Timeline lists skipped rows under a Branch only for the Branch's direct targets at the top level; nodes skipped further down, and skips inside an iteration, are plain rows. The Join and For-Each details of a Step are live in the stream only once it completes.
+- With many parallel iterations cancelled at once, Temporal's time-skipping test server can answer `ACTIVITY_UNKNOWN` and retry the workflow task; the tests that cancel use small concurrency.
+- Playwright `agent.spec.ts` fails with "The model provider is not configured" on the unmodified integration head too (checked on a clean worktree of `12cf93e`); it is not caused by this ADR.
 
 ## Completion record
 
-- Commit hash: _pending_
-- Result: _READY / BLOCKED_
+- Commit hash: the head of branch `adr/024-control-flow` (see the final report)
+- Result: READY
