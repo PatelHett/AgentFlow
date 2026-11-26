@@ -94,7 +94,14 @@ class MembershipService:
         self._db.commit()
 
     def _guard_owner_changes(self, current: str, new: Role | None) -> None:
-        """Only an Owner may grant, revoke or remove ownership; the last Owner must stay."""
+        """Only an Owner may grant, revoke or remove ownership; the last Owner must stay.
+
+        Admins manage Editors and Viewers only: touching an Admin's role, removing an Admin or
+        granting Admin also needs an Owner.
+        """
+        touches_admin = current == Role.ADMIN.value or new is Role.ADMIN
+        if touches_admin and self._scope.role is not Role.OWNER:
+            raise PermissionDeniedError("only an owner may manage admins")
         touches_owner = current == Role.OWNER.value or new is Role.OWNER
         if touches_owner and self._scope.role is not Role.OWNER:
             raise PermissionDeniedError("only an owner may change ownership")

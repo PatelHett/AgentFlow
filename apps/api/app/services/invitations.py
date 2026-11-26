@@ -18,7 +18,12 @@ from app.schemas.organizations import (
 )
 from app.services.auth import Clock, Principal
 from app.services.authorization import Permission, require
-from app.services.errors import ConflictError, InvalidInvitationError, NotFoundError
+from app.services.errors import (
+    ConflictError,
+    InvalidInvitationError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from app.services.tokens import hash_token, new_opaque_token
 
 
@@ -36,6 +41,8 @@ class InvitationService:
 
     def create(self, body: InvitationCreate) -> InvitationCreated:
         require(self._scope, Permission.INVITATIONS_MANAGE)
+        if body.role == Role.ADMIN.value and self._scope.role is not Role.OWNER:
+            raise PermissionDeniedError("only an owner may grant admin")
         email = body.email.strip().lower()
         now = self._clock()
         if any(user.email.lower() == email for _m, user in self._members.list_with_users()):
