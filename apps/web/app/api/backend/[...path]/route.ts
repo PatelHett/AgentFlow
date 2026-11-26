@@ -82,9 +82,14 @@ async function handle(request: NextRequest, { params }: Context): Promise<Respon
   } catch {
     return NextResponse.json({ detail: "The API is unreachable" }, { status: 502 });
   }
+  const headers: Record<string, string> = {
+    "content-type": upstream.headers.get("content-type") ?? "application/json",
+  };
+  const retryAfter = upstream.headers.get("retry-after");
+  if (upstream.status === 429 && retryAfter !== null) headers["retry-after"] = retryAfter;
   return new Response(upstream.status === 204 ? null : await upstream.text(), {
     status: upstream.status,
-    headers: { "content-type": upstream.headers.get("content-type") ?? "application/json" },
+    headers,
   });
 }
 

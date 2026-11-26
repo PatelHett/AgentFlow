@@ -182,6 +182,39 @@ describe("login", () => {
   });
 });
 
+describe("rate limiting", () => {
+  it("login passes the API's 429 and Retry-After through instead of a generic failure", async () => {
+    upstream.mockResolvedValue(
+      new Response(JSON.stringify({ detail: "rate limit exceeded" }), {
+        status: 429,
+        headers: { "content-type": "application/json", "retry-after": "42" },
+      }),
+    );
+    const response = await sessionPost(
+      request("/api/session", { body: JSON.stringify({ email: "a@example.org" }) }),
+    );
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("42");
+    expect(await response.json()).toEqual({ detail: "rate limit exceeded" });
+  });
+
+  it("the proxy passes 429 and Retry-After through", async () => {
+    jar.store.set("af_access", "cookie-token");
+    upstream.mockResolvedValue(
+      new Response(JSON.stringify({ detail: "rate limit exceeded" }), {
+        status: 429,
+        headers: { "content-type": "application/json", "retry-after": "7" },
+      }),
+    );
+    const response = await backendGet(
+      request("/api/backend/organizations", { method: "GET" }),
+      ctx("organizations"),
+    );
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("7");
+  });
+});
+
 describe("proxy", () => {
   it.each([
     ["auth", "login"],

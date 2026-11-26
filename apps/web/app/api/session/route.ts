@@ -43,6 +43,13 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (upstream === null) {
     return NextResponse.json({ detail: "The API is unreachable" }, { status: 502 });
   }
+  if (upstream.status === 429) {
+    // Throttled: say so (and when to retry) instead of a misleading "login failed".
+    return NextResponse.json(
+      { detail: "rate limit exceeded" },
+      { status: 429, headers: { "retry-after": upstream.headers.get("retry-after") ?? "60" } },
+    );
+  }
   const tokens: unknown = await upstream.json().catch(() => null);
   if (!upstream.ok || !isTokenPair(tokens)) {
     return NextResponse.json({ detail: "Login failed" }, { status: 401 });

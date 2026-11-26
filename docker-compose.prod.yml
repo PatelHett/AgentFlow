@@ -67,7 +67,7 @@ services:
     networks: [data]
     deploy:
       resources:
-        limits: {cpus: "1.5", memory: 1g, pids: 256}
+        limits: { cpus: "1.5", memory: 1g, pids: 256 }
 
   redis:
     <<: *hardened
@@ -77,7 +77,7 @@ services:
     networks: [data]
     deploy:
       resources:
-        limits: {cpus: "0.5", memory: 256m, pids: 256}
+        limits: { cpus: "0.5", memory: 256m, pids: 256 }
 
   temporal-schema:
     <<: *hardened
@@ -91,7 +91,7 @@ services:
     networks: [data]
     deploy:
       resources:
-        limits: {cpus: "0.5", memory: 256m, pids: 256}
+        limits: { cpus: "0.5", memory: 256m, pids: 256 }
 
   temporal:
     <<: *hardened
@@ -103,7 +103,7 @@ services:
     networks: [data]
     deploy:
       resources:
-        limits: {cpus: "1.5", memory: 1g, pids: 256}
+        limits: { cpus: "1.5", memory: 1g, pids: 256 }
 
   temporal-namespace:
     <<: *hardened
@@ -115,7 +115,7 @@ services:
     networks: [data]
     deploy:
       resources:
-        limits: {cpus: "0.5", memory: 256m, pids: 256}
+        limits: { cpus: "0.5", memory: 256m, pids: 256 }
 
   # Not published and not behind authentication: reach it with `docker compose exec` / port-forward
   # only when debugging. It is part of the stack because operators need it to inspect workflows.
@@ -126,7 +126,7 @@ services:
     networks: [data]
     deploy:
       resources:
-        limits: {cpus: "0.5", memory: 256m, pids: 256}
+        limits: { cpus: "0.5", memory: 256m, pids: 256 }
 
   # One-shot job: applies Alembic migrations once, before the API and worker start (ADR-018).
   migrate:
@@ -151,7 +151,7 @@ services:
         condition: service_healthy
     deploy:
       resources:
-        limits: {cpus: "0.5", memory: 256m, pids: 256}
+        limits: { cpus: "0.5", memory: 256m, pids: 256 }
 
   api:
     <<: *hardened
@@ -168,7 +168,7 @@ services:
         condition: service_completed_successfully
     deploy:
       resources:
-        limits: {cpus: "1.0", memory: 512m, pids: 256}
+        limits: { cpus: "1.0", memory: 512m, pids: 256 }
 
   web:
     <<: *hardened
@@ -186,7 +186,7 @@ services:
     networks: [default]
     deploy:
       resources:
-        limits: {cpus: "1.0", memory: 512m, pids: 256}
+        limits: { cpus: "1.0", memory: 512m, pids: 256 }
 
   worker:
     <<: *hardened
@@ -216,7 +216,7 @@ services:
         condition: service_completed_successfully
     deploy:
       resources:
-        limits: {cpus: "1.0", memory: 512m, pids: 256}
+        limits: { cpus: "1.0", memory: 512m, pids: 256 }
 
   # The only published port: TLS termination (Caddy internal CA) and routing to web and API.
   proxy:
@@ -248,7 +248,7 @@ services:
         condition: service_healthy
     deploy:
       resources:
-        limits: {cpus: "0.5", memory: 128m, pids: 256}
+        limits: { cpus: "0.5", memory: 128m, pids: 256 }
 
 networks:
   # No route to the outside world: databases and Temporal cannot be reached from or call out to
