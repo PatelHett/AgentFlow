@@ -234,7 +234,8 @@ class ExecutionWorkflow:
                 None,
                 {
                     "type": ErrorType.PAYLOAD_TOO_LARGE.value,
-                    "message": f"execution output is {size} bytes; the limit is {MAX_PAYLOAD_BYTES}",
+                    "message": f"execution output is {size} bytes; "
+                    f"the limit is {MAX_PAYLOAD_BYTES}",
                 },
             )
         return final

@@ -10,6 +10,7 @@ from agentflow_execution.client import (
     connect,
     signal_execution,
     start_execution,
+    workflow_outcome,
 )
 from agentflow_execution.contract import (
     APPROVAL_SIGNAL,
@@ -25,9 +26,11 @@ from agentflow_execution.contract import (
     ExecutionResult,
     ExecutionStatus,
     SignalMessage,
+    WorkflowOutcome,
     approval_decided_signal,
     new_trace_id,
     payload_size,
+    reconciled_terminal,
     valid_trace_id,
     workflow_id_for,
 )
@@ -107,6 +110,9 @@ __all__ = [
     "connect",
     "next_runs",
     "signal_execution",
+    "WorkflowOutcome",
+    "reconciled_terminal",
+    "workflow_outcome",
     "start_execution",
     "workflow_id_for",
 ]

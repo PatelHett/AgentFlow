@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import cast
 
 import pytest
+from db_support import Builder
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -16,7 +17,6 @@ from test_execution_api import Tenant, make_tenant, start
 
 from agentflow_execution import ExecutionRequest
 from app.api.dependencies import get_execution_dispatcher
-from db_support import Builder
 
 
 @dataclass

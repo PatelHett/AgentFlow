@@ -6,6 +6,7 @@ a thread so the activity event loop stays responsive.
 
 import asyncio
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from temporalio import activity
@@ -29,10 +30,13 @@ from worker.messages import (
     NodeOutcome,
     NodeRunInput,
     PlanInput,
+    ReconcileInput,
+    ReconcileResult,
     SkippedInput,
     StatusOutput,
 )
 from worker.plan import ExecutionPlan, build_plan
+from worker.reconcile import reconcile_open_executions
 from worker.registry import NodeContext, NodeRegistry
 from worker.store import StepStatus, WorkerStore
 from workflow_validation import IntegrationConnection, ValidationContext, validate
@@ -45,6 +49,7 @@ CLOSE_STEPS = "close_open_steps"
 RECORD_SKIPPED = "record_skipped_steps"
 REQUEST_APPROVAL = "request_approval"
 SETTLE_APPROVAL = "settle_approval"
+RECONCILE = "reconcile_executions"
 DEFAULT_APPROVAL_TTL_SECONDS = 24 * 3600
 
 
@@ -75,6 +80,7 @@ class ExecutionActivities:
             self.record_skipped_steps,
             self.request_approval,
             self.settle_approval,
+            self.reconcile_executions,
         ]
 
     @activity.defn(name=BEGIN)
@@ -285,3 +291,12 @@ class ExecutionActivities:
             data.request_id,
             expire=data.expire,
         )
+
+    @activity.defn(name=RECONCILE)
+    async def reconcile_executions(self, data: ReconcileInput) -> ReconcileResult:
+        """Close open executions whose Temporal workflow ended without recording a result.
+        Schedule it (or call it from any workflow) to run periodically; see ``worker.reconcile``."""
+        done = await reconcile_open_executions(
+            self._store, activity.client(), grace=timedelta(seconds=data.grace_seconds)
+        )
+        return ReconcileResult(reconciled=[r.execution_id for r in done])

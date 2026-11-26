@@ -68,6 +68,14 @@ class SkippedInput(_Message):
     node_ids: list[str] = Field(default_factory=list)
 
 
+class ReconcileInput(_Message):
+    grace_seconds: float = 600.0
+
+
+class ReconcileResult(_Message):
+    reconciled: list[uuid.UUID] = Field(default_factory=list)
+
+
 class RecordScheduledInput(_Message):
     request: ScheduledRunRequest
     execution_id: uuid.UUID
@@ -99,6 +107,8 @@ __all__ = [
     "NodeOutcome",
     "NodeRunInput",
     "PlanInput",
+    "ReconcileInput",
+    "ReconcileResult",
     "RecordScheduledInput",
     "RecordedRun",
     "ScheduledRunResult",

@@ -29,7 +29,13 @@ from worker.approvals import ApprovalNeeded, ApprovalSettlement, ApprovalTicket
 from worker.errors import ExecutionNotFoundError
 from worker.registry import NodeRegistry
 from worker.runtime import build_worker
-from worker.store import RecordedScheduledRun, StepStatus, StoredStep, VersionDefinition
+from worker.store import (
+    OpenExecution,
+    RecordedScheduledRun,
+    StepStatus,
+    StoredStep,
+    VersionDefinition,
+)
 from workflow_validation import IntegrationConnection
 
 ORG = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
@@ -118,6 +124,7 @@ class InMemoryExecutionStore:
     steps: dict[tuple[uuid.UUID, str, int], StepRow] = field(default_factory=dict)
     finish_calls: int = 0
     approvals: dict[uuid.UUID, ApprovalRow] = field(default_factory=dict)
+    created: dict[uuid.UUID, dt.datetime] = field(default_factory=dict)
 
     def add_version(
         self,
@@ -128,7 +135,20 @@ class InMemoryExecutionStore:
         workflow_id, version_id, execution_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
         self.versions[version_id] = VersionDefinition(definition, connections)
         self.statuses[execution_id] = ExecutionStatus.PENDING
+        self.created[execution_id] = dt.datetime.now(dt.UTC)
         return workflow_id, version_id, execution_id
+
+    def list_open_executions(
+        self, created_before: dt.datetime, after: uuid.UUID | None, limit: int
+    ) -> list[OpenExecution]:
+        ids = sorted(
+            e
+            for e, status in self.statuses.items()
+            if status in _OPEN
+            and self.created.get(e, created_before) < created_before
+            and (after is None or e > after)
+        )
+        return [OpenExecution(ORG, e, workflow_id_for(e)) for e in ids[:limit]]
 
     # --- ExecutionStore port -------------------------------------------------------------
 

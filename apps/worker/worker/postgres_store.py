@@ -37,7 +37,13 @@ from agentflow_execution import (
 )
 from worker.approvals import ApprovalNeeded, ApprovalSettlement, ApprovalTicket
 from worker.errors import ExecutionNotFoundError, ScheduleTargetError
-from worker.store import RecordedScheduledRun, StepStatus, StoredStep, VersionDefinition
+from worker.store import (
+    OpenExecution,
+    RecordedScheduledRun,
+    StepStatus,
+    StoredStep,
+    VersionDefinition,
+)
 from workflow_validation import IntegrationConnection
 
 _OPEN_STEP = (StepStatus.PENDING.value, StepStatus.RUNNING.value, StepStatus.WAITING_APPROVAL.value)
@@ -197,6 +203,21 @@ class PostgresExecutionStore:
                     {"status": status.value, **({"error": error} if error else {})},
                 )
             return self._status(conn, organization_id, execution_id)
+
+    def list_open_executions(
+        self, created_before: dt.datetime, after: uuid.UUID | None, limit: int
+    ) -> list[OpenExecution]:
+        e = self._executions.c
+        query = (
+            select(e.organization_id, e.id, e.temporal_workflow_id)
+            .where(e.status.in_(_OPEN_EXECUTION), e.created_at < created_before)
+            .order_by(e.id)
+            .limit(limit)
+        )
+        if after is not None:
+            query = query.where(e.id > after)
+        with self._engine.connect() as conn:
+            return [OpenExecution(*row) for row in conn.execute(query)]
 
     def _status(
         self, conn: Connection, organization_id: uuid.UUID, execution_id: uuid.UUID

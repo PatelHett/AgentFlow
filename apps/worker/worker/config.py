@@ -19,3 +19,6 @@ class WorkerSettings(BaseSettings):
     http_allowed_hosts: str = ""
     # Human approvals (ADR-014): how long a person has to decide before the request expires.
     approval_ttl_seconds: int = 24 * 3600
+    # Reconciliation of execution rows with Temporal (terminated / timed-out workflows).
+    reconcile_interval_seconds: float = 300.0
+    reconcile_grace_seconds: float = 600.0

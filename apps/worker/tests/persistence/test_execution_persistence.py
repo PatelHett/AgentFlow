@@ -4,8 +4,10 @@ Runs the real workflow (time-skipping Temporal) with the Postgres adapter on the
 schema, then reads the rows back with plain SQL.
 """
 
+import asyncio
 import json
 import uuid
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -29,6 +31,7 @@ from agentflow_execution import (
 from agentflow_llm import MockProvider
 from worker.errors import ExecutionNotFoundError
 from worker.postgres_store import PostgresExecutionStore
+from worker.reconcile import reconcile_open_executions
 from worker.registry import NodeContext, NodeRegistry, NodeResult, default_registry
 from worker.runtime import build_worker
 from worker.store import StepStatus
@@ -401,3 +404,51 @@ async def test_agent_usage_cost_and_llm_correlation_ids_are_attached_to_the_step
         if e["node_id"] == "ask" and e["data"]["status"] == "COMPLETED"
     ]
     assert done[0]["data"]["usage"]["prompt_tokens"] == 11
+
+
+async def test_a_terminated_workflow_is_reconciled_to_failed_in_postgres(
+    seeded: Seeded, store: PostgresExecutionStore
+) -> None:
+    async def hang(ctx: NodeContext) -> NodeResult:
+        await asyncio.sleep(3600)
+        return NodeResult(output={})
+
+    registry = default_registry(MockProvider)
+    registry.register("action.transform", hang)
+    request = seeded.execution(linear(node("slow", "action.transform", {"expression": "1"})))
+    async with await WorkflowEnvironment.start_time_skipping(
+        data_converter=pydantic_data_converter
+    ) as env:
+        queue = f"reconcile-{uuid.uuid4().hex}"
+        async with build_worker(env.client, queue, store, registry):
+            await start_execution(env.client, request, task_queue=queue)
+            handle = env.client.get_workflow_handle(workflow_id_for(request.execution_id))
+            for _ in range(100):
+                steps = seeded.rows(
+                    "select 1 from execution_steps where execution_id = :e",
+                    e=request.execution_id,
+                )
+                if steps:
+                    break
+                await asyncio.sleep(0.05)
+            await handle.terminate("operator terminated it")
+            stuck = seeded.row(
+                "select status from workflow_executions where id = :e", e=request.execution_id
+            )
+            assert stuck["status"] == "RUNNING"
+
+            done = await reconcile_open_executions(store, env.client, grace=timedelta(0))
+
+    assert request.execution_id in [r.execution_id for r in done]  # other tests' rows too
+    run = seeded.row("select * from workflow_executions where id = :e", e=request.execution_id)
+    assert run["status"] == "FAILED"
+    assert run["error"]["type"] == "ExecutionTerminated"
+    assert run["finished_at"] is not None
+    step = seeded.row(
+        "select status, error from execution_steps where execution_id = :e", e=request.execution_id
+    )
+    assert step["status"] == "FAILED"
+    events = seeded.rows(
+        "select message from execution_events where execution_id = :e", e=request.execution_id
+    )
+    assert any("failed" in row["message"] for row in events)
