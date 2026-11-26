@@ -25,7 +25,9 @@ vi.mock("next/headers", () => ({
     }),
 }));
 
-let route: typeof import("./route");
+let route: typeof Route;
+
+import type * as Route from "./route";
 
 const ORIGIN = "http://localhost:3000";
 const upstreamCalls: { url: string; init: RequestInit }[] = [];
@@ -37,13 +39,20 @@ const json = (body: unknown, status = 200) =>
 function call(
   method: "GET" | "POST" | "PATCH" | "DELETE",
   segments: string[],
-  { search = "", headers = {} as Record<string, string>, body = undefined as string | undefined } = {},
+  {
+    search = "",
+    headers = {},
+    body,
+  }: { search?: string; headers?: Record<string, string>; body?: string } = {},
 ) {
-  const request = new NextRequest(`${ORIGIN}/api/backend/${segments.map(encodeURIComponent).join("/")}${search}`, {
-    method,
-    headers: { origin: ORIGIN, host: "localhost:3000", ...headers },
-    ...(body === undefined ? {} : { body }),
-  });
+  const request = new NextRequest(
+    `${ORIGIN}/api/backend/${segments.map(encodeURIComponent).join("/")}${search}`,
+    {
+      method,
+      headers: { origin: ORIGIN, host: "localhost:3000", ...headers },
+      ...(body === undefined ? {} : { body }),
+    },
+  );
   return route[method](request, { params: Promise.resolve({ path: segments }) });
 }
 
@@ -151,11 +160,13 @@ describe("backend proxy: refreshing an expired access token", () => {
       if (url.endsWith("/auth/refresh")) {
         refreshes += 1;
         // Rotating refresh tokens: a token can be used once.
-        const used = JSON.parse(String(init.body)) as { refresh_token: string };
+        const used = JSON.parse(init.body as string) as { refresh_token: string };
         return used.refresh_token === "refresh-1" && refreshes === 1
           ? new Promise<Response>((resolve) => {
               setTimeout(() => {
-                resolve(json({ access_token: "access-2", refresh_token: "refresh-2", expires_in: 900 }));
+                resolve(
+                  json({ access_token: "access-2", refresh_token: "refresh-2", expires_in: 900 }),
+                );
               }, 20);
             })
           : json({ detail: "revoked" }, 401);
@@ -189,7 +200,8 @@ describe("backend proxy: refreshing an expired access token", () => {
   });
 
   it("clears both cookies when the refresh is rejected", async () => {
-    upstream = (url) => (url.endsWith("/auth/refresh") ? json({ detail: "revoked" }, 401) : json({}, 401));
+    upstream = (url) =>
+      url.endsWith("/auth/refresh") ? json({ detail: "revoked" }, 401) : json({}, 401);
 
     const response = await call("GET", ["organizations", "a"]);
 

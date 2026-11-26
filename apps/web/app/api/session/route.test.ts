@@ -18,8 +18,10 @@ vi.mock("next/headers", () => ({
     }),
 }));
 
+import type * as Route from "./route";
+
 const ORIGIN = "http://localhost:3000";
-let route: typeof import("./route");
+let route: typeof Route;
 
 const login = (headers: Record<string, string> = { origin: ORIGIN }) =>
   route.POST(
@@ -39,10 +41,9 @@ beforeEach(async () => {
     "fetch",
     vi.fn(() =>
       Promise.resolve(
-        new Response(
-          JSON.stringify({ access_token: "a", refresh_token: "r", expires_in: 900 }),
-          { headers: { "content-type": "application/json" } },
-        ),
+        new Response(JSON.stringify({ access_token: "a", refresh_token: "r", expires_in: 900 }), {
+          headers: { "content-type": "application/json" },
+        }),
       ),
     ),
   );

@@ -15,11 +15,32 @@ export interface PortContract {
 
 export const PORT_CONTRACTS = {
   "trigger.manual": { inputs: [], outputs: [{ name: "payload", type: "object", required: true }] },
-  "trigger.schedule": { inputs: [], outputs: [{ name: "payload", type: "object", required: true }] },
-  "action.http": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
-  "action.tool": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
-  "action.transform": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
-  "approval.human": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "boolean", required: true }] },
-  "condition.branch": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "any", required: true }] },
-  "agent.llm": { inputs: [{ name: "payload", type: "any", required: true }], outputs: [{ name: "payload", type: "string", required: true }] },
+  "trigger.schedule": {
+    inputs: [],
+    outputs: [{ name: "payload", type: "object", required: true }],
+  },
+  "action.http": {
+    inputs: [{ name: "payload", type: "any", required: true }],
+    outputs: [{ name: "payload", type: "any", required: true }],
+  },
+  "action.tool": {
+    inputs: [{ name: "payload", type: "any", required: true }],
+    outputs: [{ name: "payload", type: "any", required: true }],
+  },
+  "action.transform": {
+    inputs: [{ name: "payload", type: "any", required: true }],
+    outputs: [{ name: "payload", type: "any", required: true }],
+  },
+  "approval.human": {
+    inputs: [{ name: "payload", type: "any", required: true }],
+    outputs: [{ name: "payload", type: "boolean", required: true }],
+  },
+  "condition.branch": {
+    inputs: [{ name: "payload", type: "any", required: true }],
+    outputs: [{ name: "payload", type: "any", required: true }],
+  },
+  "agent.llm": {
+    inputs: [{ name: "payload", type: "any", required: true }],
+    outputs: [{ name: "payload", type: "string", required: true }],
+  },
 } as const satisfies Record<string, PortContract>;
