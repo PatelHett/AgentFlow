@@ -23,6 +23,23 @@ from agentflow_tools.errors import (
     UnknownToolError,
 )
 from agentflow_tools.gateway import RegistryToolGateway
+from agentflow_tools.memory import (
+    MemoryDisabled,
+    MemoryKeyInvalid,
+    MemoryListed,
+    MemoryPage,
+    MemoryQuotaExceeded,
+    MemoryReadBudgetExceeded,
+    MemoryRecord,
+    MemoryRef,
+    MemorySettings,
+    MemoryScopeUnavailable,
+    MemoryStore,
+    MemoryToolError,
+    MemoryUnavailable,
+    MemoryValueInvalid,
+    MemoryValueTooLarge,
+)
 from agentflow_tools.ports import (
     ApprovalGrant,
     ApprovalVerifier,
@@ -72,6 +89,21 @@ from agentflow_tools.web_fetch import (
 )
 
 __all__ = [
+    "MemoryDisabled",
+    "MemoryKeyInvalid",
+    "MemoryListed",
+    "MemoryPage",
+    "MemoryQuotaExceeded",
+    "MemoryReadBudgetExceeded",
+    "MemoryRecord",
+    "MemoryRef",
+    "MemoryScopeUnavailable",
+    "MemorySettings",
+    "MemoryStore",
+    "MemoryToolError",
+    "MemoryUnavailable",
+    "MemoryValueInvalid",
+    "MemoryValueTooLarge",
     "MAX_APPROVAL_ARGUMENT_BYTES",
     "ApprovalArguments",
     "ApprovalArgumentsTooLargeError",

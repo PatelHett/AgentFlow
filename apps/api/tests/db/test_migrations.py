@@ -25,6 +25,8 @@ EXPECTED_TABLES = {
     "organization_tool_grants",
     "tool_idempotency_records",
     "llm_provider_configs",
+    "memory_entries",
+    "organization_memory_settings",
 }
 
 EXPECTED_INDEXES = {

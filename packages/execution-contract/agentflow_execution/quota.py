@@ -49,6 +49,7 @@ class Plan:
     max_tokens_per_month: int  # prompt + completion tokens of agent steps (ADR-016 usage)
     max_integrations: int  # connected (not revoked) integration accounts
     max_concurrent_executions: int  # PENDING, RUNNING or WAITING_APPROVAL
+    max_memory_entries: int = 5_000  # persistent memory entries of the organization (ADR-026)
 
 
 PLANS: dict[PlanKey, Plan] = {
@@ -69,6 +70,7 @@ PLANS: dict[PlanKey, Plan] = {
         max_tokens_per_month=5_000_000,
         max_integrations=20,
         max_concurrent_executions=20,
+        max_memory_entries=100_000,
     ),
 }
 

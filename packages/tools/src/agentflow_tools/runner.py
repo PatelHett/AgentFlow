@@ -170,7 +170,14 @@ class ToolRunner:
         await self._check_approval(spec, request, data)
         connection = await self._resolve_connection(spec, request)
         identity = request.identity
-        context = ToolContext(identity.organization_id, identity.execution_id, connection)
+        context = ToolContext(
+            identity.organization_id,
+            identity.execution_id,
+            connection,
+            node_id=identity.node_id,
+            agent_version_id=identity.agent_version_id,
+            source_labels=request.source_labels,
+        )
         output = await self._execute(spec, context, data)
         # ADR-031: every Tool output is Untrusted Content; normalise it at the output boundary.
         result: dict[str, Any] = sanitize_structure(output.model_dump(mode="json"))
