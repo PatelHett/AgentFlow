@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { EXECUTION_ID, ORG_ID, at, logEvent, rawStep } from "../model/fixtures";
+import { EXECUTION_ID, ORG_ID, logEvent, rawStep } from "../model/fixtures";
 import { parseStepDetail, parseStepInfo, type StepDetail, type StepInfo } from "../model/schemas";
 
 const api = vi.hoisted(() => ({
@@ -226,6 +226,5 @@ describe("Inspector", () => {
     expect(tabs[1]).toHaveFocus();
     expect(tabs[1]).toHaveAttribute("aria-selected", "true");
     expect(tabs.filter((t) => t.tabIndex === 0)).toHaveLength(1);
-    void at;
   });
 });

@@ -41,7 +41,7 @@ describe("timeline state", () => {
       SCRIPT[4],
     ];
     let state = createTimeline(detail());
-    for (const event of shuffled) state = applyEvents(state, [event!]);
+    for (const event of shuffled) state = applyEvents(state, event ? [event] : []);
 
     expect(summary(state)).toEqual(summary(ordered));
     expect(summary(state)).toEqual([

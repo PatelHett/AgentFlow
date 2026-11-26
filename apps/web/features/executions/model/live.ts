@@ -76,6 +76,14 @@ export interface LiveDeps {
 
 class Interrupted extends Error {}
 
+function endWantsReconnect(data: string): boolean {
+  try {
+    return (JSON.parse(data) as { reconnect?: unknown }).reconnect === true;
+  } catch {
+    return false;
+  }
+}
+
 export class LiveFollower {
   droppedFrames = 0;
   private state: TimelineState;
@@ -123,7 +131,7 @@ export class LiveFollower {
             failures = 0; // a frame arrived: the connection is healthy again
           });
         } catch {
-          if (signal.aborted) return;
+          if (this.abort.signal.aborted) return;
           outcome = "dropped";
         }
         if (outcome === "ended") {
@@ -179,17 +187,14 @@ export class LiveFollower {
     this.emit("live");
     if (this.opens > 1) await this.reconcile(); // after every reconnect
 
-    let outcome: "ended" | "reconnect" | null = null;
-    let needsReconcile = false;
+    // Mutated from the parser callback, so kept in an object the compiler does not narrow.
+    const progress: { outcome: "ended" | "reconnect" | null; needsReconcile: boolean } = {
+      outcome: null,
+      needsReconcile: false,
+    };
     const parser = parseSse((frame) => {
       if (frame.event === "end") {
-        let reconnect = false;
-        try {
-          reconnect = (JSON.parse(frame.data) as { reconnect?: unknown }).reconnect === true;
-        } catch {
-          reconnect = false;
-        }
-        outcome = reconnect ? "reconnect" : "ended";
+        progress.outcome = endWantsReconnect(frame.data) ? "reconnect" : "ended";
         return;
       }
       let raw: unknown;
@@ -201,7 +206,7 @@ export class LiveFollower {
       const event = parseEvent(raw);
       if (event === null) {
         this.droppedFrames += 1;
-        needsReconcile = true;
+        progress.needsReconcile = true;
         return;
       }
       if (event.execution_id !== this.state.execution.id) return;
@@ -221,14 +226,14 @@ export class LiveFollower {
         onHealthy();
         parser.push(decoder.decode(value, { stream: true }));
         this.deps.onChange(this.state, this.status, null);
-        if (outcome !== null) break;
+        if (progress.outcome !== null) break;
       }
     } finally {
       signal.removeEventListener("abort", onAbort);
       void reader.cancel().catch(() => undefined);
     }
-    if (needsReconcile) await this.reconcile();
+    if (progress.needsReconcile) await this.reconcile();
     if (signal.aborted) throw new Interrupted();
-    return outcome ?? "dropped"; // closed without an end frame: a drop
+    return progress.outcome ?? "dropped"; // closed without an end frame: a drop
   }
 }

@@ -1,7 +1,6 @@
 import {
   Ban,
   CheckCircle2,
-  Circle,
   CircleDashed,
   HelpCircle,
   Hourglass,
@@ -53,7 +52,7 @@ export const statusLabel = (status: Status): string => LABELS[status];
 
 /** Status as an icon plus a text label: never colour alone. An unknown value is shown escaped. */
 export function StatusLabel({ status, raw }: { status: Status; raw?: string }) {
-  const Icon = ICONS[status] ?? Circle;
+  const Icon = ICONS[status];
   const spin = status === "RUNNING" ? "motion-safe:animate-spin" : "";
   return (
     <span className={`inline-flex items-center gap-1 text-xs font-medium ${COLOURS[status]}`}>

@@ -72,13 +72,12 @@ export function ExecutionScreen({
   const timelineRef = useRef<TimelineHandle>(null);
   const follower = useRef<LiveFollower | null>(null);
   const initial = useRef<ExecutionDetail | null>(null);
-  const lastChange = useRef(Date.now());
+  const [lastChange, setLastChange] = useState<number | null>(null);
 
   // --- history ---------------------------------------------------------------------------------
   useEffect(() => {
     if (!valid) return;
     const guard = { cancelled: false };
-    setLoad({ kind: "loading" });
     getExecutionDetail(organizationId, executionId).then(
       (detail) => {
         if (guard.cancelled) return;
@@ -86,6 +85,7 @@ export function ExecutionScreen({
         setTimeline(createTimeline(detail));
         setStepsTotal(detail.steps_total);
         setLoad({ kind: "ready" });
+        setLastChange(Date.now());
         setStarted((n) => n + 1);
       },
       (error: unknown) => {
@@ -146,7 +146,7 @@ export function ExecutionScreen({
         const next = statusMap(state);
         const counts = statusCounts(previous, next);
         if (Object.keys(counts).length > 0) {
-          lastChange.current = Date.now();
+          setLastChange(Date.now());
           announcer.offer(counts, Date.now());
         }
         previous = next;
@@ -217,6 +217,7 @@ export function ExecutionScreen({
           variant="outline"
           size="sm"
           onClick={() => {
+            setLoad({ kind: "loading" });
             setAttempt((n) => n + 1);
           }}
         >
@@ -369,7 +370,9 @@ export function ExecutionScreen({
               now={now}
               selectedKey={openKey}
               lastUpdated={
-                interrupted ? formatTime(new Date(lastChange.current).toISOString()) : null
+                interrupted && lastChange !== null
+                  ? formatTime(new Date(lastChange).toISOString())
+                  : null
               }
               onOpen={(row) => {
                 setOpenKey(`node:${row.nodeId}`);

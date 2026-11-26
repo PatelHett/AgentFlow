@@ -13,7 +13,7 @@ export function truncateUtf8(text: string, limit: number): { text: string; trunc
   let bytes = 0;
   let end = 0;
   for (const char of text) {
-    const size = char.codePointAt(0)! < 0x80 ? 1 : encoder.encode(char).length;
+    const size = (char.codePointAt(0) ?? 0) < 0x80 ? 1 : encoder.encode(char).length;
     if (bytes + size > limit) break;
     bytes += size;
     end += char.length;
@@ -42,7 +42,9 @@ export function escapeText(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; i += 1) {
     const code = text.charCodeAt(i);
-    out += isUnsafe(code) ? `\\u${code.toString(16).toUpperCase().padStart(4, "0")}` : text[i];
+    out += isUnsafe(code)
+      ? `\\u${code.toString(16).toUpperCase().padStart(4, "0")}`
+      : text.charAt(i);
   }
   return out;
 }
@@ -57,10 +59,12 @@ export function formatBytes(bytes: number): string {
  * Serialise a payload for display as indented JSON, expanding at most `depth` levels: deeper
  * values are shown as compact text on one line.
  */
+const json = (x: unknown): string => JSON.stringify(x);
+
 export function stringifyLimited(value: unknown, depth: number = TREE_DEPTH_LIMIT): string {
   const walk = (v: unknown, level: number): string => {
-    if (typeof v !== "object" || v === null) return JSON.stringify(v) ?? "null";
-    if (level >= depth) return JSON.stringify(v) ?? "null";
+    if (typeof v !== "object" || v === null) return json(v);
+    if (level >= depth) return json(v);
     const pad = "  ".repeat(level + 1);
     const close = "  ".repeat(level);
     if (Array.isArray(v)) {

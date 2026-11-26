@@ -38,7 +38,7 @@ interface Props {
   attempts: StepInfo[]; // every attempt of this node, in attempt order
   liveLogs: readonly ExecutionEvent[]; // the live buffer, already filtered to this node
   logsDropped: boolean;
-  onClose(): void;
+  onClose: () => void;
 }
 
 type Loaded =
@@ -205,42 +205,41 @@ export function Inspector({
   onClose,
 }: Props) {
   const latest = attempts[attempts.length - 1] as StepInfo;
-  const [attemptNumber, setAttemptNumber] = useState(latest.attempt);
+  // null follows the latest attempt (a retry that starts while this is open is shown at once).
+  const [chosenAttempt, setChosenAttempt] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
-  const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
+  const [result, setResult] = useState<{ key: string; loaded: Loaded } | null>(null);
   const [reload, setReload] = useState(0);
   const id = useId();
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
-  const current = attempts.find((a) => a.attempt === attemptNumber) ?? latest;
+  const current =
+    chosenAttempt === null ? latest : (attempts.find((a) => a.attempt === chosenAttempt) ?? latest);
   const currentId = current.id;
-  const currentStatus = current.status;
+  // The status is part of the key so a Step that finishes while open shows its final payloads.
+  const requestKey = `${currentId ?? "-"}:${current.rawStatus}:${String(reload)}`;
+  const loaded: Loaded =
+    currentId === null
+      ? { status: "pending" }
+      : result?.key === requestKey
+        ? result.loaded
+        : { status: "loading" };
 
   useEffect(() => {
-    // A new attempt appearing while the latest is open follows it, as a live Step would.
-    setAttemptNumber((n) => (n === latest.attempt - 1 ? latest.attempt : n));
-  }, [latest.attempt]);
-
-  useEffect(() => {
-    if (currentId === null) {
-      setLoaded({ status: "pending" });
-      return;
-    }
+    if (currentId === null) return;
     const guard = { cancelled: false };
-    setLoaded({ status: "loading" });
     getStepDetail(organizationId, executionId, currentId).then(
       (detail) => {
-        if (!guard.cancelled) setLoaded({ status: "ready", detail });
+        if (!guard.cancelled) setResult({ key: requestKey, loaded: { status: "ready", detail } });
       },
       () => {
-        if (!guard.cancelled) setLoaded({ status: "error" });
+        if (!guard.cancelled) setResult({ key: requestKey, loaded: { status: "error" } });
       },
     );
     return () => {
       guard.cancelled = true;
     };
-    // The status is a dependency so a Step that finishes while open shows its final payloads.
-  }, [organizationId, executionId, currentId, currentStatus, reload]);
+  }, [organizationId, executionId, currentId, requestKey]);
 
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const move = (next: number) => {
@@ -296,7 +295,7 @@ export function Inspector({
           <select
             value={current.attempt}
             onChange={(event) => {
-              setAttemptNumber(Number(event.target.value));
+              setChosenAttempt(Number(event.target.value));
             }}
             className="rounded border bg-background px-1 py-0.5 text-sm"
           >

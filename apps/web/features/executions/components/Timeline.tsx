@@ -24,7 +24,7 @@ const DEFAULT_VIEWPORT = 480;
 
 export interface TimelineHandle {
   /** Move focus to the row with this key (used when the inspector is closed with Escape). */
-  focusKey(key: string): void;
+  focusKey: (key: string) => void;
 }
 
 interface Props {
@@ -33,8 +33,8 @@ interface Props {
   selectedKey: string | null;
   /** "hh:mm:ss" of the last update while live updates are interrupted, else null. */
   lastUpdated: string | null;
-  onOpen(row: TimelineRow): void;
-  onToggle(key: string): void;
+  onOpen: (row: TimelineRow) => void;
+  onToggle: (key: string) => void;
 }
 
 function span(rows: TimelineRow[], now: number): { start: number; end: number } {
@@ -95,8 +95,8 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
   const container = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [focusIndex, setFocusIndex] = useState(0);
-  const [focusPending, setFocusPending] = useState(false);
-  const viewport = container.current?.clientHeight || DEFAULT_VIEWPORT;
+  const [viewport, setViewport] = useState(DEFAULT_VIEWPORT);
+  const focusPending = useRef(false);
   const axis = useMemo(() => span(rows, now), [rows, now]);
   const window = windowRows({ total: rows.length, scrollTop, viewport, rowHeight: ROW_HEIGHT });
   const active = Math.min(focusIndex, Math.max(0, rows.length - 1));
@@ -113,7 +113,11 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
         setScrollTop(next);
         if (container.current) container.current.scrollTop = next;
       }
-      setFocusPending(true);
+      const rendered = container.current?.querySelector<HTMLElement>(
+        `[data-row-index="${String(clamped)}"]`,
+      );
+      if (rendered) rendered.focus();
+      else focusPending.current = true; // not rendered yet: the effect below focuses it
     },
     [rows.length, scrollTop, viewport],
   );
@@ -129,11 +133,30 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
     [rows, moveTo],
   );
 
+  // The viewport height follows the element (jsdom and first paint keep the default).
   useEffect(() => {
-    if (!focusPending) return;
-    setFocusPending(false);
-    container.current?.querySelector<HTMLElement>(`[data-row-index="${String(active)}"]`)?.focus();
-  }, [focusPending, active, window.start, window.end]);
+    const element = container.current;
+    if (element === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (element.clientHeight > 0) setViewport(element.clientHeight);
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  // After a keyboard move, once the target row is rendered, focus it (no state is set here).
+  useEffect(() => {
+    if (!focusPending.current) return;
+    const target = container.current?.querySelector<HTMLElement>(
+      `[data-row-index="${String(active)}"]`,
+    );
+    if (target) {
+      focusPending.current = false;
+      target.focus();
+    }
+  });
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
     const row = rows[index];

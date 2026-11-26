@@ -61,6 +61,11 @@ export default function WorkflowsPage() {
     <main className="mx-auto max-w-2xl space-y-6 p-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Workflows</h1>
+        {organizationId && (
+          <Link href={`/executions/${organizationId}`} className="text-sm underline">
+            Execution history
+          </Link>
+        )}
         <Button
           variant="outline"
           size="sm"
