@@ -1,5 +1,5 @@
 /** Read-only calls of the Executions UI. Everything goes through the BFF (no token in the page). */
-import { apiFetch, ApiError } from "@/lib/apiClient";
+import { apiFetch, ApiError, listWorkflows } from "@/lib/apiClient";
 
 import {
   parseEvent,
@@ -93,6 +93,12 @@ export async function listExecutions(
       parseExecutionInfo,
     ),
   );
+}
+
+/** Workflow names for display (a failure only costs the names, never the screen). */
+export async function listWorkflowNames(organizationId: string): Promise<Map<string, string>> {
+  const workflows = await listWorkflows(organizationId);
+  return new Map(workflows.map((w) => [w.id, w.name]));
 }
 
 /** Open the live stream through the BFF stream route. Only the resume position is sent. */
