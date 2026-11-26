@@ -59,7 +59,11 @@ logger = logging.getLogger(__name__)
 # the shared ADR-031 mechanism (agentflow_llm.untrusted): sanitised, delimiter-safe and size capped.
 # Tools whose output is third-party web content carry the ``web`` label (ADR-031), every other Tool
 # output the generic ``tool_output`` label.
-TOOL_SOURCES: dict[str, Source] = {"web.search": "web", "web.fetch": "web"}
+TOOL_SOURCES: dict[str, Source] = {
+    "web.search": "web",
+    "web.fetch": "web",
+    "memory.read": "memory",  # ADR-026: a note read back is Untrusted Content, labelled memory
+}
 MAX_INPUT_CHARS = 50_000
 
 

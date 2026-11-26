@@ -454,6 +454,49 @@ def approval_display_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     return {("entry_key" if k == "key" else k): v for k, v in arguments.items()}
 
 
+# Source labels (ADR-031) a Tool's output adds to the content in an Agent's context.
+TOOL_SOURCE_LABELS: dict[str, str] = {
+    "mailbox.read": "mailbox",
+    "email.search": "mailbox",
+    "email.summarize": "mailbox",
+    "web.search": "web",
+    "web.fetch": "web",
+    "http.request": "web",
+}
+
+
+class StepMemoryState:
+    """Kept by the gateway (trusted code) for ONE Step: the source labels of everything that
+    entered the Agent's context, and the bytes of memory content read (the per-Step budget).
+    Labels are never taken from model output."""
+
+    def __init__(self, input_labels: tuple[str, ...] = ()) -> None:
+        self._labels: set[str] = set(input_labels)
+        self._read_bytes = 0
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        return tuple(sorted(self._labels))
+
+    def observe(self, tool: str, output: dict[str, Any]) -> None:
+        """Record the output of a successful call; enforce the read budget for ``memory.read``."""
+        if tool == "memory.read":
+            value = output.get("value")
+            if isinstance(value, str):
+                self._read_bytes += len(value.encode())
+                if self._read_bytes > READ_BUDGET_BYTES:
+                    raise MemoryReadBudgetExceeded(
+                        f"memory content read in this step exceeds {READ_BUDGET_BYTES} bytes"
+                    )
+            provenance = output.get("provenance") or {}
+            self._labels.update(str(x) for x in provenance.get("source_labels", []))
+            self._labels.add("memory")
+            return
+        if tool.startswith("memory."):
+            return
+        self._labels.add(TOOL_SOURCE_LABELS.get(tool, "tool_output"))
+
+
 def _persistent(data: Any) -> bool:  # noqa: ANN401
     return bool(getattr(data, "scope", None) == "persistent")
 

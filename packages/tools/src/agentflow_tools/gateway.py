@@ -10,6 +10,7 @@ from typing import Any
 
 from agentflow_agents import ToolAuditRecord, ToolCall, ToolDecision
 from agentflow_tools.errors import ToolError
+from agentflow_tools.memory import StepMemoryState
 from agentflow_tools.ports import ToolIdentity, ToolRequest
 from agentflow_tools.runner import ToolRunner
 
@@ -29,6 +30,7 @@ class RegistryToolGateway:
         # ADR-031: the Agent Version holds private-data and egress Tools by Owner/Admin override
         self._force_egress_approval = force_egress_approval
         self._details: dict[str, dict[str, Any]] = {}  # tool -> details of its last invoke
+        self._memory = StepMemoryState()  # ADR-026
 
     def _request(self, agent: str, call: ToolCall) -> ToolRequest:
         identity = dataclasses.replace(self._identity, actor="agent", node_id=agent)
@@ -38,6 +40,7 @@ class RegistryToolGateway:
             identity=identity,
             connection_id=self._connection_id,
             force_egress_approval=self._force_egress_approval,
+            source_labels=self._memory.labels,
         )
 
     async def authorize(self, agent: str, call: ToolCall) -> ToolDecision:
@@ -50,6 +53,7 @@ class RegistryToolGateway:
     async def invoke(self, agent: str, call: ToolCall) -> dict[str, Any]:
         run = await self._runner.run_metered(self._request(agent, call), audit=False)
         self._details[call.tool] = run.audit_details
+        self._memory.observe(call.tool, run.output)
         return run.output
 
     async def audit(self, agent: str, record: ToolAuditRecord) -> None:
