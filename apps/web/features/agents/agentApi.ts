@@ -7,6 +7,7 @@ export interface AgentLimits {
   max_retries: number;
   timeout_seconds: number;
   delegation_depth: number;
+  token_budget: number;
 }
 
 /** The Draft and every Agent Version hold exactly this. */
@@ -22,6 +23,8 @@ export interface AgentSettings {
   execution_mode: ExecutionMode;
   /** ADR-031: set by an Owner or Admin through the API; the form keeps it when saving. */
   private_egress_override?: boolean;
+  /** ADR-025: pinned Agent Version ids this Agent may call as Tools `agent.<name>`. */
+  delegates: string[];
 }
 
 export interface AgentDto {
@@ -47,6 +50,8 @@ export interface AgentVersionDto {
   created_at: string;
   /** Unified diff of the system prompt against the previous version (null for version 1). */
   prompt_diff: string | null;
+  /** Publish-time warnings, e.g. `DELEGATE_TOOL_NOT_GRANTED: <agent> uses <tool>`. */
+  warnings?: string[];
 }
 
 export interface ToolDto {
@@ -160,3 +165,20 @@ export const runPlayground = (organizationId: string, agentId: string, input: st
 
 export const listTools = (organizationId: string) =>
   call<ToolDto[]>(`/organizations/${organizationId}/tools`);
+
+/** Published Agent Versions this Agent could delegate to: the latest version of every other
+ * active Agent (ADR-025: delegates are pinned by Agent Version id). */
+export async function listDelegateOptions(
+  organizationId: string,
+  excludeAgentId: string,
+): Promise<{ versionId: string; agentName: string; version: number }[]> {
+  const agents = await listAgents(organizationId);
+  const published = agents.filter((a) => a.id !== excludeAgentId && a.latest_version !== null);
+  const options = await Promise.all(
+    published.map(async (a) => {
+      const latest = (await listVersions(organizationId, a.id))[0];
+      return latest ? { versionId: latest.id, agentName: a.name, version: latest.version } : null;
+    }),
+  );
+  return options.filter((o): o is NonNullable<typeof o> => o !== null);
+}

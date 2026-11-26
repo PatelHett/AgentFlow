@@ -13,6 +13,7 @@ vi.mock("./agentApi", async (importOriginal) => {
     ...actual,
     getAgent: vi.fn(),
     listVersions: vi.fn(),
+    listDelegateOptions: vi.fn(),
     listTools: vi.fn(),
     saveDraft: vi.fn(),
     publishAgent: vi.fn(),
@@ -73,6 +74,7 @@ beforeEach(() => {
   me.role = "editor";
   mocked.getAgent.mockResolvedValue(agent());
   mocked.listVersions.mockResolvedValue([]);
+  mocked.listDelegateOptions.mockResolvedValue([]);
   mocked.listTools.mockResolvedValue(catalogue);
 });
 
