@@ -215,7 +215,8 @@ class ExecutionWorkflow:
                             f"the limit is {MAX_PAYLOAD_BYTES}",
                         },
                     )
-            outcome = await self._run_node(ref, node, request.trigger_input, upstream)
+            referenced = {nid: outputs[nid] for nid in node.reads if nid in outputs}
+            outcome = await self._run_node(ref, node, request.trigger_input, upstream, referenced)
             outputs[node.id] = outcome.output
             branches[node.id] = outcome.branch
             executed.add(node.id)
@@ -226,8 +227,13 @@ class ExecutionWorkflow:
                 start_to_close_timeout=STATE_TIMEOUT,
                 retry_policy=STATE_RETRY,
             )
-        has_executed_successor = {e.source for e in plan.edges if e.target in executed}
-        final = {nid: outputs[nid] for nid in outputs if nid not in has_executed_successor}
+        output_ids = [n.id for n in plan.nodes if n.type == "output" and n.id in executed]
+        if output_ids:
+            # ADR-019: an `output` node names the result: exactly its input
+            final = outputs[output_ids[0]]
+        else:
+            has_executed_successor = {e.source for e in plan.edges if e.target in executed}
+            final = {nid: outputs[nid] for nid in outputs if nid not in has_executed_successor}
         size = payload_size(final)
         if size > MAX_PAYLOAD_BYTES and workflow.patched(PATCH_PAYLOAD_LIMITS):
             raise NodeFailedError(
@@ -246,12 +252,13 @@ class ExecutionWorkflow:
         node: PlanNode,
         trigger_input: dict[str, Any],
         upstream: dict[str, dict[str, Any]],
+        referenced: dict[str, dict[str, Any]],
     ) -> NodeOutcome:
-        outcome = await self._call_node(ref, node, trigger_input, upstream, None)
+        outcome = await self._call_node(ref, node, trigger_input, upstream, referenced, None)
         if outcome.approval is None:
             return outcome
         request_id = await self._await_approval(ref, node, outcome.approval)
-        outcome = await self._call_node(ref, node, trigger_input, upstream, request_id)
+        outcome = await self._call_node(ref, node, trigger_input, upstream, referenced, request_id)
         if outcome.approval is not None:  # approved, yet the node still wants an approval
             raise NodeFailedError(
                 node.id,
@@ -330,6 +337,7 @@ class ExecutionWorkflow:
         node: PlanNode,
         trigger_input: dict[str, Any],
         upstream: dict[str, dict[str, Any]],
+        referenced: dict[str, dict[str, Any]],
         approval_request_id: uuid.UUID | None,
     ) -> NodeOutcome:
         try:
@@ -340,6 +348,7 @@ class ExecutionWorkflow:
                     node=node,
                     trigger_input=trigger_input,
                     upstream=upstream,
+                    referenced=referenced,
                     approval_request_id=approval_request_id,
                 ),
                 result_type=NodeOutcome,

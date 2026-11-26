@@ -6,7 +6,10 @@ No I/O and no randomness, so it is safe to call from workflow code (deterministi
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from worker.references import nodes_read_by
+from workflow_validation.references import declared_ports
 
 
 class PlanNode(BaseModel):
@@ -18,6 +21,10 @@ class PlanNode(BaseModel):
     timeout_seconds: int | None = None
     max_attempts: int = 1
     retry_backoff_seconds: int = 0
+    # ADR-019: nodes whose outputs this node reads by reference, and the declared type of the
+    # referenced ports ("<node>.<port>" -> type) for the run-time type check.
+    reads: list[str] = Field(default_factory=list)
+    port_types: dict[str, str] = Field(default_factory=dict)
 
 
 class PlanEdge(BaseModel):
@@ -61,11 +68,19 @@ def build_plan(definition: Mapping[str, Any], trigger_type: str) -> ExecutionPla
     for node_id in ordered:
         raw = by_id[node_id]
         execution = raw.get("execution") or {}
+        config = dict(raw.get("config") or {})
+        reads = [r for r in nodes_read_by(raw["type"], config) if r in by_id]
         nodes.append(
             PlanNode(
                 id=node_id,
                 type=raw["type"],
-                config=dict(raw.get("config") or {}),
+                config=config,
+                reads=reads,
+                port_types={
+                    f"{read}.{port}": port_type
+                    for read in reads
+                    for port, port_type in (declared_ports(by_id[read]) or {}).items()
+                },
                 timeout_seconds=execution.get("timeout_seconds"),
                 max_attempts=execution.get("max_attempts", 1),
                 retry_backoff_seconds=execution.get("retry_backoff_seconds", 0),

@@ -22,7 +22,14 @@ MAX_REFERENCE_DEPTH = 8  # path segments under `.output` (or under `payload` / `
 MAX_REFERENCE_LENGTH = 256  # characters of one `{{ ... }}`
 MAX_REFERENCES_PER_NODE = 20
 ALLOWED_ROOTS = ("nodes", "item", "payload")
-__all__ = ["contains_reference", "find_references", "parse_reference", "check_references"]
+__all__ = [
+    "ReferenceSyntaxError",
+    "check_references",
+    "contains_reference",
+    "declared_ports",
+    "find_references",
+    "parse_reference",
+]
 
 _PATH = re.compile(
     r"^\s*(?P<root>[A-Za-z_][A-Za-z0-9_]*)(?P<path>(?:\.[A-Za-z0-9_-]+|\[[0-9]+\])*)\s*$"
@@ -160,9 +167,12 @@ class _Graph:
         return None
 
 
-def _declared_ports(node: Mapping[str, Any]) -> dict[str, str] | None:
+def declared_ports(node: Mapping[str, Any]) -> dict[str, str] | None:
     """Named output ports with their types, or ``None`` when the node's outputs are open (not
-    declared, or only the uniform ``payload`` port, which carries free-form data)."""
+    declared, empty, or only the uniform ``payload`` port, which carries free-form data). The
+    ``output`` node is the exception: it produces nothing, so nothing can be referenced."""
+    if node.get("type") == "output":
+        return {}
     raw = node.get("outputs")
     if not isinstance(raw, list):
         return None
@@ -171,7 +181,7 @@ def _declared_ports(node: Mapping[str, Any]) -> dict[str, str] | None:
         for p in raw
         if isinstance(p, Mapping) and isinstance(p.get("name"), str)
     }
-    return None if set(ports) == {"payload"} else ports
+    return None if not ports or set(ports) == {"payload"} else ports
 
 
 def _expected_type(tool: ToolInfo | None, argument: str) -> str | None:
@@ -351,7 +361,7 @@ def _check_node_reference(  # noqa: PLR0911
             f"Reference {shown!r}: node {target!r} {reason}.",
             "Reference a node that always runs before this one, or connect it upstream.",
         )
-    ports = _declared_ports(graph.by_id[target])
+    ports = declared_ports(graph.by_id[target])
     port = str(segments[2])
     if ports is None:
         return []  # open outputs (free-form payload): nothing more can be checked statically
