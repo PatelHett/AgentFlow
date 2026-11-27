@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import pytest
 from execution_support import (
     ORG,
+    OWNER,
     Harness,
     InMemoryExecutionStore,
     edge,
@@ -61,12 +62,13 @@ async def rig() -> AsyncIterator[Rig]:
     permissions = InMemoryToolPermissions(
         {ORG: {"email.search", "email.summarize", "text.transform"}}
     )
-    resolver = InMemoryConnectionResolver()
+    resolver = InMemoryConnectionResolver(default_acting_user=OWNER)
     resolver.add(
         ORG,
         "mail-1",
         mail,
         TokenSet("secret-access-token", "secret-refresh", dt.datetime(2099, 1, 1, tzinfo=dt.UTC)),
+        owner_user_id=OWNER,
     )
     runner = ToolRunner(
         default_tool_registry(BuiltinDependencies(llm_provider=lambda: llm)),

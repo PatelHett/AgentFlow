@@ -202,7 +202,9 @@ async def test_the_organizations_connections_are_part_of_revalidation(
     base = seeded.execution(linear(node("ask", "agent.llm", {"prompt": "hi"})))
     with Session(engine) as session:
         build = Builder(session)
-        connection = build.connection(base.organization_id, build.user())
+        owner = build.user()
+        build.member(base.organization_id, owner)
+        connection = build.connection(base.organization_id, owner)
         session.execute(
             text("update integration_connections set scopes = '[\"llm.invoke\"]' where id = :c"),
             {"c": connection},
@@ -216,6 +218,12 @@ async def test_the_organizations_connections_are_part_of_revalidation(
         linear(node("ask", "agent.llm", {"prompt": "hi", "connection_id": str(uuid.uuid4())})),
         org=base.organization_id,
     )
+    with Session(engine) as session:  # ADR-033: the owner started the run, so it acts as them
+        session.execute(
+            text("update workflow_executions set created_by_id = :u where id = :e"),
+            {"u": owner, "e": granted.execution_id},
+        )
+        session.commit()
 
     ok = await run_to_completion(store, default_registry(lambda: provider), granted)
     refused = await run_to_completion(store, default_registry(lambda: provider), unknown)

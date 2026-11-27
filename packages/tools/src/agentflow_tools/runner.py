@@ -242,7 +242,11 @@ class ToolRunner:
                 f"tool {spec.name} needs a {spec.connection_kind} connection"
             )
         return await self.connections.resolve(
-            request.identity.organization_id, request.connection_id, spec.connection_kind
+            request.identity.organization_id,
+            request.connection_id,
+            spec.connection_kind,
+            execution_id=request.identity.execution_id,
+            acting_user_id=request.identity.actor_user_id,
         )
 
     @staticmethod

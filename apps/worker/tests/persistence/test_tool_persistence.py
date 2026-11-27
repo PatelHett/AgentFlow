@@ -8,20 +8,16 @@ import uuid
 
 import httpx
 import pytest
-from cryptography.fernet import Fernet
 from pg_fixtures import engine, store, throwaway_database  # noqa: F401
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import Session
 
-from agentflow_integrations import CredentialCipher, MockMailConnector, TokenSet
+from agentflow_integrations import MockMailConnector
 from agentflow_llm import MockProvider
 from agentflow_tools import (
-    BuiltinDependencies,
     ConnectionUnavailableError,
     ToolRegistry,
     ToolRunner,
-    default_tool_registry,
 )
 from agentflow_tools.http_tool import HttpPolicy, http_request_tool
 from agentflow_tools.ports import StoredResult, ToolIdentity, ToolRequest
@@ -36,102 +32,7 @@ from worker.tool_wiring import build_tool_runner
 
 pytestmark = pytest.mark.anyio
 
-NOW = dt.datetime(2030, 6, 1, tzinfo=dt.UTC)
-
-
-class World:
-    def __init__(self, engine: Engine) -> None:
-        self.engine = engine
-        self.cipher = CredentialCipher({"k1": Fernet.generate_key()})
-        with Session(engine) as session:
-            tag = uuid.uuid4().hex[:12]
-
-            def org(name: str) -> uuid.UUID:
-                return uuid.UUID(
-                    str(
-                        session.execute(
-                            text(
-                                "insert into organizations (name, slug) "
-                                "values (:s, :s) returning id"
-                            ),
-                            {"s": f"{name}-{tag}"},
-                        ).scalar_one()
-                    )
-                )
-
-            self.org_a, self.org_b = org("a"), org("b")
-            self.user = session.execute(
-                text("insert into users (email, display_name) values (:e, 'U') returning id"),
-                {"e": f"u-{tag}@example.com"},
-            ).scalar_one()
-            session.commit()
-
-    def grant(self, org: uuid.UUID, tool: str) -> None:
-        with self.engine.begin() as conn:
-            conn.execute(
-                text(
-                    "insert into organization_tool_grants "
-                    "(organization_id, tool_name, granted_by_id) "
-                    "values (:o, :t, :u)"
-                ),
-                {"o": org, "t": tool, "u": self.user},
-            )
-
-    def connection(
-        self,
-        org: uuid.UUID,
-        *,
-        provider: str = "mock",
-        status: str = "active",
-        expires: dt.datetime = dt.datetime(2099, 1, 1, tzinfo=dt.UTC),
-    ) -> uuid.UUID:
-        sealed = self.cipher.seal(TokenSet("access-1", "refresh-1", expires))
-        with self.engine.begin() as conn:
-            return uuid.UUID(
-                str(
-                    conn.execute(
-                        text(
-                            "insert into integration_connections "
-                            "(organization_id, connected_by_id, provider, "
-                            "external_account_id, status, encrypted_credentials, "
-                            "encryption_key_id) "
-                            "values (:o, :u, :p, :a, :s, :c, :k) returning id"
-                        ),
-                        {
-                            "o": org,
-                            "u": self.user,
-                            "p": provider,
-                            "a": uuid.uuid4().hex,
-                            "s": status,
-                            "c": sealed.ciphertext,
-                            "k": sealed.key_id,
-                        },
-                    ).scalar_one()
-                )
-            )
-
-    def runner(self, mail: MockMailConnector | None = None) -> ToolRunner:
-        mail = mail or MockMailConnector(newest_first=True)
-        return ToolRunner(
-            default_tool_registry(BuiltinDependencies()),
-            PostgresToolPermissions(self.engine),
-            PostgresAuditSink(self.engine),
-            idempotency=PostgresIdempotencyStore(self.engine),
-            connections=PostgresConnectionResolver(
-                self.engine, self.cipher, {"mock": mail}, clock=lambda: NOW
-            ),
-        )
-
-    def audit_rows(self, org: uuid.UUID) -> list[dict[str, object]]:
-        with self.engine.connect() as conn:
-            rows = conn.execute(
-                text(
-                    "select action, actor_type, resource_type, details from audit_logs "
-                    "where organization_id = :o order by created_at, id"
-                ),
-                {"o": org},
-            ).all()
-        return [dict(r._mapping) for r in rows]
+from tool_world import NOW, World  # noqa: E402
 
 
 @pytest.fixture
@@ -140,9 +41,22 @@ def world(engine: Engine) -> World:
 
 
 def _request(
-    org: uuid.UUID, tool: str, arguments: dict[str, object], **kwargs: object
+    org: uuid.UUID,
+    tool: str,
+    arguments: dict[str, object],
+    *,
+    acting: uuid.UUID | None = None,
+    **kwargs: object,
 ) -> ToolRequest:
-    identity = ToolIdentity(org, "system", uuid.uuid4(), "node-1")
+    # With `acting` the request has no execution row, so the caller's claim of who acts is used
+    # (the resolver reads the acting user from the execution when there is one: ADR-033).
+    identity = ToolIdentity(
+        org,
+        "system",
+        None if acting else uuid.uuid4(),
+        "node-1",
+        actor_user_id=acting,
+    )
     return ToolRequest(tool, arguments, identity, **kwargs)  # type: ignore[arg-type]
 
 
@@ -309,17 +223,21 @@ async def test_a_mail_connection_resolves_for_its_own_organization_only(world: W
         world.engine, world.cipher, {"mock": MockMailConnector()}, clock=lambda: NOW
     )
 
-    resolved = await resolver.resolve(world.org_a, str(mine), "mail")
+    resolved = await resolver.resolve(world.org_a, str(mine), "mail", acting_user_id=world.user)
 
     assert resolved.tokens.access_token == "access-1"
     with pytest.raises(ConnectionUnavailableError):
-        await resolver.resolve(world.org_b, str(mine), "mail")  # someone else's connection
+        await resolver.resolve(
+            world.org_b, str(mine), "mail", acting_user_id=world.user
+        )  # someone else's connection
     with pytest.raises(ConnectionUnavailableError):
-        await resolver.resolve(world.org_a, str(mine), "calendar")  # wrong kind
+        await resolver.resolve(
+            world.org_a, str(mine), "calendar", acting_user_id=world.user
+        )  # wrong kind
     with pytest.raises(ConnectionUnavailableError):
-        await resolver.resolve(world.org_a, "not-a-uuid", "mail")
+        await resolver.resolve(world.org_a, "not-a-uuid", "mail", acting_user_id=world.user)
     with pytest.raises(ConnectionUnavailableError):
-        await resolver.resolve(world.org_a, str(uuid.uuid4()), "mail")
+        await resolver.resolve(world.org_a, str(uuid.uuid4()), "mail", acting_user_id=world.user)
 
 
 @pytest.mark.parametrize("status", ["expired", "revoked", "error"])
@@ -330,7 +248,7 @@ async def test_unusable_connections_do_not_resolve(world: World, status: str) ->
     )
 
     with pytest.raises(ConnectionUnavailableError):
-        await resolver.resolve(world.org_a, str(connection), "mail")
+        await resolver.resolve(world.org_a, str(connection), "mail", acting_user_id=world.user)
 
 
 async def test_expiring_tokens_are_refreshed_and_stored_encrypted_again(world: World) -> None:
@@ -340,7 +258,9 @@ async def test_expiring_tokens_are_refreshed_and_stored_encrypted_again(world: W
         world.engine, world.cipher, {"mock": mail}, clock=lambda: NOW
     )
 
-    resolved = await resolver.resolve(world.org_a, str(connection), "mail")
+    resolved = await resolver.resolve(
+        world.org_a, str(connection), "mail", acting_user_id=world.user
+    )
 
     assert mail.refresh_calls == 1
     assert resolved.tokens.access_token == "mock-access-1"
@@ -364,7 +284,13 @@ async def test_a_full_email_search_through_postgres_adapters(world: World) -> No
     runner = world.runner(mail)
 
     result = await runner.run(
-        _request(world.org_a, "email.search", {"limit": 2}, connection_id=str(connection))
+        _request(
+            world.org_a,
+            "email.search",
+            {"limit": 2},
+            connection_id=str(connection),
+            acting=world.user,
+        )
     )
 
     assert [m["message_id"] for m in result["messages"]] == ["m3", "m2"]
@@ -383,5 +309,11 @@ async def test_the_worker_starts_without_credentials_configured_and_refuses_conn
 
     with pytest.raises(ConnectionUnavailableError):
         await runner.run(
-            _request(world.org_a, "email.search", {"limit": 1}, connection_id=str(connection))
+            _request(
+                world.org_a,
+                "email.search",
+                {"limit": 1},
+                connection_id=str(connection),
+                acting=world.user,
+            )
         )

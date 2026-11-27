@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from execution_support import (
     ORG,
+    OWNER,
     Harness,
     InMemoryExecutionStore,
     edge,
@@ -96,12 +97,13 @@ async def rig() -> AsyncIterator[Rig]:
         ]
     )
     audit = InMemoryAuditSink()
-    resolver = InMemoryConnectionResolver()
+    resolver = InMemoryConnectionResolver(default_acting_user=OWNER)
     resolver.add(
         ORG,
         "mail-1",
         mail,
         TokenSet("secret-access-token", "secret-refresh", dt.datetime(2099, 1, 1, tzinfo=dt.UTC)),
+        owner_user_id=OWNER,
     )
     runner = ToolRunner(
         default_tool_registry(

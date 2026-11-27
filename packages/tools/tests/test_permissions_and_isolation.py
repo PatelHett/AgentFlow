@@ -1,14 +1,26 @@
 """Seam 2: organization grants, execution-level authorization, no cross-organization use."""
 
+import uuid
+
 import pytest
 from pydantic import BaseModel
-from tool_support import ORG_A, ORG_B, EchoInput, EchoOutput, echo_spec, identity, make_rig
+from tool_support import (
+    ACTING_USER,
+    ORG_A,
+    ORG_B,
+    EchoInput,
+    EchoOutput,
+    echo_spec,
+    identity,
+    make_rig,
+)
 
 from agentflow_integrations import MockMailConnector, TokenSet
 from agentflow_tools import (
     ConnectionUnavailableError,
     InMemoryConnectionResolver,
     ToolContext,
+    ToolIdentity,
     ToolPermissionError,
     ToolRequest,
     ToolSpec,
@@ -91,8 +103,8 @@ async def test_a_connection_of_another_organization_cannot_be_used() -> None:
 
     spec = ToolSpec("test.mailish", "d", EchoInput, EchoOutput, handler, connection_kind="mail")
     resolver = InMemoryConnectionResolver()
-    resolver.add(ORG_B, "conn-b", MockMailConnector(), _tokens())
-    resolver.add(ORG_A, "conn-a", MockMailConnector(), _tokens())
+    resolver.add(ORG_B, "conn-b", MockMailConnector(), _tokens(), owner_user_id=ACTING_USER)
+    resolver.add(ORG_A, "conn-a", MockMailConnector(), _tokens(), owner_user_id=ACTING_USER)
     rig = make_rig(
         spec, granted={ORG_A: {"test.mailish"}, ORG_B: {"test.mailish"}}, connections=resolver
     )
@@ -125,9 +137,39 @@ async def test_a_connection_of_the_wrong_provider_is_refused() -> None:
     spec = ToolSpec("test.mailish", "d", EchoInput, EchoOutput, handler, connection_kind="calendar")
     resolver = InMemoryConnectionResolver()
     resolver.add(
-        ORG_A, "conn-a", MockMailConnector(), _tokens()
+        ORG_A, "conn-a", MockMailConnector(), _tokens(), owner_user_id=ACTING_USER
     )  # a mail connection, not a calendar one
     rig = make_rig(spec, connections=resolver)
 
     with pytest.raises(ConnectionUnavailableError):
         await rig.runner.run(rig.request("test.mailish", {"message": "x"}, connection_id="conn-a"))
+
+
+async def test_a_personal_connection_resolves_only_for_its_owner() -> None:
+    """ADR-033: the acting user of the call must be the connection's owner, whatever the role."""
+
+    async def handler(ctx: ToolContext, data: BaseModel) -> BaseModel:
+        return EchoOutput(echoed="ok")
+
+    spec = ToolSpec("test.mailish", "d", EchoInput, EchoOutput, handler, connection_kind="mail")
+    resolver = InMemoryConnectionResolver()
+    resolver.add(ORG_A, "conn-a", MockMailConnector(), _tokens(), owner_user_id=ACTING_USER)
+    rig = make_rig(spec, connections=resolver)
+    someone_else = ToolIdentity(organization_id=ORG_A, actor="system", actor_user_id=uuid.uuid4())
+    nobody = ToolIdentity(organization_id=ORG_A, actor="system")
+
+    own = await rig.runner.run(
+        rig.request("test.mailish", {"message": "x"}, connection_id="conn-a")
+    )
+    with pytest.raises(ConnectionUnavailableError):
+        await rig.runner.run(
+            rig.request(
+                "test.mailish", {"message": "x"}, connection_id="conn-a", identity=someone_else
+            )
+        )
+    with pytest.raises(ConnectionUnavailableError):  # no acting user at all: fail closed
+        await rig.runner.run(
+            rig.request("test.mailish", {"message": "x"}, connection_id="conn-a", identity=nobody)
+        )
+
+    assert own == {"echoed": "ok"}

@@ -141,6 +141,7 @@ class ExecutionActivities:
             request.organization_id,
             request.workflow_id,
             request.workflow_version_id,
+            request.execution_id,
         )
         if version is None:
             raise ApplicationError(

@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping
 from functools import cached_property
 from typing import Any
 
+import httpx
 from sqlalchemy import Connection, Engine, MetaData, Table, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -20,6 +21,8 @@ from agentflow_integrations import (
     CredentialCipher,
     CredentialError,
     ErrorCode,
+    GmailConnector,
+    GoogleClientConfig,
     SealedCredentials,
 )
 from agentflow_integrations.connector import Connector
@@ -31,6 +34,7 @@ from agentflow_tools import (
     StoredResult,
 )
 from agentflow_tools.spec import PROVIDERS_BY_KIND
+from worker.acting_user import acting_user, is_member
 
 
 class _Tables:
@@ -246,10 +250,21 @@ class PostgresIdempotencyStore(_Tables):
         return await asyncio.to_thread(self._purge_all)
 
 
+# Mirrors ``app.services.google_app.CALLBACK_PATH`` (the worker never imports the API): the redirect
+# URI is only needed to build a connector; a token refresh does not send it.
+_GOOGLE_CALLBACK_PATH = "/api/integrations/gmail/callback"
+
+
 class PostgresConnectionResolver(_Tables):
-    """Resolves an integration connection of ONE organization, decrypts it in memory and
-    refreshes tokens that are about to expire. The organization filter is part of the query, so a
-    connection id of another organization is simply not found."""
+    """Resolves an integration connection of ONE organization for ONE person (ADR-033).
+
+    A connection is personal: it resolves only when its owner (``connected_by_id``) is the
+    execution's acting user (manual run: who started it; schedule or webhook: its creator, see
+    ``worker.acting_user``) and still a member of the organization. Everything else, another
+    person's connection included, is simply "not available". The organization filter is part of
+    the query, so a connection id of another organization is not found either. It decrypts in
+    memory and refreshes tokens that are about to expire, with the organization's own Google app
+    when one is saved and the server's environment connector otherwise."""
 
     def __init__(
         self,
@@ -258,18 +273,54 @@ class PostgresConnectionResolver(_Tables):
         connectors: Mapping[str, Connector],
         *,
         clock: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
+        http: httpx.Client | None = None,
     ) -> None:
         super().__init__(engine)
         self._cipher = cipher
         self._connectors = connectors
         self._clock = clock
+        self._http = http
 
     @cached_property
     def _connections(self) -> Table:
         return self.reflect("integration_connections")
 
+    def _connector(
+        self, conn: Connection, organization_id: uuid.UUID, provider: str
+    ) -> Connector | None:
+        """The organization's own Google app first (its secret decrypted in memory only)."""
+        if provider == "gmail" and self._cipher is not None and self._http is not None:
+            row = conn.execute(
+                text(
+                    "SELECT client_id, encrypted_client_secret, encryption_key_id, public_base_url "
+                    "FROM organization_google_apps WHERE organization_id = :o"
+                ),
+                {"o": organization_id},
+            ).one_or_none()
+            if row is not None:
+                try:
+                    secret = self._cipher.decrypt_text(
+                        SealedCredentials(bytes(row.encrypted_client_secret), row.encryption_key_id)
+                    )
+                except CredentialError:
+                    return self._connectors.get(provider)
+                return GmailConnector(
+                    GoogleClientConfig(
+                        client_id=row.client_id,
+                        client_secret=secret,
+                        redirect_uri=f"{row.public_base_url}{_GOOGLE_CALLBACK_PATH}",
+                    ),
+                    self._http,
+                )
+        return self._connectors.get(provider)
+
     def _resolve(
-        self, organization_id: uuid.UUID, connection_id: str, kind: str
+        self,
+        organization_id: uuid.UUID,
+        connection_id: str,
+        kind: str,
+        execution_id: uuid.UUID | None,
+        acting_user_id: uuid.UUID | None,
     ) -> ResolvedConnection:
         unavailable = ConnectionUnavailableError("connection is not available to this organization")
         try:
@@ -278,18 +329,32 @@ class PostgresConnectionResolver(_Tables):
             raise unavailable from None
         c = self._connections.c
         with self._engine.connect() as conn:
+            # With an execution the acting user comes from trusted rows; the caller's claim is
+            # only for a caller that has no execution (never trusted next to an execution id).
+            acting = (
+                acting_user(conn, organization_id, execution_id)
+                if execution_id is not None
+                else acting_user_id
+            )
             row = conn.execute(
-                select(c.provider, c.status, c.encrypted_credentials, c.encryption_key_id).where(
-                    c.id == row_id, c.organization_id == organization_id
-                )
+                select(
+                    c.provider,
+                    c.status,
+                    c.connected_by_id,
+                    c.encrypted_credentials,
+                    c.encryption_key_id,
+                ).where(c.id == row_id, c.organization_id == organization_id)
             ).one_or_none()
-        if (
-            row is None
-            or row.status != "active"
-            or row.provider not in PROVIDERS_BY_KIND.get(kind, ())
-        ):
-            raise unavailable
-        connector = self._connectors.get(row.provider)
+            if (
+                row is None
+                or acting is None
+                or row.connected_by_id != acting
+                or row.status != "active"
+                or row.provider not in PROVIDERS_BY_KIND.get(kind, ())
+                or not is_member(conn, organization_id, acting)
+            ):
+                raise unavailable
+            connector = self._connector(conn, organization_id, row.provider)
         if connector is None or self._cipher is None:
             raise ConnectionUnavailableError("this worker is not configured for the connection")
         try:
@@ -328,6 +393,14 @@ class PostgresConnectionResolver(_Tables):
             )
 
     async def resolve(
-        self, organization_id: uuid.UUID, connection_id: str, kind: str
+        self,
+        organization_id: uuid.UUID,
+        connection_id: str,
+        kind: str,
+        *,
+        execution_id: uuid.UUID | None = None,
+        acting_user_id: uuid.UUID | None = None,
     ) -> ResolvedConnection:
-        return await asyncio.to_thread(self._resolve, organization_id, connection_id, kind)
+        return await asyncio.to_thread(
+            self._resolve, organization_id, connection_id, kind, execution_id, acting_user_id
+        )

@@ -26,6 +26,7 @@ from agentflow_tools.netguard import HttpPolicy
 ORG_A = uuid.UUID("00000000-0000-0000-0000-00000000000a")
 ORG_B = uuid.UUID("00000000-0000-0000-0000-00000000000b")
 EXECUTION = uuid.UUID("00000000-0000-0000-0000-0000000000e1")
+ACTING_USER = uuid.UUID("00000000-0000-0000-0000-0000000000a1")  # owns the test connections
 
 
 class EchoInput(BaseModel):
@@ -66,6 +67,7 @@ def identity(
         actor="system",
         execution_id=execution_id,
         node_id="node-1",
+        actor_user_id=ACTING_USER,
         authorized_tools=authorized,
     )
 
@@ -159,8 +161,10 @@ def builtin_rig(
         datetime.datetime(2099, 1, 1, tzinfo=datetime.UTC),
     )
     resolver = InMemoryConnectionResolver()
-    resolver.add(ORG_A, "mail-1", mail or MockMailConnector(), tokens)
-    resolver.add(ORG_A, "cal-1", calendar or MockCalendarConnector(), tokens)
+    resolver.add(ORG_A, "mail-1", mail or MockMailConnector(), tokens, owner_user_id=ACTING_USER)
+    resolver.add(
+        ORG_A, "cal-1", calendar or MockCalendarConnector(), tokens, owner_user_id=ACTING_USER
+    )
     provider = llm or MockProvider()
     registry = default_tool_registry(
         BuiltinDependencies(llm_provider=lambda: provider, http_policy=http_policy or HttpPolicy())

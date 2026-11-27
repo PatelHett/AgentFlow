@@ -31,7 +31,7 @@ class StepStatus(StrEnum):
 
 @dataclass(frozen=True)
 class VersionDefinition:
-    """An immutable workflow version plus the organization's usable integration connections."""
+    """An immutable workflow version plus the integration connections its acting user may use."""
 
     definition: dict[str, Any]
     connections: tuple[IntegrationConnection, ...] = ()
@@ -90,8 +90,14 @@ class ScheduleStore(Protocol):
 
 class ExecutionStore(Protocol):
     def load_version(
-        self, organization_id: uuid.UUID, workflow_id: uuid.UUID, version_id: uuid.UUID
-    ) -> VersionDefinition | None: ...
+        self,
+        organization_id: uuid.UUID,
+        workflow_id: uuid.UUID,
+        version_id: uuid.UUID,
+        execution_id: uuid.UUID | None = None,
+    ) -> VersionDefinition | None:
+        """The version plus the connections the execution's acting user may use (ADR-033)."""
+        ...
 
     def mark_running(
         self, organization_id: uuid.UUID, execution_id: uuid.UUID, run_id: str

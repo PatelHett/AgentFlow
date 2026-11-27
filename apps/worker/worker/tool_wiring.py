@@ -86,6 +86,7 @@ def build_tool_runner(
         if settings.google_client_secret is not None
         else ""
     )
+    http = httpx.Client(timeout=httpx.Timeout(10.0), follow_redirects=False)
     connectors: dict[str, Connector] = {}
     if settings.google_client_id and google_secret:
         config = GoogleClientConfig(
@@ -93,14 +94,12 @@ def build_tool_runner(
             client_secret=google_secret,
             redirect_uri=settings.google_redirect_uri,
         )
-        connectors["gmail"] = GmailConnector(
-            config, httpx.Client(timeout=httpx.Timeout(10.0), follow_redirects=False)
-        )
+        connectors["gmail"] = GmailConnector(config, http)
     return ToolRunner(
         registry,
         PostgresToolPermissions(engine),
         PostgresAuditSink(engine),
         idempotency=PostgresIdempotencyStore(engine),
-        connections=PostgresConnectionResolver(engine, cipher, connectors),
+        connections=PostgresConnectionResolver(engine, cipher, connectors, http=http),
         approvals=PostgresApprovalVerifier(engine),
     )

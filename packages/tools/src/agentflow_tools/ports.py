@@ -135,29 +135,71 @@ class InMemoryIdempotencyStore:
 
 
 class ConnectionResolver(Protocol):
-    """Resolves a connection of ONE organization; another organization's id must not resolve."""
+    """Resolves a connection of ONE organization; another organization's id must not resolve.
+
+    ADR-033: a connection is personal. It resolves only for its owner, the execution's *acting
+    user* (manual run: who started it; schedule: its creator; webhook: its creator). A resolver
+    that is given an ``execution_id`` derives that user itself from the execution (trusted data);
+    ``acting_user_id`` is the caller's claim for callers that have no execution row. With neither,
+    nothing resolves."""
 
     async def resolve(
-        self, organization_id: uuid.UUID, connection_id: str, kind: str
+        self,
+        organization_id: uuid.UUID,
+        connection_id: str,
+        kind: str,
+        *,
+        execution_id: uuid.UUID | None = None,
+        acting_user_id: uuid.UUID | None = None,
     ) -> ResolvedConnection: ...
 
 
 class InMemoryConnectionResolver:
-    def __init__(self) -> None:
+    """Test double. ``default_acting_user`` is who every execution without an explicit
+    ``set_acting_user`` acts as unless the caller names one (the Postgres adapter reads it from
+    the execution row and ignores the caller's claim)."""
+
+    def __init__(self, default_acting_user: uuid.UUID | None = None) -> None:
+        self._default_acting = default_acting_user
         self._connections: dict[tuple[uuid.UUID, str], ResolvedConnection] = {}
+        self._owners: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
+        self._acting: dict[uuid.UUID, uuid.UUID] = {}
 
     def add(
-        self, organization_id: uuid.UUID, connection_id: str, connector: Connector, tokens: TokenSet
+        self,
+        organization_id: uuid.UUID,
+        connection_id: str,
+        connector: Connector,
+        tokens: TokenSet,
+        *,
+        owner_user_id: uuid.UUID,
     ) -> None:
         self._connections[(organization_id, connection_id)] = ResolvedConnection(
             connection_id, connector.provider, connector, tokens
         )
+        self._owners[(organization_id, connection_id)] = owner_user_id
+
+    def set_acting_user(self, execution_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        self._acting[execution_id] = user_id
 
     async def resolve(
-        self, organization_id: uuid.UUID, connection_id: str, kind: str
+        self,
+        organization_id: uuid.UUID,
+        connection_id: str,
+        kind: str,
+        *,
+        execution_id: uuid.UUID | None = None,
+        acting_user_id: uuid.UUID | None = None,
     ) -> ResolvedConnection:
         found = self._connections.get((organization_id, connection_id))
-        if found is None or found.provider not in PROVIDERS_BY_KIND.get(kind, ()):
+        acting = self._acting.get(execution_id, acting_user_id or self._default_acting)
+        owner = self._owners.get((organization_id, connection_id))
+        if (
+            found is None
+            or acting is None
+            or owner != acting
+            or found.provider not in PROVIDERS_BY_KIND.get(kind, ())
+        ):
             raise ConnectionUnavailableError("connection is not available to this organization")
         return found
 

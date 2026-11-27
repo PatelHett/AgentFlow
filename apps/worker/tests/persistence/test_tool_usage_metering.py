@@ -14,7 +14,7 @@ from execution_support import edge, graph, node, trigger
 from persistence.test_execution_persistence import Seeded  # noqa: F401
 from persistence.test_tool_persistence import World
 from pg_fixtures import engine, store, throwaway_database  # noqa: F401
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
@@ -82,6 +82,11 @@ async def _run_summary_workflow(
         [edge("start", "search"), edge("search", "summarize")],
     )
     request = Seeded(world.engine).execution(definition, org=world.org_a)
+    with world.engine.begin() as conn:  # ADR-033: the person who connected the mailbox runs it
+        conn.execute(
+            text("update workflow_executions set created_by_id = :u where id = :e"),
+            {"u": world.user, "e": request.execution_id},
+        )
     async with await WorkflowEnvironment.start_time_skipping(
         data_converter=pydantic_data_converter
     ) as env:

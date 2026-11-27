@@ -39,6 +39,7 @@ from worker.store import (
 from workflow_validation import IntegrationConnection
 
 ORG = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
+OWNER = uuid.UUID("00000000-0000-0000-0000-0000000000b1")  # the acting user (ADR-033)
 
 
 def node(
@@ -154,7 +155,11 @@ class InMemoryExecutionStore:
     # --- ExecutionStore port -------------------------------------------------------------
 
     def load_version(
-        self, organization_id: uuid.UUID, workflow_id: uuid.UUID, version_id: uuid.UUID
+        self,
+        organization_id: uuid.UUID,
+        workflow_id: uuid.UUID,
+        version_id: uuid.UUID,
+        execution_id: uuid.UUID | None = None,
     ) -> VersionDefinition | None:
         return self.versions.get(version_id)
 

@@ -42,6 +42,7 @@ from agentflow_execution import (
 )
 from agentflow_execution.quota import execution_refusal
 from agentflow_tools.redaction import redact as redact_tool_arguments
+from worker.acting_user import acting_user, is_member
 from worker.approvals import ApprovalNeeded, ApprovalSettlement, ApprovalTicket
 from worker.errors import ExecutionNotFoundError, ScheduleTargetError
 from worker.store import (
@@ -152,7 +153,11 @@ class PostgresExecutionStore:
     # --- versions ----------------------------------------------------------------------------
 
     def load_version(
-        self, organization_id: uuid.UUID, workflow_id: uuid.UUID, version_id: uuid.UUID
+        self,
+        organization_id: uuid.UUID,
+        workflow_id: uuid.UUID,
+        version_id: uuid.UUID,
+        execution_id: uuid.UUID | None = None,
     ) -> VersionDefinition | None:
         v, c = self._versions.c, self._connections.c
         with self._engine.connect() as conn:
@@ -165,11 +170,25 @@ class PostgresExecutionStore:
             ).scalar_one_or_none()
             if definition is None:
                 return None
-            rows = conn.execute(
-                select(c.id, c.provider, c.scopes).where(
-                    c.organization_id == organization_id, c.status == "active"
-                )
-            ).all()
+            # ADR-033: a connection is personal. Validation sees only the ACTING user's own active
+            # connections (nobody's when the acting user is unknown), exactly what the resolver
+            # will allow at run time.
+            acting = (
+                acting_user(conn, organization_id, execution_id)
+                if execution_id is not None
+                else None
+            )
+            rows = (
+                conn.execute(
+                    select(c.id, c.provider, c.scopes).where(
+                        c.organization_id == organization_id,
+                        c.status == "active",
+                        c.connected_by_id == acting,
+                    )
+                ).all()
+                if acting is not None and is_member(conn, organization_id, acting)
+                else []
+            )
         connections = tuple(
             IntegrationConnection(
                 id=str(row.id), provider=row.provider, permissions=frozenset(row.scopes or [])
