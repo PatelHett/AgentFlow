@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import type { Connection } from "@/features/connections/api";
+
 import { buildNode } from "../model/catalog";
 import { ConfigPanel } from "./ConfigPanel";
 
@@ -119,6 +121,79 @@ describe("ConfigPanel", () => {
     fireEvent.blur(box);
     expect(h.onConfigChange).toHaveBeenCalledWith("tool_1", {
       arguments: { query: "tech news", max_results: 5 },
+    });
+  });
+
+  describe("the Connection field of a tool node (ADR-033)", () => {
+    const toolNode = () => buildNode("action.tool", "tool_1", { x: 0, y: 0 });
+    const mine = (over: Partial<Connection> = {}): Connection => ({
+      id: "11111111-1111-4111-8111-111111111111",
+      provider: "gmail",
+      external_account_id: "alice@acme.com",
+      status: "active",
+      connected_by_id: "u1",
+      mine: true,
+      owner_email: null,
+      last_checked_at: null,
+      created_at: "2030-01-01T00:00:00Z",
+      ...over,
+    });
+
+    it("stays a plain text box until the list of my connections is known", () => {
+      render(<ConfigPanel node={toolNode()} {...handlers()} />);
+
+      expect(screen.getByRole("textbox", { name: /connection/i })).toBeInTheDocument();
+    });
+
+    it("becomes a dropdown of my usable connections with the account, not the id", async () => {
+      const h = handlers();
+      const connections = [
+        mine(),
+        mine({
+          id: "22222222-2222-4222-8222-222222222222",
+          external_account_id: "old@acme.com",
+          status: "expired",
+        }),
+        mine({
+          id: "33333333-3333-4333-8333-333333333333",
+          external_account_id: "bob@acme.com",
+          mine: false,
+        }),
+      ];
+      render(<ConfigPanel node={toolNode()} {...h} connections={connections} />);
+
+      const select = screen.getByRole("combobox", { name: /connection/i });
+      expect(screen.getByRole("option", { name: "alice@acme.com (gmail)" })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /old@acme.com/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: /bob@acme.com/ })).not.toBeInTheDocument();
+      expect(screen.queryByText(/1111/)).not.toBeInTheDocument();
+
+      await userEvent.selectOptions(select, "alice@acme.com (gmail)");
+
+      expect(h.onConfigChange).toHaveBeenCalledWith("tool_1", {
+        connection_id: "11111111-1111-4111-8111-111111111111",
+      });
+    });
+
+    it("keeps a saved id that is no longer usable visible instead of dropping it", () => {
+      const node = toolNode();
+      (node.config as Record<string, unknown>)["connection_id"] =
+        "99999999-9999-4999-8999-999999999999";
+      render(<ConfigPanel node={node} {...handlers()} connections={[mine()]} />);
+
+      expect(screen.getByRole("combobox", { name: /connection/i })).toHaveValue(
+        "99999999-9999-4999-8999-999999999999",
+      );
+      expect(screen.getByRole("option", { name: /Unavailable connection/ })).toBeInTheDocument();
+    });
+
+    it("points to Connect Gmail when I have no connection", () => {
+      render(<ConfigPanel node={toolNode()} {...handlers()} connections={[]} />);
+
+      expect(screen.getByRole("link", { name: "Connect Gmail" })).toHaveAttribute(
+        "href",
+        "/settings/connections",
+      );
     });
   });
 });

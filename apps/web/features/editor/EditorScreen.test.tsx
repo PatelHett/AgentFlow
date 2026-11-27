@@ -113,3 +113,48 @@ describe("palette Presets from the tool catalogue", () => {
     expect(screen.getByRole("list", { name: /outputs/i })).toHaveTextContent("count");
   });
 });
+
+describe("the Connection field offers my own connections (ADR-033)", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.includes("/integrations?mine=true")) {
+          return Promise.resolve(
+            json([
+              {
+                id: "11111111-1111-4111-8111-111111111111",
+                provider: "gmail",
+                external_account_id: "alice@acme.com",
+                status: "active",
+                connected_by_id: "u1",
+                mine: true,
+                owner_email: null,
+                last_checked_at: null,
+                created_at: "2030-01-01T00:00:00Z",
+              },
+            ]),
+          );
+        }
+        if (url.endsWith("/versions/latest")) return Promise.resolve(json({}, 404));
+        return Promise.resolve(
+          json({ id: "w1", project_id: "p", name: "Flow", description: null }),
+        );
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the account e-mail, not an id, for a tool node", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+
+    await user.click(await screen.findByRole("button", { name: /^tool/i }));
+
+    expect(
+      await screen.findByRole("option", { name: "alice@acme.com (gmail)" }),
+    ).toBeInTheDocument();
+  });
+});

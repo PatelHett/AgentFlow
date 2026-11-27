@@ -76,6 +76,12 @@ export default function WorkflowsPage() {
           <Link href="/settings/llm-providers" className="underline">
             Settings: LLM providers
           </Link>
+          <Link href="/settings/connections" className="underline">
+            Settings: Gmail connections
+          </Link>
+          <Link href="/settings/google-app" className="underline">
+            Settings: Google app
+          </Link>
           <Link href="/settings/memory" className="underline">
             Settings: Memory
           </Link>

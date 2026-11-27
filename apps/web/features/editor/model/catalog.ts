@@ -157,7 +157,7 @@ export function acceptsInput(type: NodeType): boolean {
   return !type.startsWith("trigger.");
 }
 
-export type ConfigFieldKind = "text" | "textarea" | "select" | "number" | "json";
+export type ConfigFieldKind = "text" | "textarea" | "select" | "number" | "json" | "connection";
 
 export interface ConfigField {
   key: string;
@@ -202,7 +202,13 @@ export function configFieldsFor(type: NodeType): ConfigField[] {
           required: false,
           help: 'What the tool receives, e.g. {"query": "top tech news today", "max_results": 5}',
         },
-        { key: "connection_id", label: "Connection", kind: "text", required: false },
+        {
+          key: "connection_id",
+          label: "Connection",
+          kind: "connection",
+          required: false,
+          help: "Your own connected account (mailbox tools need one). Only you can use it.",
+        },
       ];
     case "action.transform":
       return [{ key: "expression", label: "Expression", kind: "textarea", required: true }];

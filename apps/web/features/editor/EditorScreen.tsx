@@ -15,6 +15,8 @@ import {
 } from "@/lib/apiClient";
 
 import { Canvas } from "./components/Canvas";
+import { connectionsApi, type Connection } from "@/features/connections/api";
+
 import { ConfigPanel } from "./components/ConfigPanel";
 import { NodePalette } from "./components/NodePalette";
 import { useEditorShortcuts } from "./components/shortcuts";
@@ -182,6 +184,22 @@ function Editor({
   const [report, setReport] = useState<ValidationReport | null>(null);
 
   const [presets, setPresets] = useState<Preset[]>([]);
+  const [connections, setConnections] = useState<Connection[] | undefined>(undefined);
+
+  useEffect(() => {
+    const guard = { cancelled: false };
+    void (async () => {
+      try {
+        const mine = await connectionsApi.mine(organizationId);
+        if (!guard.cancelled && Array.isArray(mine)) setConnections(mine);
+      } catch {
+        // Without the list a Connection field stays a plain text box: editing still works.
+      }
+    })();
+    return () => {
+      guard.cancelled = true;
+    };
+  }, [organizationId]);
 
   useEffect(() => {
     const guard = { cancelled: false };
@@ -475,6 +493,7 @@ function Editor({
           }}
           onEdit={edit}
           edges={state.document.graph.edges ?? []}
+          {...(connections ? { connections } : {})}
           {...(agents ? { onUpgrade: (id: string) => void upgrade(id) } : {})}
         />
       </div>

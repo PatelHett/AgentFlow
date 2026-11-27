@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
 import { configFieldsFor, specFor, type ConfigField, type WorkflowNode } from "../model/catalog";
+import type { Connection } from "@/features/connections/api";
+
 import { BranchEditor, ForEachBodyEditor, JoinEdges, type EditFn } from "./ControlFlowPanels";
 
 export interface ConfigPanelProps {
@@ -20,6 +22,9 @@ export interface ConfigPanelProps {
   /** ADR-024: structural edits (Branch cases, For-Each body, Join paths) and the graph's edges. */
   onEdit?: EditFn;
   edges?: NonNullable<WorkflowGraph["edges"]>;
+  /** ADR-033: the signed-in person's own connections. While unknown (not loaded, or the list is
+   * unavailable) a Connection field stays a plain text box so a saved id is never lost. */
+  connections?: Connection[];
 }
 
 const CONTROL =
@@ -44,17 +49,68 @@ function Ports({ title, ports }: { title: string; ports: PortField[] | undefined
   );
 }
 
+/** A dropdown of MY usable connections: the account is shown, the id stays behind it. */
+function ConnectionSelect({
+  id,
+  value,
+  connections,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  connections: Connection[];
+  onChange: (value: string) => void;
+}) {
+  const usable = connections.filter((c) => c.status === "active" && c.mine);
+  const known = usable.some((c) => c.id === value);
+  return (
+    <>
+      <select
+        id={id}
+        className={CONTROL}
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      >
+        <option value="">None</option>
+        {value !== "" && !known && (
+          <option value={value}>Unavailable connection (not yours, expired or disconnected)</option>
+        )}
+        {usable.map((connection) => (
+          <option key={connection.id} value={connection.id}>
+            {connection.external_account_id} ({connection.provider})
+          </option>
+        ))}
+      </select>
+      {usable.length === 0 && (
+        <p className="text-xs text-muted-foreground">
+          You have no connected account yet.{" "}
+          <a href="/settings/connections" className="underline">
+            Connect Gmail
+          </a>
+        </p>
+      )}
+    </>
+  );
+}
+
 function FieldControl({
   field,
   id,
   value,
   onChange,
+  connections,
 }: {
   field: ConfigField;
   id: string;
   value: string;
   onChange: (value: string) => void;
+  connections?: Connection[];
 }) {
+  if (field.kind === "connection" && connections !== undefined) {
+    return <ConnectionSelect id={id} value={value} connections={connections} onChange={onChange} />;
+  }
   if (field.kind === "number") {
     return (
       <Input
@@ -87,7 +143,7 @@ function FieldControl({
       </select>
     );
   }
-  const Control = field.kind === "textarea" ? Textarea : Input;
+  const Control = field.kind === "textarea" ? Textarea : Input; // "connection" without a list: text
   return (
     <Control
       id={id}
@@ -151,6 +207,7 @@ export function ConfigPanel({
   onUpgrade,
   onEdit,
   edges,
+  connections,
 }: ConfigPanelProps) {
   if (!node) {
     return (
@@ -238,6 +295,7 @@ export function ConfigPanel({
               <Label htmlFor={fieldId(field.key)}>{field.label}</Label>
               <FieldControl
                 field={field}
+                {...(connections ? { connections } : {})}
                 id={fieldId(field.key)}
                 value={typeof raw === "string" || typeof raw === "number" ? String(raw) : ""}
                 onChange={(value) => {
