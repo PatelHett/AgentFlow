@@ -5,12 +5,14 @@ import datetime as dt
 import uuid
 
 import pytest
+from fake_google import FakeGoogle
 from pg_fixtures import engine, store, throwaway_database  # noqa: F401
 from sqlalchemy import text
 from tool_world import NOW, World
 
 from agentflow_integrations import ErrorCode, MockMailConnector
 from agentflow_tools import ConnectionUnavailableError
+from worker.postgres_store import PostgresExecutionStore
 from worker.tool_adapters import PostgresConnectionResolver
 
 pytestmark = pytest.mark.anyio
@@ -311,3 +313,64 @@ async def test_a_rejected_refresh_marks_the_owners_connection_expired(world: Wor
             text("select status from integration_connections where id = :c"), {"c": connection}
         ).scalar_one()
     assert status == "expired"
+
+
+async def test_revalidation_at_run_time_lists_only_the_acting_users_connections(
+    world: World, store: PostgresExecutionStore
+) -> None:
+    """The worker re-validates the version before running: someone else's connection must be
+    reported as unavailable (check_tool_nodes), exactly like the API's validate endpoint."""
+    owner, other = new_user(world, world.org_a), new_user(world, world.org_a)
+    mine, theirs = owned_connection(world, owner), owned_connection(world, other)
+    run = execution(world, created_by=owner)
+    with world.engine.connect() as conn:
+        ids = conn.execute(
+            text("select workflow_id, workflow_version_id from workflow_executions where id = :e"),
+            {"e": run},
+        ).one()
+
+    loaded = store.load_version(world.org_a, ids[0], ids[1], run)
+    nobody = store.load_version(world.org_a, ids[0], ids[1], None)
+
+    assert loaded is not None and nobody is not None
+    assert [c.id for c in loaded.connections] == [str(mine)]
+    assert str(theirs) not in [c.id for c in loaded.connections]
+    assert nobody.connections == ()
+
+
+async def test_tokens_are_refreshed_with_the_organizations_own_google_app(world: World) -> None:
+    """No environment credentials: the worker reads the organization's saved Google app (its
+    secret decrypted in memory) to refresh the owner's expired token."""
+    owner = new_user(world, world.org_a)
+    sealed = world.cipher.encrypt_text("org-client-secret")
+    with world.engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into organization_google_apps (organization_id, client_id, "
+                "encrypted_client_secret, encryption_key_id, public_base_url, updated_by_id) "
+                "values (:o, 'org-client-id', :s, :k, 'https://flow.acme.com', :u)"
+            ),
+            {"o": world.org_a, "s": sealed.ciphertext, "k": sealed.key_id, "u": owner},
+        )
+    connection = world.connection(
+        world.org_a, provider="gmail", expires=NOW - dt.timedelta(hours=1)
+    )
+    with world.engine.begin() as conn:
+        conn.execute(
+            text("update integration_connections set connected_by_id = :u where id = :c"),
+            {"u": owner, "c": connection},
+        )
+    google = FakeGoogle()
+    google.add_message("m1")
+    resolver = PostgresConnectionResolver(
+        world.engine, world.cipher, {}, clock=lambda: NOW, http=google.client()
+    )
+
+    resolved = await resolver.resolve(
+        world.org_a, str(connection), "mail", execution_id=execution(world, created_by=owner)
+    )
+
+    refresh = [r for r in google.requests if r.form.get("grant_type") == "refresh_token"]
+    assert resolved.provider == "gmail"
+    assert [r.form["client_id"] for r in refresh] == ["org-client-id"]
+    assert [r.form["client_secret"] for r in refresh] == ["org-client-secret"]
