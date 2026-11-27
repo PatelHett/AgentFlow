@@ -4,6 +4,7 @@
 usage: python3 scripts/schedule.py list
        python3 scripts/schedule.py pause|resume|delete <schedule id>
 """
+
 import json
 import sys
 import urllib.request as u
@@ -19,9 +20,18 @@ def call(method, path):
         return json.loads(raw) if raw else None
 
 
-H["Authorization"] = "Bearer " + json.load(u.urlopen(u.Request(
-    API + "/auth/login", data=json.dumps({"credential": "dev:owner@agentflow.dev"}).encode(),
-    headers={"Content-Type": "application/json"})))["access_token"]
+H["Authorization"] = (
+    "Bearer "
+    + json.load(
+        u.urlopen(
+            u.Request(
+                API + "/auth/login",
+                data=json.dumps({"credential": "dev:owner@agentflow.dev"}).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+        )
+    )["access_token"]
+)
 org = call("GET", "/auth/me")["memberships"][0]["organization_id"]
 base = f"/organizations/{org}/schedules"
 cmd = sys.argv[1] if len(sys.argv) > 1 else "list"

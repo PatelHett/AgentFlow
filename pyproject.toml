@@ -47,6 +47,8 @@ known-first-party = ["app", "worker", "workflow_schema", "workflow_validation", 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "S105", "S106", "S603", "S607", "ANN"]  # fake tokens in tests are not secrets
 # ops scripts print long operator messages and build SQL only from validated identifiers
+# local-only demo helpers (dev login, http://localhost API): typing and URL-scheme rules do not apply
+"scripts/*.py" = ["ANN", "E501", "S310"]
 "infrastructure/aws/*.py" = ["E501", "S608"]
 "infrastructure/ops/*.py" = ["E501"]
 "infrastructure/tests/test_prod_stack.py" = ["E501", "S608"]
