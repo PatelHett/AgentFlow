@@ -24,6 +24,7 @@ from app.models import (
     ExecutionStep,
     IntegrationConnection,
     LLMProviderConfig,
+    OrganizationGoogleApp,
     OrganizationToolGrant,
     Project,
     Workflow,
@@ -123,13 +124,36 @@ class AgentDefinitionRepository(ScopedRepository[AgentDefinition]):
 class IntegrationConnectionRepository(ScopedRepository[IntegrationConnection]):
     model = IntegrationConnection
 
-    def find_account(self, provider: str, external_account_id: str) -> IntegrationConnection | None:
+    def find_account(
+        self, provider: str, external_account_id: str, owner_id: uuid.UUID
+    ) -> IntegrationConnection | None:
+        """The OWNER's connection of this account: another person's is a different row."""
         return self.session.scalars(
             self._scoped().where(
                 IntegrationConnection.provider == provider,
                 IntegrationConnection.external_account_id == external_account_id,
+                IntegrationConnection.connected_by_id == owner_id,
             )
         ).one_or_none()
+
+    def owned_by(
+        self, owner_id: uuid.UUID, *, limit: int = 1000
+    ) -> Sequence[IntegrationConnection]:
+        return self.session.scalars(
+            self._scoped()
+            .where(IntegrationConnection.connected_by_id == owner_id)
+            .order_by(*self._ordering())
+            .limit(limit)
+        ).all()
+
+
+class OrganizationGoogleAppRepository(ScopedRepository[OrganizationGoogleApp]):
+    """The organization's single Google OAuth app (ADR-033)."""
+
+    model = OrganizationGoogleApp
+
+    def current(self) -> OrganizationGoogleApp | None:
+        return self.session.scalars(self._scoped()).one_or_none()
 
 
 class WorkflowExecutionRepository(ScopedRepository[WorkflowExecution]):

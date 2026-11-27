@@ -61,6 +61,11 @@ class IntegrationNotConfiguredError(Exception):
     """The provider or encryption key is not configured on this server: HTTP 503."""
 
 
+class GoogleAppNotConfiguredError(IntegrationNotConfiguredError):
+    """No Google OAuth app is configured for the organization (or the server): HTTP 503 with a
+    message that tells the person to ask an Admin (ADR-033)."""
+
+
 class ConnectionUnusableError(Exception):
     """The connection is expired or revoked and must be reconnected: HTTP 409."""
 

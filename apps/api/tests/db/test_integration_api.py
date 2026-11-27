@@ -3,10 +3,11 @@
 import uuid
 
 import pytest
+from auth_helpers import login_headers
 from db_support import Builder
 from fake_google import FakeGoogle
 from fastapi.testclient import TestClient
-from integration_helpers import Org, connect, make_org
+from integration_helpers import Org, connect, enroll, make_org
 
 from app.core.config import Settings
 
@@ -16,8 +17,8 @@ def test_connected_account_is_listed_with_status_and_no_credentials(
 ) -> None:
     created = connect(client, build_org)
 
-    listed = client.get(build_org.url(), headers=build_org.headers["viewer"])
-    detail = client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers["viewer"])
+    listed = client.get(build_org.url(), headers=build_org.headers["admin"])
+    detail = client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers["admin"])
 
     assert listed.status_code == 200
     assert [c["id"] for c in listed.json()] == [created["id"]]
@@ -28,21 +29,47 @@ def test_connected_account_is_listed_with_status_and_no_credentials(
 
 
 @pytest.mark.parametrize(
-    ("role", "may_manage"),
-    [("owner", True), ("admin", True), ("editor", False), ("viewer", False)],
+    ("role", "may_connect"),
+    [("owner", True), ("admin", True), ("editor", True), ("viewer", False)],
 )
-def test_only_admins_and_owners_may_connect_and_disconnect(
-    client: TestClient, build_org: Org, role: str, may_manage: bool
+def test_editors_and_up_connect_their_own_account_viewers_cannot(
+    client: TestClient, build_org: Org, role: str, may_connect: bool
 ) -> None:
-    created = connect(client, build_org)
+    response = client.post(build_org.url("/gmail/connect"), headers=build_org.headers[role])
 
-    connect_response = client.post(build_org.url("/gmail/connect"), headers=build_org.headers[role])
-    disconnect = client.delete(build_org.url(f"/{created['id']}"), headers=build_org.headers[role])
+    assert (response.status_code == 200) is may_connect
+    if not may_connect:
+        assert response.status_code == 403
 
-    assert (connect_response.status_code == 200) is may_manage
-    assert (disconnect.status_code == 204) is may_manage
-    if not may_manage:
-        assert connect_response.status_code == disconnect.status_code == 403
+
+def test_the_owner_disconnects_their_own_connection_and_a_peer_cannot(
+    client: TestClient, build_org: Org, build: Builder
+) -> None:
+    created = connect(client, build_org, "editor")
+    peer = enroll(client, build, build_org.id, "editor2@example.com", "editor")
+    peer_headers = login_headers(client, "editor2@example.com")
+    assert peer
+
+    by_peer = client.delete(build_org.url(f"/{created['id']}"), headers=peer_headers)
+    by_owner = client.delete(
+        build_org.url(f"/{created['id']}"), headers=build_org.headers["editor"]
+    )
+
+    assert by_peer.status_code == 404  # someone else's connection is not even confirmed
+    assert by_owner.status_code == 204
+
+
+@pytest.mark.parametrize(
+    ("role", "may_revoke"), [("admin", True), ("owner", True), ("viewer", False)]
+)
+def test_admins_and_owners_can_revoke_anyones_connection(
+    client: TestClient, build_org: Org, role: str, may_revoke: bool
+) -> None:
+    created = connect(client, build_org, "editor")
+
+    response = client.delete(build_org.url(f"/{created['id']}"), headers=build_org.headers[role])
+
+    assert (response.status_code == 204) is may_revoke
 
 
 def test_every_member_role_can_list_connections(client: TestClient, build_org: Org) -> None:
@@ -56,7 +83,7 @@ def test_disconnect_revokes_at_the_provider_and_marks_the_connection_revoked(
     created = connect(client, build_org)
 
     response = client.delete(build_org.url(f"/{created['id']}"), headers=build_org.headers["admin"])
-    after = client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers["viewer"])
+    after = client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers["admin"])
 
     assert response.status_code == 204
     assert google.requests[-1].url.endswith("/revoke")
@@ -70,7 +97,7 @@ def test_reconnecting_the_same_account_reuses_the_connection(
     client.delete(build_org.url(f"/{first['id']}"), headers=build_org.headers["admin"])
     second = connect(client, build_org)
 
-    listed = client.get(build_org.url(), headers=build_org.headers["viewer"]).json()
+    listed = client.get(build_org.url(), headers=build_org.headers["admin"]).json()
 
     assert second["id"] == first["id"]
     assert [(c["id"], c["status"]) for c in listed] == [(first["id"], "active")]

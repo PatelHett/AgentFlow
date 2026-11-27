@@ -102,8 +102,8 @@ def test_no_secret_appears_in_logs_or_responses_across_the_whole_lifecycle(
     clock.advance(hours=2)
     svc.list_unread(uuid_of(created), limit=5)  # triggers a refresh
     responses = [
-        client.get(build_org.url(), headers=build_org.headers["viewer"]).text,
-        client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers["viewer"]).text,
+        client.get(build_org.url(), headers=build_org.headers["admin"]).text,
+        client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers["admin"]).text,
         str(created),
     ]
     google.gmail_status = 500  # Google's error echoes the bearer token in its body
@@ -182,7 +182,7 @@ def test_a_rejected_refresh_marks_the_connection_expired_and_requires_reconnecti
         svc.list_unread(uuid_of(created), limit=5)
 
     assert status_of(session, created["id"]) == "expired"
-    fresh_login = login_headers(client, "viewer-a@example.com")  # the old access token expired too
+    fresh_login = login_headers(client, "admin-a@example.com")  # the old access token expired too
     shown = client.get(build_org.url(f"/{created['id']}"), headers=fresh_login)
     assert shown.json()["status"] == "expired"
     calls_before = len(google.requests)

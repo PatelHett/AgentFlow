@@ -1,5 +1,4 @@
 import uuid
-from collections.abc import Mapping
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -7,21 +6,27 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
 from agentflow_integrations import CredentialCipher
-from agentflow_integrations.connector import Connector
 from app.api.dependencies import (
     bearer_scheme,
     get_auth_service,
     get_cipher,
     get_clock,
     get_connection_service,
-    get_connectors,
+    get_connector_source,
     get_db_session,
+    get_google_app_service,
     get_settings,
 )
 from app.api.rate_limits import rate_limited
 from app.core.config import Settings
-from app.schemas.integrations import AuthorizationStart, ConnectionResponse
+from app.schemas.integrations import (
+    AuthorizationStart,
+    ConnectionResponse,
+    GoogleAppSave,
+    GoogleAppStatus,
+)
 from app.services.auth import AuthService, Clock
+from app.services.google_app import GoogleAppService, OrgConnectors
 from app.services.integrations import (
     ConnectionService,
     OAuthCallbackService,
@@ -76,7 +81,7 @@ def oauth_callback(
     response: Response,
     session: Annotated[Session, Depends(get_db_session)],
     clock: Annotated[Clock, Depends(get_clock)],
-    connectors: Annotated[Mapping[str, Connector], Depends(get_connectors)],
+    source: Annotated[OrgConnectors, Depends(get_connector_source)],
     cipher: Annotated[CredentialCipher | None, Depends(get_cipher)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     auth: Annotated[AuthService, Depends(get_auth_service)],
@@ -89,7 +94,7 @@ def oauth_callback(
         # A browser that also carries a session must be the user who started the flow.
         user_id = auth.authenticate(credentials.credentials).user_id
     cookie = binding_cookie_name(hash_token(state))
-    result = OAuthCallbackService(session, clock, connectors, cipher).complete(
+    result = OAuthCallbackService(session, clock, source.for_organization, cipher).complete(
         provider=provider,
         state=state,
         code=code,
@@ -101,9 +106,34 @@ def oauth_callback(
     return result
 
 
+GoogleAppDep = Annotated[GoogleAppService, Depends(get_google_app_service)]
+
+
+@org_router.get("/google-app", response_model=GoogleAppStatus)
+def google_app_status(service: GoogleAppDep) -> GoogleAppStatus:
+    """Every member: can people connect Gmail here? Admins also see the setup values (never the
+    secret)."""
+    return service.status()
+
+
+@org_router.put("/google-app", response_model=GoogleAppStatus)
+def save_google_app(body: GoogleAppSave, service: GoogleAppDep) -> GoogleAppStatus:
+    return service.save(body)
+
+
+@org_router.delete("/google-app", status_code=status.HTTP_204_NO_CONTENT)
+def remove_google_app(service: GoogleAppDep) -> Response:
+    service.remove()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @org_router.get("", response_model=list[ConnectionResponse])
-def list_connections(service: ServiceDep) -> list[ConnectionResponse]:
-    return service.list_connections()
+def list_connections(
+    service: ServiceDep,
+    mine: Annotated[bool, Query(description="Only my own connections")] = False,
+) -> list[ConnectionResponse]:
+    """My connections; Admins and Owners also see everyone's (to revoke, never to use)."""
+    return service.list_connections(mine_only=mine)
 
 
 @org_router.get("/{connection_id}", response_model=ConnectionResponse)

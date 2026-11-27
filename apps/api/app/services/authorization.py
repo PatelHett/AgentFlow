@@ -18,8 +18,11 @@ class Permission(StrEnum):
     MEMBERS_MANAGE = "members:manage"
     INVITATIONS_MANAGE = "invitations:manage"
     INTEGRATIONS_READ = "integrations:read"
+    # ADR-033: configure the organization's Google app; see and revoke every connection (never use)
     INTEGRATIONS_MANAGE = "integrations:manage"
-    INTEGRATIONS_MAIL_READ = "integrations:mail_read"  # mailbox content (admins and owners only)
+    # ADR-033: connect, check and disconnect one's OWN account (editors and up). Mailbox content is
+    # never gated by a role: only the connection's owner may use it.
+    INTEGRATIONS_CONNECT = "integrations:connect"
     USAGE_READ = "usage:read"
     BILLING_READ = "billing:read"  # plan, limits, provider state (admins and owners)
     BILLING_MANAGE = "billing:manage"  # change or cancel the plan (owners only)
@@ -61,6 +64,7 @@ _WRITE = _READ | {
     Permission.EXECUTION_RUN,
     Permission.SCHEDULE_WRITE,
     Permission.APPROVAL_READ,
+    Permission.INTEGRATIONS_CONNECT,
     Permission.AGENT_WRITE,
     Permission.WORKFLOW_EXPORT,
 }
@@ -68,7 +72,6 @@ _ADMIN = _WRITE | {
     Permission.MEMBERS_MANAGE,
     Permission.INVITATIONS_MANAGE,
     Permission.INTEGRATIONS_MANAGE,
-    Permission.INTEGRATIONS_MAIL_READ,
     Permission.BILLING_READ,
     Permission.TOOLS_MANAGE,
     Permission.APPROVAL_DECIDE,

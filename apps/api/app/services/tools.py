@@ -92,7 +92,7 @@ class ToolService:
 
     def validation_context(self, definition: Mapping[str, Any] | None = None) -> ValidationContext:
         """What the ADR-007 validator and the ADR-009 generator may know: the registered tools,
-        which of them this organization enabled, and the organization's active connections. With a
+        which of them this organization enabled, and the caller's own active connections. With a
         ``definition``, also the Agent Versions of this organization its ``agent.run`` nodes name
         (ADR-019/020); an id of another organization is reported as unknown, never confirmed."""
         agent_versions: tuple[AgentVersionInfo, ...] | None = None
@@ -111,7 +111,11 @@ class ToolService:
                 for v, gone in rows
             }
             agent_versions = tuple(infos[i] for i in ids if i in infos)
-        connections = IntegrationConnectionRepository(self._db, self._scope).list(limit=1000)
+        # ADR-033: a connection is personal, so only the caller's own are available to a workflow
+        # they validate (and later run); someone else's is reported as unavailable.
+        connections = IntegrationConnectionRepository(self._db, self._scope).owned_by(
+            self._scope.user_id
+        )
         return ValidationContext(
             connections=tuple(
                 IntegrationConnection(

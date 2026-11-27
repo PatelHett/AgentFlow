@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from test_integration_credentials import service
 
 from app.core.config import Settings
-from app.services.errors import PermissionDeniedError
+from app.services.errors import NotFoundError, PermissionDeniedError
 
 CALLBACK_PATH = "/integrations/gmail/callback"
 
@@ -191,41 +191,47 @@ def test_reauthorize_must_name_a_live_connection_of_this_organization(
     assert unknown.status_code == 404
 
 
-@pytest.mark.parametrize(
-    ("role", "allowed"),
-    [("owner", True), ("admin", True), ("editor", False), ("viewer", False)],
-)
-def test_only_admins_and_owners_may_read_mail_content(
+@pytest.mark.parametrize("owner_role", ["owner", "admin", "editor"])
+def test_only_the_owner_of_a_connection_may_read_its_mail(
     client: TestClient,
     build_org: Org,
     session: Session,
     clock: FakeClock,
     google: FakeGoogle,
     api_settings: Settings,
-    role: str,
-    allowed: bool,
+    owner_role: str,
 ) -> None:
     google.add_message("m1")
-    created = connect(client, build_org)
-    svc = service(session, build_org, clock, google, api_settings, role=role)
+    created = connect(client, build_org, owner_role)
     connection_id = uuid.UUID(created["id"])
 
-    if allowed:
-        assert [m.message_id for m in svc.list_unread(connection_id, limit=5)] == ["m1"]
-        assert svc.read_message(connection_id, "m1").metadata.message_id == "m1"
-    else:
-        with pytest.raises(PermissionDeniedError):
+    own = service(session, build_org, clock, google, api_settings, role=owner_role)
+    assert [m.message_id for m in own.list_unread(connection_id, limit=5)] == ["m1"]
+    assert own.read_message(connection_id, "m1").metadata.message_id == "m1"
+
+    google.requests.clear()
+    for other in {"owner", "admin", "editor", "viewer"} - {owner_role}:
+        svc = service(session, build_org, clock, google, api_settings, role=other)
+        with pytest.raises((PermissionDeniedError, NotFoundError)):
             svc.list_unread(connection_id, limit=5)
-        with pytest.raises(PermissionDeniedError):
+        with pytest.raises((PermissionDeniedError, NotFoundError)):
             svc.read_message(connection_id, "m1")
-        assert not [r for r in google.requests if "/messages" in r.url]
+    assert not [r for r in google.requests if "/messages" in r.url]  # Google was never asked
 
 
-def test_every_role_can_still_see_that_a_connection_exists(
+def test_an_admin_sees_who_owns_a_connection_but_a_viewer_cannot_see_it(
     client: TestClient, build_org: Org
 ) -> None:
-    created = connect(client, build_org)
+    created = connect(client, build_org, "editor")
 
-    for role in ("viewer", "editor"):
-        response = client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers[role])
-        assert response.status_code == 200
+    admin = client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers["admin"])
+    owner = client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers["editor"])
+    viewer = client.get(build_org.url(f"/{created['id']}"), headers=build_org.headers["viewer"])
+
+    assert admin.status_code == 200
+    assert admin.json()["owner_email"] == "editor-a@example.com"
+    assert admin.json()["mine"] is False
+    assert owner.status_code == 200
+    assert owner.json()["mine"] is True
+    assert owner.json()["owner_email"] is None  # only Admins and Owners learn who owns a row
+    assert viewer.status_code == 404

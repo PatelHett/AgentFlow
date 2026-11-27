@@ -88,15 +88,34 @@ class IntegrationConnection(IdMixin, TimestampMixin, Base):
     last_checked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
+        # ADR-033: a connection is personal (``connected_by_id`` is its owner), so two people may
+        # each connect the same mailbox without taking over each other's connection.
         UniqueConstraint(
             "organization_id",
             "provider",
             "external_account_id",
-            name="uq_integration_connections_org_provider_account",
+            "connected_by_id",
+            name="uq_integration_connections_org_provider_account_owner",
         ),
         UniqueConstraint("id", "organization_id"),
         CheckConstraint(f"status IN {sql_in(ConnectionStatus)}", name="status_valid"),
     )
+
+
+class OrganizationGoogleApp(IdMixin, TimestampMixin, Base):
+    """The organization's one Google OAuth app (ADR-033). The client secret is stored only as
+    ciphertext (ADR-013 cipher) and is write-only: no API response, audit entry or log has it."""
+
+    __tablename__ = "organization_google_apps"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"))
+    client_id: Mapped[str] = mapped_column(String(300))
+    encrypted_client_secret: Mapped[bytes] = mapped_column(LargeBinary)
+    encryption_key_id: Mapped[str] = mapped_column(String(100))
+    public_base_url: Mapped[str] = mapped_column(String(500))
+    updated_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+
+    __table_args__ = (UniqueConstraint("organization_id"),)
 
 
 class OrganizationToolGrant(IdMixin, TimestampMixin, Base):

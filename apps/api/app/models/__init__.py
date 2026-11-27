@@ -16,6 +16,7 @@ from app.models.platform import (
     AuditLog,
     IntegrationConnection,
     LLMProviderConfig,
+    OrganizationGoogleApp,
     OrganizationToolGrant,
     ToolIdempotencyRecord,
 )
@@ -49,6 +50,7 @@ __all__ = [
     "Organization",
     "OrganizationInvitation",
     "OrganizationMemorySetting",
+    "OrganizationGoogleApp",
     "OrganizationMember",
     "OrganizationToolGrant",
     "Project",

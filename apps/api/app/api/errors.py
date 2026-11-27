@@ -23,6 +23,7 @@ from app.services.errors import (
     EncryptionNotConfiguredError,
     GenerationFailedError,
     GenerationUnavailableError,
+    GoogleAppNotConfiguredError,
     InsufficientGrantError,
     IntegrationNotConfiguredError,
     InvalidCursorError,
@@ -240,6 +241,13 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         InvalidOAuthStateError,
         _fixed_response(status.HTTP_400_BAD_REQUEST, "invalid or expired authorization"),
+    )
+    app.add_exception_handler(
+        GoogleAppNotConfiguredError,
+        _fixed_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "the Google app is not configured; ask an Admin to set it up in Settings",
+        ),
     )
     app.add_exception_handler(
         IntegrationNotConfiguredError,

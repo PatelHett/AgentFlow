@@ -36,6 +36,7 @@ from app.services.auth import AuthService, Clock, Principal
 from app.services.dispatch import TemporalExecutionDispatcher, TemporalScheduleBackend
 from app.services.errors import AuthenticationError
 from app.services.executions import ExecutionDispatcher
+from app.services.google_app import GoogleAppService, OrgConnectors
 from app.services.health import HealthService
 from app.services.integrations import ConnectionService
 from app.services.llm_providers import DatabaseOrganizationProviderSource, LLMProviderService
@@ -143,6 +144,16 @@ def get_cipher(settings: Annotated[Settings, Depends(get_settings)]) -> Credenti
         return None
 
 
+def get_connector_source(
+    session: Annotated[Session, Depends(get_db_session)],
+    cipher: Annotated[CredentialCipher | None, Depends(get_cipher)],
+    http: Annotated[httpx.Client, Depends(get_http_client)],
+    environment: Annotated[Mapping[str, Connector], Depends(get_connectors)],
+) -> OrgConnectors:
+    """Connectors per organization (ADR-033): its own Google app, else the server's environment."""
+    return OrgConnectors(session, cipher, http, environment)
+
+
 def get_llm_http_client() -> httpx.AsyncClient | None:
     """None: each provider builds its own client. Tests override this with a fake transport."""
     return None
@@ -187,19 +198,28 @@ def get_llm_provider_service(
     )
 
 
+def get_google_app_service(
+    scope: Annotated[OrgScope, Depends(get_org_scope)],
+    session: Annotated[Session, Depends(get_db_session)],
+    cipher: Annotated[CredentialCipher | None, Depends(get_cipher)],
+    environment: Annotated[Mapping[str, Connector], Depends(get_connectors)],
+) -> GoogleAppService:
+    return GoogleAppService(session, scope, cipher, environment_configured="gmail" in environment)
+
+
 def get_connection_service(
     scope: Annotated[OrgScope, Depends(get_org_scope)],
     session: Annotated[Session, Depends(get_db_session)],
     clock: Annotated[Clock, Depends(get_clock)],
     settings: Annotated[Settings, Depends(get_settings)],
-    connectors: Annotated[Mapping[str, Connector], Depends(get_connectors)],
+    source: Annotated[OrgConnectors, Depends(get_connector_source)],
     cipher: Annotated[CredentialCipher | None, Depends(get_cipher)],
 ) -> ConnectionService:
     return ConnectionService(
         session,
         scope,
         clock,
-        connectors,
+        source.for_organization(scope.organization_id),
         cipher,
         dt.timedelta(seconds=settings.oauth_state_ttl_seconds),
     )

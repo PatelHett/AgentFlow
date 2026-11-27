@@ -3,6 +3,8 @@
 Security properties enforced here:
 - `state` is stored only as a SHA-256 hash, is single use, expires, and is bound to the user and
   organization that started the flow; the PKCE verifier is stored encrypted.
+- A connection is personal (ADR-033): only its owner (``connected_by_id``) may use it. Admins and
+  Owners may see that it exists and revoke it, never use it.
 - Tokens exist in plaintext only in memory. The database holds Fernet ciphertext, and nothing in
   this module logs, returns or raises a token.
 """
@@ -14,6 +16,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from agentflow_integrations import (
@@ -30,7 +33,7 @@ from agentflow_integrations import (
 )
 from agentflow_integrations.connector import Connector
 from agentflow_integrations.mail import MailConnector
-from app.models import IntegrationConnection
+from app.models import IntegrationConnection, User
 from app.models.enums import ConnectionStatus, IntegrationProvider
 from app.repositories.auth import OAuthStateRepository
 from app.repositories.errors import NotAMemberError
@@ -42,6 +45,7 @@ from app.services.authorization import Permission, require
 from app.services.errors import (
     ConnectionUnusableError,
     CredentialsUnreadableError,
+    GoogleAppNotConfiguredError,
     InsufficientGrantError,
     IntegrationNotConfiguredError,
     InvalidOAuthStateError,
@@ -69,8 +73,12 @@ def binding_cookie_name(state_hash: str) -> str:
     return f"af_oauth_{state_hash[:16]}"
 
 
-def to_response(row: IntegrationConnection) -> ConnectionResponse:
+def to_response(
+    row: IntegrationConnection, *, viewer_id: uuid.UUID, owner_email: str | None = None
+) -> ConnectionResponse:
     return ConnectionResponse(
+        mine=row.connected_by_id == viewer_id,
+        owner_email=owner_email,
         id=row.id,
         provider=row.provider,
         external_account_id=row.external_account_id,
@@ -89,7 +97,9 @@ def _connector_for(
     if provider not in {p.value for p in IntegrationProvider}:
         raise NotFoundError("provider")
     connector = connectors.get(provider)
-    if connector is None or cipher is None:
+    if connector is None:
+        raise GoogleAppNotConfiguredError(provider)  # ADR-033: an Admin has not set the app up
+    if cipher is None:
         raise IntegrationNotConfiguredError(provider)
     return connector, cipher
 
@@ -121,11 +131,13 @@ class ConnectionService:
         """Begin an authorization. `reauthorize` names an existing, live connection to refresh:
         that does not take a new integration slot, so the plan limit does not block it (the
         callback still enforces the limit if a different account is authorized)."""
-        require(self._scope, Permission.INTEGRATIONS_MANAGE)
+        require(self._scope, Permission.INTEGRATIONS_CONNECT)
         connector, cipher = _connector_for(self._connectors, self._cipher, provider)
         existing: IntegrationConnection | None = None
         if reauthorize is not None:
             existing = self._row(reauthorize)  # foreign or unknown ids are a 404
+            if existing.connected_by_id != self._scope.user_id:
+                raise NotFoundError("integration connection")  # only one's own can be refreshed
             if existing.provider != provider:
                 raise NotFoundError("integration connection")
         if existing is None or existing.status == ConnectionStatus.REVOKED.value:
@@ -152,17 +164,56 @@ class ConnectionService:
             state_hash=hash_token(state),
         )
 
-    def list_connections(self) -> list[ConnectionResponse]:
+    def _can_see_all(self) -> bool:
+        try:
+            require(self._scope, Permission.INTEGRATIONS_MANAGE)
+        except PermissionDeniedError:
+            return False
+        return True
+
+    def _present(self, rows: list[IntegrationConnection]) -> list[ConnectionResponse]:
+        """Owners' emails are shown to Admins and Owners only."""
+        emails: dict[uuid.UUID, str] = {}
+        if self._can_see_all() and rows:
+            ids = {row.connected_by_id for row in rows}
+            emails = {
+                user_id: email
+                for user_id, email in self._db.execute(
+                    select(User.id, User.email).where(User.id.in_(ids))
+                )
+            }
+        viewer = self._scope.user_id
+        return [
+            to_response(row, viewer_id=viewer, owner_email=emails.get(row.connected_by_id))
+            for row in rows
+        ]
+
+    def list_connections(self, *, mine_only: bool = False) -> list[ConnectionResponse]:
+        """The caller's own connections; Admins and Owners also see everyone's (never use them)."""
         require(self._scope, Permission.INTEGRATIONS_READ)
-        return [to_response(row) for row in self._repo.list()]
+        if mine_only or not self._can_see_all():
+            return self._present(list(self._repo.owned_by(self._scope.user_id)))
+        return self._present(list(self._repo.list(limit=1000)))
 
     def get(self, connection_id: uuid.UUID) -> ConnectionResponse:
         require(self._scope, Permission.INTEGRATIONS_READ)
-        return to_response(self._row(connection_id))
+        row = self._row(connection_id)
+        if row.connected_by_id != self._scope.user_id and not self._can_see_all():
+            raise NotFoundError("integration connection")  # someone else's: not even confirmed
+        return self._present([row])[0]
 
     def _row(self, connection_id: uuid.UUID) -> IntegrationConnection:
         row = self._repo.get(connection_id)  # scoped to the organization: foreign ids are None
         if row is None:
+            raise NotFoundError("integration connection")
+        return row
+
+    def _own_row(self, connection_id: uuid.UUID) -> IntegrationConnection:
+        """A connection the caller may USE: only the owner, whatever the role."""
+        row = self._row(connection_id)
+        if row.connected_by_id != self._scope.user_id:
+            if self._can_see_all():
+                raise PermissionDeniedError("only the owner of a connection may use it")
             raise NotFoundError("integration connection")
         return row
 
@@ -212,10 +263,10 @@ class ConnectionService:
     def _mail(
         self, connection_id: uuid.UUID
     ) -> tuple[IntegrationConnection, MailConnector, TokenSet]:
-        # Mailbox content is not "integration metadata": a Viewer must not read a mailbox an
-        # Admin connected.
-        require(self._scope, Permission.INTEGRATIONS_MAIL_READ)
-        row = self._row(connection_id)
+        # Mailbox content belongs to the person who connected it (ADR-033): nobody else may read
+        # it, not even an Admin or Owner.
+        require(self._scope, Permission.INTEGRATIONS_CONNECT)
+        row = self._own_row(connection_id)
         connector, _, tokens = self._open(row)
         if not isinstance(connector, MailConnector):
             raise ConnectorError(ErrorCode.INVALID_REQUEST, "connection is not a mail connection")
@@ -241,10 +292,10 @@ class ConnectionService:
 
     def check(self, connection_id: uuid.UUID) -> ConnectionResponse:
         """Probe the provider and record the outcome as the connection's status."""
-        require(self._scope, Permission.INTEGRATIONS_MANAGE)
-        row = self._row(connection_id)
+        require(self._scope, Permission.INTEGRATIONS_CONNECT)
+        row = self._own_row(connection_id)  # probing uses the credentials: owner only
         if row.status in (ConnectionStatus.EXPIRED.value, ConnectionStatus.REVOKED.value):
-            return to_response(row)  # needs a reconnect; nothing to probe
+            return self._present([row])[0]  # needs a reconnect; nothing to probe
         changes: dict[str, Any] = {"last_checked_at": self._clock()}
         try:
             connector, _, tokens = self._open(row)
@@ -253,7 +304,7 @@ class ConnectionService:
         except CredentialsUnreadableError:
             raise  # a configuration problem, not a provider verdict: tell the caller
         except ConnectionUnusableError:
-            return to_response(row)  # already recorded as expired
+            return self._present([row])[0]  # already recorded as expired
         except ConnectorError as exc:
             if not exc.retryable:  # a transient outage keeps the previous status
                 changes.update(
@@ -261,12 +312,19 @@ class ConnectionService:
                 )
         self._repo.update(row.id, **changes)
         self._db.commit()
-        return to_response(row)
+        return self._present([row])[0]
 
     def disconnect(self, connection_id: uuid.UUID) -> None:
         """Revoke the grant at the provider (best effort) and discard the stored credentials."""
-        require(self._scope, Permission.INTEGRATIONS_MANAGE)
         row = self._row(connection_id)
+        by_owner = row.connected_by_id == self._scope.user_id
+        if by_owner:
+            require(self._scope, Permission.INTEGRATIONS_CONNECT)
+        else:
+            try:
+                require(self._scope, Permission.INTEGRATIONS_MANAGE)  # an Admin may revoke any
+            except PermissionDeniedError:
+                raise NotFoundError("integration connection") from None
         connector = self._connectors.get(row.provider)
         if connector and self._cipher and row.encrypted_credentials:
             try:
@@ -287,7 +345,11 @@ class ConnectionService:
             "integration.disconnected",
             "integration_connection",
             resource_id=row.id,
-            details={"provider": row.provider},
+            details={
+                "provider": row.provider,
+                "owner_id": str(row.connected_by_id),
+                "revoked_by_admin": not by_owner,
+            },
         )
         self._db.commit()
 
@@ -299,12 +361,12 @@ class OAuthCallbackService:
         self,
         session: Session,
         clock: Clock,
-        connectors: ConnectorRegistry,
+        connectors_for: Callable[[uuid.UUID], ConnectorRegistry],
         cipher: CredentialCipher | None,
     ) -> None:
         self._db = session
         self._clock = clock
-        self._connectors = connectors
+        self._connectors_for = connectors_for  # the organization's Google app, then the server's
         self._cipher = cipher
 
     def complete(
@@ -317,7 +379,6 @@ class OAuthCallbackService:
         authenticated_user_id: uuid.UUID | None,
         browser_binding: str | None = None,
     ) -> ConnectionResponse:
-        connector, cipher = _connector_for(self._connectors, self._cipher, provider)
         now = self._clock()
         pending = OAuthStateRepository(self._db).consume(
             hash_token(state),
@@ -332,11 +393,14 @@ class OAuthCallbackService:
             raise InvalidOAuthStateError("state")
         if provider_error or not code:
             raise InvalidOAuthStateError("provider refused authorization")
+        connector, cipher = _connector_for(
+            self._connectors_for(pending.organization_id), self._cipher, provider
+        )
         try:
             scope = IdentityRepository(self._db).open_scope(
                 pending.user_id, pending.organization_id
             )
-            require(scope, Permission.INTEGRATIONS_MANAGE)
+            require(scope, Permission.INTEGRATIONS_CONNECT)
         except (NotAMemberError, PermissionDeniedError) as exc:
             raise InvalidOAuthStateError("user may no longer connect") from exc
         try:
@@ -354,7 +418,7 @@ class OAuthCallbackService:
 
         sealed = cipher.seal(account.tokens)
         repo = IntegrationConnectionRepository(self._db, scope)
-        row = repo.find_account(provider, account.external_account_id)
+        row = repo.find_account(provider, account.external_account_id, scope.user_id)
         fields = {
             "status": ConnectionStatus.ACTIVE.value,
             "scopes": list(account.tokens.scopes),
@@ -381,4 +445,4 @@ class OAuthCallbackService:
             details={"provider": provider},
         )
         self._db.commit()
-        return to_response(row)
+        return to_response(row, viewer_id=scope.user_id)

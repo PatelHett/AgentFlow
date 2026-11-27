@@ -50,9 +50,9 @@ def callback(client: TestClient, state: str, code: str = "good-code", **extra: s
     return client.get("/integrations/gmail/callback", params=params)
 
 
-def connect(client: TestClient, org: Org) -> dict[str, str]:
-    """Run the whole flow and return the created connection."""
-    _, state = start_connect(client, org)
+def connect(client: TestClient, org: Org, role: str = "admin") -> dict[str, str]:
+    """Run the whole flow as `role` (a connection is personal: that person owns it)."""
+    _, state = start_connect(client, org, role)
     response = callback(client, state)
     assert response.status_code == 200, response.text
     body: dict[str, str] = response.json()
