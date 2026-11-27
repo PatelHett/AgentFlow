@@ -24,6 +24,13 @@ describe("draftProblems", () => {
     expect(draftProblems(newSettings("Triage"))).toEqual([]);
   });
 
+  it("treats a null Step token budget (what the API sends for unset) as not set", () => {
+    const settings = newSettings("Triage");
+    const fromApi = { ...settings, limits: { ...settings.limits, max_tokens: null } };
+
+    expect(draftProblems(fromApi as unknown as typeof settings)).toEqual([]);
+  });
+
   it.each([
     ["an empty name", { name: "" }],
     ["a name over 200 characters", { name: "x".repeat(201) }],
