@@ -192,7 +192,11 @@ class InMemoryConnectionResolver:
         acting_user_id: uuid.UUID | None = None,
     ) -> ResolvedConnection:
         found = self._connections.get((organization_id, connection_id))
-        acting = self._acting.get(execution_id, acting_user_id or self._default_acting)
+        acting = (
+            self._acting.get(execution_id, acting_user_id or self._default_acting)
+            if execution_id is not None
+            else acting_user_id
+        )
         owner = self._owners.get((organization_id, connection_id))
         if (
             found is None

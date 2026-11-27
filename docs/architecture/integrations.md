@@ -1,5 +1,7 @@
 # External integrations (ADR-013)
 
+> **ADR-033 changes who owns and uses a connection.** A connection is personal: each person connects their own Gmail, only they can use it, and an organization-level Google app (configured in the web app) replaces per-server credentials. See the last section and [ADR-033](../adr/ADR-033-self-service-mailbox-connections.md). The sections below describe the ADR-013 mechanics, which still apply to the flow itself.
+
 A reusable connector framework (`packages/integrations`, import name `agentflow_integrations`) plus the API that connects, stores and monitors accounts. Gmail is the first connector and is **read-only**. The package never imports `app` or `worker` (enforced by import-linter).
 
 ## Layout
@@ -64,14 +66,14 @@ sequenceDiagram
 
 ## API
 
-| Method and path                                             | Role           | Purpose                                    |
-| ----------------------------------------------------------- | -------------- | ------------------------------------------ |
-| `POST /organizations/{org}/integrations/{provider}/connect` | Admin, Owner   | Returns `{authorization_url}`, sets cookie |
-| `GET /integrations/{provider}/callback`                     | state + cookie | Completes the flow, returns the connection |
-| `GET /organizations/{org}/integrations`                     | any member     | List connections                           |
-| `GET /organizations/{org}/integrations/{id}`                | any member     | Connection status                          |
-| `POST /organizations/{org}/integrations/{id}/check`         | Admin, Owner   | Probe the provider and update status       |
-| `DELETE /organizations/{org}/integrations/{id}`             | Admin, Owner   | Revoke and disconnect                      |
+| Method and path                                             | Role                                   | Purpose                                    |
+| ----------------------------------------------------------- | -------------------------------------- | ------------------------------------------ |
+| `POST /organizations/{org}/integrations/{provider}/connect` | Editor and up (ADR-033)                | Returns `{authorization_url}`, sets cookie |
+| `GET /integrations/{provider}/callback`                     | state + cookie                         | Completes the flow, returns the connection |
+| `GET /organizations/{org}/integrations`                     | any member                             | Own connections; Admin and Owner see all   |
+| `GET /organizations/{org}/integrations/{id}`                | any member                             | Connection status                          |
+| `POST /organizations/{org}/integrations/{id}/check`         | the owner only (ADR-033)               | Probe the provider and update status       |
+| `DELETE /organizations/{org}/integrations/{id}`             | the owner, or Admin and Owner (revoke) | Revoke and disconnect                      |
 
 A connection id from another organization, or an organization the caller is not a member of, is `404`. A server without Google credentials or encryption keys answers `503` to connect. There is deliberately **no HTTP route that returns email content**: reading mail is a service/connector call for later ADRs (tool registry, execution). That call needs the separate `integrations:mail_read` permission (Admin, Owner only), so a Viewer or Editor can see that a mailbox is connected but never read it.
 
@@ -112,3 +114,45 @@ See the known limitations in [ADR-013](../adr/ADR-013-external-integrations.md).
 ## `list_recent` (ADR-019)
 
 `MailConnector.list_recent(tokens, limit, unread_only)` lists the newest inbox messages, read or unread (Gmail: `labelIds=INBOX`, plus `q=is:unread` when `unread_only`). It is read-only like `list_unread` and `get_message`; the connector still exposes no send, label, archive or delete. The mock connector sorts newest first.
+
+## Personal connections and the organization Google app (ADR-033)
+
+### Ownership
+
+A connection belongs to the person who connected it (`connected_by_id`). Only that person's executions may use it:
+
+| Execution              | Acting user (read by the worker from trusted rows) |
+| ---------------------- | -------------------------------------------------- |
+| Manual run, Playground | the person who started it                          |
+| Scheduled run          | the schedule's creator                             |
+| Webhook run            | the webhook's creator                              |
+
+The worker (`PostgresConnectionResolver`) resolves a connection only if its owner is the acting user and still a member of the organization, the connection is `active`, and it belongs to the execution's organization. Otherwise the call fails as "connection not available". Validation (the API `validate` endpoint and the worker's re-validation before a run) lists only the acting person's own connections, so someone else's id is reported as `MISSING_CREDENTIALS`. Admins and Owners can list every connection (with the owner) and revoke it; they cannot check it, read mail through it or run a workflow with it.
+
+### Organization Google app
+
+An Owner or Admin opens **Settings: Google app** (`/settings/google-app`) and enters the client ID, the client secret (write-only, stored encrypted, never shown again) and the **public base URL** (the address people open the web app at). The redirect URI is derived and shown for copying:
+
+```text
+<public base URL>/api/integrations/gmail/callback
+```
+
+The browser goes to Google and returns to that web-app route, which hands the code to the API and redirects to `/settings/connections?connected=gmail` (or `?error=<code>`). Members connect on `/settings/connections`; until the app is configured the **Connect Gmail** button is disabled with an explanation and the API answers `503`. `AGENTFLOW_GOOGLE_CLIENT_ID`, `AGENTFLOW_GOOGLE_CLIENT_SECRET` and `AGENTFLOW_GOOGLE_REDIRECT_URI` remain an optional fallback for a server with one organization; the organization's saved app wins when both exist. Set `PUBLIC_ORIGIN` on the web app to the same public base URL so the callback redirect and the CSRF check use it.
+
+### Google Console steps (Internal Workspace app)
+
+Do this once, as a Workspace admin or project owner. Nothing here was exercised against Google by the automated tests.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) create or pick a project **inside your Workspace organization** and enable the **Gmail API** (APIs and Services > Library).
+2. **Google Auth platform > Branding / Audience** (older UI: OAuth consent screen): set the **User type to Internal**. Internal apps are available only to users of your Workspace organization and need **no Google verification and no security assessment**, even for the restricted Gmail scope. Fill in the app name and a support email.
+3. **Data access** (older UI: Scopes): add exactly one scope, `https://www.googleapis.com/auth/gmail.readonly`. AgentFlow is read-only and never requests a send scope.
+4. **Clients > Create client**: application type **Web application**. Under **Authorized redirect URIs** add the redirect URI shown on the AgentFlow Google app screen, exactly as shown (scheme, host, port and path must match). No JavaScript origins are needed.
+5. Copy the client ID and client secret into the AgentFlow Google app screen with your public base URL and save.
+6. Ask one person to open **Settings: Gmail connections**, click **Connect Gmail** and approve read-only access; their account appears as Active.
+7. If a Workspace admin restricts third-party app access (Admin console > Security > API controls), mark this client as **Trusted** so Internal users can consent.
+
+Changing the client ID or secret later invalidates the refresh tokens issued to the old client: members reconnect once. An Internal app's refresh tokens do not expire after 7 days (that limit applies to External apps in Testing mode).
+
+### Not covered
+
+No real Google call is made in tests; see the known limitations in ADR-033.

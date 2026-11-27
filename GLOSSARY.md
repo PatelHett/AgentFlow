@@ -109,11 +109,23 @@ An organization's permission to use a Tool.
 _Avoid_: Entitlement, license
 
 **Connection**:
-An organization's authorized link to an external account, such as a Mailbox.
+An authorized link to an external account, such as a Mailbox. A Gmail Connection is a Personal Connection.
 _Avoid_: Integration account, credential
 
+**Personal Connection**:
+A Connection that belongs to the one person who connected it. Only that person's Executions can use it: the owner of a manual run, the creator of a Schedule or the creator of a Webhook. Admins and Owners can see that it exists and revoke it, never use or read it.
+_Avoid_: Shared connection, team connection, Admin connection
+
+**Acting User**:
+The one person an Execution runs as, for deciding which Personal Connection it may use. A manual or Playground run: whoever started it. A scheduled run: the Schedule's creator. A Webhook run: the Webhook's creator.
+_Avoid_: Run-as user, service account
+
+**Google App**:
+The one Google OAuth client (client ID, secret, public base URL) an Owner or Admin configures for the organization, so every member can connect their own Gmail. Its secret is write-only.
+_Avoid_: Google credentials, Gmail integration
+
 **Mailbox**:
-A connected email account that Messages are read from.
+A connected email account that Messages are read from. It is always someone's Personal Connection.
 _Avoid_: Inbox account
 
 **Message**:

@@ -38,6 +38,7 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [030](ADR-030-workflow-export-and-import.md) | Workflow export and import | 7 – Agent Platform | Medium | Implemented (pending approval) |
 | [031](ADR-031-untrusted-content-policy.md) | Untrusted-content policy | 7 – Agent Platform | Critical | Implemented (pending approval) |
 | [032](ADR-032-execution-timeline-and-inspector.md) | Execution timeline and inspector | 7 – Agent Platform | High | Implemented (pending approval) |
+| [033](ADR-033-self-service-mailbox-connections.md) | Self-service mailbox connections | 7 – Agent Platform | High | Implemented (pending approval) |
 
 ## Per-ADR workflow
 
@@ -54,13 +55,15 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 
 See [TEMPLATE.md](TEMPLATE.md).
 
-## Build order for ADR-019 to ADR-032
+## Build order for ADR-019 to ADR-033
 
 1. ADR-019 and ADR-020.
 2. ADR-021, ADR-022, ADR-023 and ADR-031.
 3. ADR-024 together with ADR-032.
 4. ADR-025, ADR-026 and ADR-027.
 5. ADR-028, ADR-029 and ADR-030. ADR-029 (Templates) reuses the Bundle format of ADR-030, so the Bundle schema of ADR-030 must be built before ADR-029 inside this group; this does not change the approved group sequence.
+
+ADR-033 (self-service mailbox connections) follows ADR-013, ADR-019 and ADR-028 and changes how a Connection is owned and used.
 
 ADR-014 (approvals) and ADR-018 (Docker-only production setup) precede or accompany these ADRs.
 

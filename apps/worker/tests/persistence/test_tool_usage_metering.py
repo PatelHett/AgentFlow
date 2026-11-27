@@ -12,13 +12,13 @@ from typing import Any
 import pytest
 from execution_support import edge, graph, node, trigger
 from persistence.test_execution_persistence import Seeded  # noqa: F401
-from persistence.test_tool_persistence import World
 from pg_fixtures import engine, store, throwaway_database  # noqa: F401
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
+from tool_world import World
 
 from agentflow_execution import ExecutionResult, start_execution, workflow_id_for
 from agentflow_execution.quota import TOKENS
