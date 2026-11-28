@@ -37,7 +37,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 function call(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   segments: string[],
   {
     search = "",
@@ -125,8 +125,8 @@ describe("backend proxy: which requests reach the API", () => {
     expect(upstreamCalls).toHaveLength(0);
   });
 
-  it("exports only GET, POST, PATCH and DELETE", () => {
-    expect(Object.keys(route).sort()).toEqual(["DELETE", "GET", "PATCH", "POST"]);
+  it("exports only GET, POST, PUT, PATCH and DELETE", () => {
+    expect(Object.keys(route).sort()).toEqual(["DELETE", "GET", "PATCH", "POST", "PUT"]);
   });
 });
 

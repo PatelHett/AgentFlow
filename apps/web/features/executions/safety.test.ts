@@ -18,7 +18,7 @@ function sources(dir: string): string[] {
 
 const files = [
   ...sources(path.join(root, "features/executions")),
-  ...sources(path.join(root, "app/executions")),
+  ...sources(path.join(root, "app/(app)/executions")),
   ...sources(path.join(root, "app/api/stream")),
 ];
 

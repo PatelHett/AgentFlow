@@ -109,59 +109,96 @@ export function ConnectionsScreen({
   const notConfigured = app !== null && !app.configured;
   const connectDisabled = connecting || notConfigured || !canConnect;
 
+  const banner = "rounded-lg border p-3 text-sm";
+  const connectButton = (
+    <Button
+      disabled={connectDisabled}
+      onClick={() => {
+        void connect();
+      }}
+    >
+      Connect Gmail
+    </Button>
+  );
+
   return (
     <section className="space-y-6">
-      <p className="text-sm text-muted-foreground">
-        Connect your own Gmail so your workflows can read your mail. A connection is personal: only
-        you can use it, and your workflows, schedules and webhooks use it as you. Nobody else, not
-        even an Admin, can read your mailbox. Access is read-only: AgentFlow never sends mail.
-      </p>
+      <ul className="grid gap-3 text-sm sm:grid-cols-3">
+        {[
+          ["Personal", "Only you can use your connection. Nobody else, not even an Admin."],
+          ["Runs as you", "Your workflows, schedules and webhooks use your mailbox."],
+          ["Read-only", "AgentFlow reads mail and never sends it."],
+        ].map(([title, text]) => (
+          <li key={title} className="rounded-lg border bg-muted/40 p-3">
+            <p className="font-medium">{title}</p>
+            <p className="mt-0.5 text-muted-foreground">{text}</p>
+          </li>
+        ))}
+      </ul>
 
       {connected && (
-        <p role="status" className="rounded-md border border-green-600/40 p-3 text-sm">
+        <p role="status" className={`${banner} border-green-600/40 bg-green-600/10`}>
           Gmail connected.
         </p>
       )}
-      {redirectError && (
-        <p role="alert" className="text-sm text-destructive">
-          {CONNECT_ERRORS[redirectError] ?? "The connection could not be completed. Try again."}
-        </p>
-      )}
-      {loadError && (
-        <p role="alert" className="text-sm text-destructive">
-          {loadError}
-        </p>
-      )}
-      {actionError && (
-        <p role="alert" className="text-sm text-destructive">
-          {actionError}
-        </p>
-      )}
+      {[
+        redirectError
+          ? (CONNECT_ERRORS[redirectError] ?? "The connection could not be completed. Try again.")
+          : "",
+        loadError,
+        actionError,
+      ]
+        .filter(Boolean)
+        .map((message) => (
+          <p
+            key={message}
+            role="alert"
+            className={`${banner} border-destructive/40 bg-destructive/10 text-destructive`}
+          >
+            {message}
+          </p>
+        ))}
 
-      <div className="space-y-3">
-        <h2 className="text-lg font-medium">My connections</h2>
+      <div className="rounded-lg border bg-card shadow-sm">
+        <div className="flex items-center justify-between gap-3 border-b p-4">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">My connections</h2>
+            <p className="text-sm text-muted-foreground">
+              Mailboxes your workflows can read as you.
+            </p>
+          </div>
+          {mine !== null && mine.length > 0 && connectButton}
+        </div>
+
         {mine !== null && (
-          <ul aria-label="My connections" className="divide-y rounded-md border">
+          <ul aria-label="My connections" className="divide-y">
             {mine.length === 0 && (
-              <li className="p-3 text-sm text-muted-foreground">
-                You have not connected a mailbox yet.
+              <li className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+                <p className="text-sm text-muted-foreground">
+                  You have not connected a mailbox yet.
+                </p>
+                {connectButton}
               </li>
             )}
             {mine.map((connection) => (
               <li
                 key={connection.id}
                 aria-label={connection.external_account_id}
-                className="space-y-2 p-3"
+                className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
               >
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="font-medium">{connection.external_account_id}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {STATUS_LABELS[connection.status]}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
+                <span
+                  aria-hidden="true"
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-sm font-semibold uppercase"
+                >
+                  {connection.external_account_id.charAt(0)}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{connection.external_account_id}</p>
+                  <p className="text-xs text-muted-foreground">
                     Connected {formatDate(connection.created_at)}
-                  </span>
+                  </p>
                 </div>
+                <StatusBadge status={connection.status} />
                 <div className="flex flex-wrap gap-2">
                   {connection.status !== "active" && (
                     <Button
@@ -213,78 +250,95 @@ export function ConnectionsScreen({
           </ul>
         )}
 
-        <Button
-          disabled={connectDisabled}
-          onClick={() => {
-            void connect();
-          }}
-        >
-          Connect Gmail
-        </Button>
-        {notConfigured && (
-          <p role="note" className="text-sm text-muted-foreground">
-            {canManage
-              ? "Gmail cannot be connected until the Google app is configured. Set it up under Settings: Google app."
-              : "Gmail cannot be connected yet: an Admin must configure the organization's Google app first."}
-          </p>
-        )}
-        {!canConnect && (
-          <p className="text-sm text-muted-foreground">
-            Viewers cannot connect a mailbox. Ask an Admin for the Editor role.
-          </p>
+        {(notConfigured || !canConnect) && (
+          <div className="space-y-1 border-t bg-muted/40 p-4 text-sm text-muted-foreground">
+            {notConfigured && (
+              <p role="note">
+                {canManage
+                  ? "Gmail cannot be connected until the Google app is configured. Set it up under Settings: Google app."
+                  : "Gmail cannot be connected yet: an Admin must configure the organization's Google app first."}
+              </p>
+            )}
+            {!canConnect && (
+              <p>Viewers cannot connect a mailbox. Ask an Admin for the Editor role.</p>
+            )}
+          </div>
         )}
       </div>
 
       {canManage && everyone !== null && (
-        <div className="space-y-3">
-          <h2 className="text-lg font-medium">All connections</h2>
-          <p className="text-sm text-muted-foreground">
-            You can see that a connection exists and revoke it. You cannot use or read it.
-          </p>
-          <table aria-label="All connections" className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b text-xs uppercase text-muted-foreground">
-                <th className="py-2 pr-3 font-medium">Person</th>
-                <th className="py-2 pr-3 font-medium">Account</th>
-                <th className="py-2 pr-3 font-medium">Status</th>
-                <th className="py-2 font-medium">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {everyone.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="py-3 text-muted-foreground">
-                    No one has connected a mailbox yet.
-                  </td>
+        <div className="rounded-lg border bg-card shadow-sm">
+          <div className="border-b p-4">
+            <h2 className="text-lg font-semibold tracking-tight">All connections</h2>
+            <p className="text-sm text-muted-foreground">
+              You can see that a connection exists and revoke it. You cannot use or read it.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table aria-label="All connections" className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="px-4 py-2.5 font-medium">Person</th>
+                  <th className="px-4 py-2.5 font-medium">Account</th>
+                  <th className="px-4 py-2.5 font-medium">Status</th>
+                  <th className="px-4 py-2.5 font-medium">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
-              )}
-              {everyone.map((connection) => (
-                <tr key={connection.id} className="border-b">
-                  <td className="py-2 pr-3">{connection.owner_email ?? "You"}</td>
-                  <td className="py-2 pr-3">{connection.external_account_id}</td>
-                  <td className="py-2 pr-3">{STATUS_LABELS[connection.status]}</td>
-                  <td className="py-2 text-right">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={`Revoke ${connection.external_account_id} of ${
-                        connection.owner_email ?? "you"
-                      }`}
-                      onClick={() => {
-                        void disconnect(connection);
-                      }}
-                    >
-                      Revoke
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {everyone.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">
+                      No one has connected a mailbox yet.
+                    </td>
+                  </tr>
+                )}
+                {everyone.map((connection) => (
+                  <tr key={connection.id} className="border-b last:border-0 hover:bg-accent/50">
+                    <td className="px-4 py-3">{connection.owner_email ?? "You"}</td>
+                    <td className="px-4 py-3">{connection.external_account_id}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={connection.status} />
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Revoke ${connection.external_account_id} of ${
+                          connection.owner_email ?? "you"
+                        }`}
+                        onClick={() => {
+                          void disconnect(connection);
+                        }}
+                      >
+                        Revoke
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </section>
+  );
+}
+
+const BADGE_STYLES: Record<Connection["status"], string> = {
+  active: "border-green-600/40 bg-green-600/10 text-green-800",
+  expired: "border-amber-600/40 bg-amber-600/10 text-amber-800",
+  revoked: "border-border bg-muted text-muted-foreground",
+  error: "border-destructive/40 bg-destructive/10 text-destructive",
+};
+
+function StatusBadge({ status }: { status: Connection["status"] }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${BADGE_STYLES[status]}`}
+    >
+      {STATUS_LABELS[status]}
+    </span>
   );
 }

@@ -52,7 +52,7 @@ export default function AgentsPage() {
   };
 
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-6">
+    <main className="mx-auto max-w-3xl space-y-6 p-8">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Agents</h1>
         <Link href="/workflows" className="text-sm text-muted-foreground hover:underline">

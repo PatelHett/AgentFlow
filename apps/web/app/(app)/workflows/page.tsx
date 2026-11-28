@@ -14,7 +14,6 @@ import {
   createWorkflow,
   getMe,
   listWorkflows,
-  logout,
   type WorkflowSummary,
 } from "@/lib/apiClient";
 
@@ -54,52 +53,10 @@ export default function WorkflowsPage() {
     }
   };
 
-  const signOut = async () => {
-    await logout();
-    router.replace("/login");
-  };
-
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-6">
+    <main className="mx-auto max-w-3xl space-y-6 p-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Workflows</h1>
-        <nav className="flex gap-4 text-sm">
-          <Link href="/agents" className="text-muted-foreground hover:underline">
-            Agents
-          </Link>
-          <Link href="/templates" className="text-muted-foreground hover:underline">
-            Templates
-          </Link>
-          <Link href="/import" className="text-muted-foreground hover:underline">
-            Import
-          </Link>
-          <Link href="/settings/llm-providers" className="underline">
-            Settings: LLM providers
-          </Link>
-          <Link href="/settings/connections" className="underline">
-            Settings: Gmail connections
-          </Link>
-          <Link href="/settings/google-app" className="underline">
-            Settings: Google app
-          </Link>
-          <Link href="/settings/memory" className="underline">
-            Settings: Memory
-          </Link>
-          {organizationId && (
-            <Link href={`/executions/${organizationId}`} className="underline">
-              Execution history
-            </Link>
-          )}
-        </nav>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            void signOut();
-          }}
-        >
-          Sign out
-        </Button>
+        <h1 className="text-2xl font-semibold tracking-tight">Workflows</h1>
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
@@ -125,7 +82,7 @@ export default function WorkflowsPage() {
         <Button type="submit">Create workflow</Button>
       </form>
       {workflows !== null && (
-        <ul aria-label="Workflows" className="divide-y rounded-md border">
+        <ul aria-label="Workflows" className="divide-y rounded-lg border bg-card shadow-sm">
           {workflows.length === 0 && (
             <li className="p-3 text-sm text-muted-foreground">No workflows yet.</li>
           )}

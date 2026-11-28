@@ -1,15 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 
 import { ApiError, getMe, type Membership } from "@/lib/apiClient";
-import { ConnectionsScreen } from "@/features/connections/ConnectionsScreen";
+import { GoogleAppScreen } from "@/features/connections/GoogleAppScreen";
 
-function ConnectionsPage() {
+export default function GoogleAppPage() {
   const router = useRouter();
-  const params = useSearchParams();
   const [membership, setMembership] = useState<Membership | null>(null);
   const [error, setError] = useState("");
 
@@ -26,17 +25,14 @@ function ConnectionsPage() {
     })();
   }, [router]);
 
-  const isAdmin = membership?.role === "admin" || membership?.role === "owner";
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-6">
+    <main className="mx-auto max-w-3xl space-y-6 p-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Gmail connections</h1>
+        <h1 className="text-2xl font-semibold">Google app</h1>
         <nav className="flex gap-4 text-sm">
-          {isAdmin && (
-            <Link href="/settings/google-app" className="underline">
-              Settings: Google app
-            </Link>
-          )}
+          <Link href="/settings/connections" className="underline">
+            Gmail connections
+          </Link>
           <Link href="/workflows" className="underline">
             Back to workflows
           </Link>
@@ -48,21 +44,12 @@ function ConnectionsPage() {
         </p>
       )}
       {membership && (
-        <ConnectionsScreen
+        <GoogleAppScreen
           organizationId={membership.organization_id}
           role={membership.role}
-          connected={params.get("connected")}
-          error={params.get("error")}
+          defaultOrigin={typeof window === "undefined" ? "" : window.location.origin}
         />
       )}
     </main>
-  );
-}
-
-export default function Page() {
-  return (
-    <Suspense>
-      <ConnectionsPage />
-    </Suspense>
   );
 }

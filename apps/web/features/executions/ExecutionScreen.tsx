@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError, getExecutionDetail, listWorkflowNames, openStream } from "./api";
 import { Inspector } from "./components/Inspector";
 import { formatDateTime, formatDuration, formatTime } from "./components/format";
+import { RunReport } from "./components/RunReport";
 import { StatusLabel } from "./components/StatusLabel";
 import { Timeline, type TimelineHandle } from "./components/Timeline";
 import { statusCounts, ThrottledAnnouncer } from "./model/announce";
@@ -259,7 +260,10 @@ export function ExecutionScreen({
         </Link>
       </div>
 
-      <section aria-label="Execution summary" className="space-y-2 rounded-md border p-3">
+      <section
+        aria-label="Execution summary"
+        className="space-y-2 rounded-lg border bg-card p-4 shadow-sm"
+      >
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-semibold">Execution</h1>
           <StatusLabel status={execution.status} raw={execution.rawStatus} />
@@ -368,6 +372,9 @@ export function ExecutionScreen({
         </p>
       )}
 
+      <RunReport organizationId={organizationId} executionId={executionId} steps={steps} />
+
+      <h2 className="pt-2 text-lg font-semibold tracking-tight">Timeline</h2>
       <div
         className={`grid gap-4 ${openNode !== null ? "lg:grid-cols-[minmax(0,1fr)_28rem]" : ""}`}
       >

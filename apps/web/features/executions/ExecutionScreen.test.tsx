@@ -36,6 +36,7 @@ beforeEach(() => {
     new Map([["33333333-3333-4333-8333-333333333333", "Nightly sync"]]),
   );
   api.listLogs.mockResolvedValue({ items: [], next_cursor: null });
+  api.getStepDetail.mockReturnValue(new Promise(() => undefined));
 });
 
 const renderScreen = (executionId = EXECUTION_ID, organizationId = ORG_ID) =>
@@ -126,6 +127,27 @@ describe("ExecutionScreen: past Executions", () => {
       within(screen.getByRole("row", { name: /odd/ })).getByText("Unknown"),
     ).toBeInTheDocument();
     expect(api.openStream).not.toHaveBeenCalled();
+  });
+
+  it("the Run report shows each Step's output and Tool calls without opening the inspector", async () => {
+    api.getExecutionDetail.mockResolvedValue(finished);
+    api.getStepDetail.mockImplementation((_o: string, _e: string, id: string) => {
+      const step = finished.steps.find((s) => s.id === id);
+      return Promise.resolve(
+        parseStepDetail({
+          ...step,
+          status: step?.rawStatus,
+          input: { q: 1 },
+          output: { text: "five headlines here" },
+          tool_calls: [{ name: "web.search", arguments: { query: "x" }, result: { n: 1 } }],
+        }),
+      );
+    });
+    renderScreen();
+
+    const report = await screen.findByRole("region", { name: "Run report" });
+    expect((await within(report).findAllByText(/five headlines here/)).length).toBeGreaterThan(0);
+    expect((await within(report).findAllByText("web.search")).length).toBeGreaterThan(0);
   });
 
   it("shows the playground badge from the record, and only then", async () => {

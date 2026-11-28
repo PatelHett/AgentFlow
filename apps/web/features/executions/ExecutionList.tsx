@@ -76,15 +76,15 @@ export function ExecutionList({ organizationId }: { organizationId: string }) {
   const workflowOptions = [...names.entries()];
 
   return (
-    <main className="mx-auto max-w-6xl space-y-4 p-6">
+    <main className="mx-auto max-w-6xl space-y-5 p-8">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Executions</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Executions</h1>
         <Link href="/workflows" className="text-sm underline">
           Workflows
         </Link>
       </div>
 
-      <div className="flex flex-wrap items-end gap-4">
+      <div className="flex flex-wrap items-end gap-4 rounded-lg border bg-muted/40 p-3">
         <label className="space-y-1 text-sm">
           <span className="block text-muted-foreground">Status</span>
           <select
@@ -93,7 +93,7 @@ export function ExecutionList({ organizationId }: { organizationId: string }) {
               setState("loading");
               setFilters({ ...filters, status: event.target.value });
             }}
-            className="rounded border bg-background px-2 py-1"
+            className="select-field"
           >
             <option value="">All</option>
             {EXECUTION_STATUSES.map((s) => (
@@ -111,7 +111,7 @@ export function ExecutionList({ organizationId }: { organizationId: string }) {
               setState("loading");
               setFilters({ ...filters, workflowId: event.target.value });
             }}
-            className="rounded border bg-background px-2 py-1"
+            className="select-field"
           >
             <option value="">All</option>
             {workflowOptions.map(([id, name]) => (
@@ -125,7 +125,7 @@ export function ExecutionList({ organizationId }: { organizationId: string }) {
 
       {state === "ready" && items.length === 0 ? (
         filtered ? (
-          <div className="space-y-2 rounded-md border p-4 text-sm">
+          <div className="space-y-2 rounded-lg border bg-card p-5 text-sm shadow-sm">
             <p>No Executions match these filters</p>
             <Button
               variant="outline"
@@ -139,7 +139,7 @@ export function ExecutionList({ organizationId }: { organizationId: string }) {
             </Button>
           </div>
         ) : (
-          <div className="rounded-md border p-4 text-sm">
+          <div className="rounded-lg border bg-card p-5 text-sm shadow-sm">
             <p>No Executions yet</p>
             <p className="text-muted-foreground">
               Executions appear here once a workflow runs. Start from your{" "}
@@ -152,59 +152,61 @@ export function ExecutionList({ organizationId }: { organizationId: string }) {
         )
       ) : (
         (items.length > 0 || state === "error") && (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-1.5 pr-3 font-medium">Status</th>
-                <th className="pr-3 font-medium">Workflow</th>
-                <th className="pr-3 font-medium">Version</th>
-                <th className="pr-3 font-medium">Trigger</th>
-                <th className="pr-3 font-medium">Started</th>
-                <th className="pr-3 font-medium">Duration</th>
-                <th className="pr-3 font-medium">Tokens</th>
-                <th>
-                  <span className="sr-only">Open</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((e) => (
-                <tr key={e.id} className="border-b">
-                  <td className="py-1.5 pr-3">
-                    <StatusLabel status={e.status} raw={e.rawStatus} />
-                  </td>
-                  <td className="pr-3">
-                    {names.has(e.workflow_id)
-                      ? escapeText(names.get(e.workflow_id) ?? "")
-                      : e.workflow_id.slice(0, 8)}
-                  </td>
-                  <td className="pr-3 font-mono">{e.workflow_version_id.slice(0, 8)}</td>
-                  <td className="pr-3">
-                    <span>{escapeText(e.trigger_type)}</span>
-                    {e.playground && (
-                      <span className="ml-2 rounded-full border border-violet-600 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
-                        playground
-                      </span>
-                    )}
-                  </td>
-                  <td className="pr-3">{formatDateTime(e.started_at ?? e.created_at)}</td>
-                  <td className="pr-3">
-                    {e.duration_ms === null ? "" : formatDuration(e.duration_ms)}
-                  </td>
-                  <td className="pr-3">{e.usage === null ? "" : String(e.usage.total_tokens)}</td>
-                  <td>
-                    <Link
-                      href={`/executions/${organizationId}/${e.id}`}
-                      aria-label={`Open Execution ${e.id.slice(0, 8)}`}
-                      className="underline"
-                    >
-                      Open
-                    </Link>
-                  </td>
+          <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="px-3 py-2.5 font-medium">Status</th>
+                  <th className="px-3 py-2.5 font-medium">Workflow</th>
+                  <th className="px-3 py-2.5 font-medium">Version</th>
+                  <th className="px-3 py-2.5 font-medium">Trigger</th>
+                  <th className="px-3 py-2.5 font-medium">Started</th>
+                  <th className="px-3 py-2.5 font-medium">Duration</th>
+                  <th className="px-3 py-2.5 font-medium">Tokens</th>
+                  <th>
+                    <span className="sr-only">Open</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {items.map((e) => (
+                  <tr key={e.id} className="border-b last:border-0 hover:bg-accent/50">
+                    <td className="px-3 py-3">
+                      <StatusLabel status={e.status} raw={e.rawStatus} />
+                    </td>
+                    <td className="px-3">
+                      {names.has(e.workflow_id)
+                        ? escapeText(names.get(e.workflow_id) ?? "")
+                        : e.workflow_id.slice(0, 8)}
+                    </td>
+                    <td className="px-3 font-mono text-xs">{e.workflow_version_id.slice(0, 8)}</td>
+                    <td className="px-3">
+                      <span>{escapeText(e.trigger_type)}</span>
+                      {e.playground && (
+                        <span className="ml-2 rounded-full border border-violet-600 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
+                          playground
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3">{formatDateTime(e.started_at ?? e.created_at)}</td>
+                    <td className="px-3">
+                      {e.duration_ms === null ? "" : formatDuration(e.duration_ms)}
+                    </td>
+                    <td className="px-3">{e.usage === null ? "" : String(e.usage.total_tokens)}</td>
+                    <td className="px-3 text-right">
+                      <Link
+                        href={`/executions/${organizationId}/${e.id}`}
+                        aria-label={`Open Execution ${e.id.slice(0, 8)}`}
+                        className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-accent"
+                      >
+                        Open
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )
       )}
 

@@ -57,7 +57,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function ToolCallItem({ call }: { call: ToolCall }) {
+export function ToolCallItem({ call }: { call: ToolCall }) {
   return (
     <li className="space-y-1.5 rounded-md border p-2 text-sm">
       {call.would_have_called ? (

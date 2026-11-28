@@ -16,7 +16,7 @@ import {
   updateNodeConfig,
   type EditorState,
 } from "./editorState";
-import { loadWorkflowGraph, serializeWorkflow } from "./serialization";
+import { describeErrors, loadWorkflowGraph, serializeWorkflow } from "./serialization";
 
 const FIXTURES = path.resolve(
   import.meta.dirname,
@@ -128,5 +128,23 @@ describe("auto-layout", () => {
     expect(xs[0]).toBeLessThan(xs[1] ?? 0);
     expect(xs[1]).toBeLessThan(xs[2] ?? 0);
     expect(undo(laid).document.graph.nodes.map((n) => n.metadata.position.x)).toEqual([0, 0, 0]);
+  });
+});
+
+describe("describeErrors", () => {
+  const nodes = [
+    { id: "manual_1", metadata: { label: "Manual trigger" } },
+    { id: "tool_1", metadata: { label: "Read mail" } },
+  ];
+  it("names the node and the field in plain words", () => {
+    expect(describeErrors(['/nodes/1/config/tool must match pattern "^x$"'], nodes)).toEqual([
+      '"Read mail" (tool_1): choose a tool.',
+    ]);
+    expect(describeErrors(["/nodes/1/config must have required property 'prompt'"], nodes)).toEqual(
+      ['"Read mail" (tool_1): fill in "prompt".'],
+    );
+  });
+  it("leaves graph-level errors alone", () => {
+    expect(describeErrors(["graph contains a cycle"], nodes)).toEqual(["graph contains a cycle"]);
   });
 });
