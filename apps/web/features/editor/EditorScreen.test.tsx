@@ -158,3 +158,57 @@ describe("the Connection field offers my own connections (ADR-033)", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("AI field fill on the selected node (ADR-034)", () => {
+  const suggested = {
+    config: { tool: "mailbox.read", arguments: { limit: 5, unread_only: true } },
+    explanation: "Reads the five newest unread messages.",
+    warnings: [],
+  };
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn((url: string) => {
+      if (url.endsWith("/workflows/suggest-config")) return Promise.resolve(json(suggested));
+      if (url.endsWith("/versions/latest")) return Promise.resolve(json({}, 404));
+      return Promise.resolve(json({ id: "w1", project_id: "p", name: "Flow", description: null }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the canvas, applies the suggestion to the node and undoes it", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await user.click(await screen.findByRole("button", { name: /^tool/i }));
+
+    await user.type(
+      screen.getByRole("textbox", { name: /describe what this node should do/i }),
+      "read my 5 newest unread emails",
+    );
+    await user.click(screen.getByRole("button", { name: /suggest/i }));
+    await user.click(await screen.findByRole("button", { name: /apply/i }));
+
+    const call = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith("/workflows/suggest-config"),
+    ) as [string, RequestInit];
+    const body = JSON.parse(call[1].body as string) as {
+      graph: { schema_version: string; nodes: { id: string }[] };
+    };
+    expect(body.graph.schema_version).toBe("1.0");
+    expect(body.graph.nodes.map((n) => n.id)).toEqual(["tool_1"]);
+
+    expect(screen.getByRole("textbox", { name: /^tool/i })).toHaveValue("mailbox.read");
+    expect(screen.getByRole("textbox", { name: /arguments/i })).toHaveValue(
+      JSON.stringify(suggested.config.arguments, null, 2),
+    );
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(screen.getByRole("textbox", { name: /^tool/i })).toHaveValue("");
+    expect(screen.getByRole("textbox", { name: /arguments/i })).toHaveValue("{}");
+  });
+});

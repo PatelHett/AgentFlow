@@ -48,7 +48,7 @@ import {
   upgradeLlmNode,
   type EditorState,
 } from "./model/editorState";
-import { loadWorkflowGraph, serializeWorkflow } from "./model/serialization";
+import { canvasGraph, loadWorkflowGraph, serializeWorkflow } from "./model/serialization";
 
 interface Loaded {
   title: string;
@@ -493,6 +493,7 @@ function Editor({
           }}
           onEdit={edit}
           edges={state.document.graph.edges ?? []}
+          aiFill={{ organizationId, graph: () => canvasGraph(state) }}
           {...(connections ? { connections } : {})}
           {...(agents ? { onUpgrade: (id: string) => void upgrade(id) } : {})}
         />

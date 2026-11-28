@@ -23,6 +23,12 @@ export function serializeWorkflow(state: EditorState): ValidationResult {
   return { ok: false, errors: describeErrors(result.errors, canonical.nodes) };
 }
 
+/** The canvas in the canonical shape, unvalidated: AI aids (ADR-034) read half-built graphs too. */
+export function canvasGraph(state: EditorState): WorkflowGraph {
+  const { graph } = state.document;
+  return { schema_version: "1.0", nodes: graph.nodes, edges: graph.edges ?? [] };
+}
+
 const NODE_ERROR = /^\/nodes\/(\d+)(?:\/config)?(?:\/([^\s/]+))? (.*)$/;
 
 /** Turns a schema error into a sentence that names the node and the field to fix. */

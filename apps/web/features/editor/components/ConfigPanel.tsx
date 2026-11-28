@@ -10,6 +10,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { configFieldsFor, specFor, type ConfigField, type WorkflowNode } from "../model/catalog";
 import type { Connection } from "@/features/connections/api";
 
+import { AiFillBox } from "../fill/AiFillBox";
+
 import { BranchEditor, ForEachBodyEditor, JoinEdges, type EditFn } from "./ControlFlowPanels";
 
 export interface ConfigPanelProps {
@@ -25,6 +27,8 @@ export interface ConfigPanelProps {
   /** ADR-033: the signed-in person's own connections. While unknown (not loaded, or the list is
    * unavailable) a Connection field stays a plain text box so a saved id is never lost. */
   connections?: Connection[];
+  /** ADR-034 AI fill. Absent, or read-only, hides the box. */
+  aiFill?: { organizationId: string; graph: () => unknown; readOnly?: boolean };
 }
 
 const CONTROL =
@@ -208,6 +212,7 @@ export function ConfigPanel({
   onEdit,
   edges,
   connections,
+  aiFill,
 }: ConfigPanelProps) {
   if (!node) {
     return (
@@ -231,6 +236,18 @@ export function ConfigPanel({
           <code>{node.type}</code> · id <code>{node.id}</code>
         </p>
       </div>
+
+      {aiFill && !aiFill.readOnly && fields.length > 0 && (
+        <AiFillBox
+          key={node.id}
+          organizationId={aiFill.organizationId}
+          node={node}
+          graph={aiFill.graph}
+          onApply={(suggested) => {
+            onConfigChange(node.id, suggested);
+          }}
+        />
+      )}
 
       {node.type === "agent.llm" && (
         <div
@@ -276,8 +293,12 @@ export function ConfigPanel({
         .map((field) => {
           const raw = config[field.key];
           if (field.kind === "json") {
+            // Keyed by the value too: an applied suggestion or an undo re-seeds the text box.
             return (
-              <div key={`${node.id}-${field.key}`} className="space-y-1.5">
+              <div
+                key={`${node.id}-${field.key}-${JSON.stringify(raw ?? {})}`}
+                className="space-y-1.5"
+              >
                 <Label htmlFor={fieldId(field.key)}>{field.label}</Label>
                 <JsonField
                   id={fieldId(field.key)}

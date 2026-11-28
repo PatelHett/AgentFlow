@@ -7,6 +7,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The parsed JSON error body (e.g. `{detail, code}`), or null when there was none. */
+    readonly body: unknown = null,
   ) {
     super(message);
   }
@@ -18,8 +20,15 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     credentials: "same-origin",
     ...(init.body === undefined ? {} : { headers: { "content-type": "application/json" } }),
   });
-  if (!response.ok)
-    throw new ApiError(response.status, `Request failed (${String(response.status)})`);
+  if (!response.ok) {
+    let body: unknown = null;
+    try {
+      body = await response.json();
+    } catch {
+      // Not JSON: the status alone describes the failure.
+    }
+    throw new ApiError(response.status, `Request failed (${String(response.status)})`, body);
+  }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
