@@ -39,6 +39,7 @@ Key rule: Temporal owns durable execution; LangGraph handles reasoning inside ag
 | [031](ADR-031-untrusted-content-policy.md) | Untrusted-content policy | 7 – Agent Platform | Critical | Implemented (pending approval) |
 | [032](ADR-032-execution-timeline-and-inspector.md) | Execution timeline and inspector | 7 – Agent Platform | High | Implemented (pending approval) |
 | [033](ADR-033-self-service-mailbox-connections.md) | Self-service mailbox connections | 7 – Agent Platform | High | Implemented (pending approval) |
+| [034](ADR-034-ai-workflow-assistant.md) | AI workflow assistant (chat builder and field fill) | 3 – AI Intelligence | High | Proposed |
 
 ## Per-ADR workflow
 

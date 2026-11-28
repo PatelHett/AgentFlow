@@ -1,0 +1,130 @@
+# ADR-034: AI workflow assistant (chat builder and node field fill)
+
+- **Status:** Proposed
+- **Phase:** 3 – AI Intelligence
+- **Priority:** High
+- **Depends on:** ADR-009 (generator), ADR-019 (node catalog), ADR-020 (agents), ADR-023 (LLM providers), ADR-024 (control flow), ADR-033 (connections)
+
+## Decision
+
+Add two AI aids to the workflow editor, both **proposal-only**:
+
+1. **Chat builder.** A chat panel in the editor. The person describes a workflow; the assistant
+   proposes a graph; the person refines it over several turns ("also add an approval step"). Each
+   proposal is shown on the canvas only when the person clicks **Apply**, and it is saved only when
+   they click **Save**. Nothing is ever run.
+2. **AI field fill.** On a selected node, a small prompt box ("what should this node do?") fills
+   that node's settings (prompt, tool, tool arguments, cron, expression, inputs with
+   `{{ nodes.<id>.output.<field> }}` references). The suggestion is shown as a diff the person
+   accepts or discards.
+
+## Context
+
+ADR-009 built a one-shot generator API that the web app never called. Its node allow-list is the
+eight ADR-005 types: it cannot emit Agent (`agent.run`), Webhook, Join, For-Each or Output nodes,
+and knows nothing of tool argument schemas (e.g. `mailbox.read {limit, unread_only}`). New nodes
+start with empty settings people must fill by hand, which is the slowest part of building.
+
+## Alternatives considered
+
+- Auto-apply AI output to the canvas: rejected, proposals stay explicit (ADR-009 boundary).
+- A free-form chat that edits the stored workflow: rejected, the model never writes state.
+- One endpoint for both features: rejected, field fill needs a small, fast, node-scoped call.
+
+## Consequences
+
+- + Much faster authoring; newcomers can build without knowing node configs.
+- - LLM quality varies; every output is validated and can be wrong in content, never in shape.
+
+## Contracts (shared by API and web)
+
+### Chat builder: `POST /organizations/{org}/workflows/generate` (extended, backward compatible)
+
+Request:
+```json
+{
+  "description": "read my 5 unread emails and summarize them",
+  "history": [{"role": "user" | "assistant", "content": "..."}],
+  "current_graph": { "schema_version": "1.0", "nodes": [...], "edges": [...] } | null
+}
+```
+- `history`: earlier turns, oldest first, at most 20 items, each at most 4000 chars. Optional.
+- `current_graph`: the canvas the person is refining. Optional; when present the proposal is a
+  revision of it (node ids kept where the node is unchanged).
+- The ADR-009 one-field request (`{"description"}`) keeps working.
+
+Response: the ADR-009 `WorkflowProposal` plus one field:
+```json
+{ "graph": {...}, "explanations": [...], "warnings": [...], "clarification_questions": [...],
+  "validation": {...}, "reply": "One or two sentences for the chat transcript." }
+```
+
+### Field fill: `POST /organizations/{org}/workflows/suggest-config`
+
+Request:
+```json
+{
+  "node_type": "action.tool",
+  "node_id": "mail_1",
+  "instruction": "read my 5 newest unread emails",
+  "current_config": { ... },
+  "graph": { "schema_version": "1.0", "nodes": [...], "edges": [...] }
+}
+```
+Response:
+```json
+{ "config": { ... }, "explanation": "One sentence.", "warnings": ["..."] }
+```
+- `config` is validated against the node type's config model and, for `action.tool`, the tool's
+  input schema; an invalid model answer is a 422 with a plain message, never a partial config.
+- References may only name nodes upstream of `node_id` in `graph`.
+
+Both endpoints: Editor role or above, the `generation` rate-limit bucket, the organization's
+default LLM provider (ADR-023); 503 `PROVIDER_NOT_CONFIGURED` when none.
+
+## Scope (requirements)
+
+- Generator allow-list extended to: `trigger.webhook`, `agent.run`, `control.join`,
+  `control.for_each`, `output` (plus the existing eight). `agent.run` may only reference a
+  **published** Agent Version of this organization; the prompt lists them (name, id, purpose).
+- `action.tool` may only name tools **granted** to the organization; the prompt carries each
+  granted tool's input schema; arguments are validated against it.
+- `connection_id` is never chosen by the model; tool nodes needing a connection get a warning
+  "select a connection" (the person picks one in the editor).
+- Multi-turn: history and the current graph go to the model as data.
+- Web: a chat panel in the editor (toggle button in the toolbar) with transcript, input box,
+  proposal card (explanations, warnings, clarifying questions, validation summary) and
+  **Apply to canvas** (undoable, marks the editor dirty). Clarifying questions show as replies.
+- Web: an "AI fill" box in the node settings panel with **Suggest**, a preview of the changes and
+  **Apply** / **Discard**. Apply goes through normal editor state (undoable).
+
+## Acceptance tests
+
+- [ ] Generator emits each new node type with a valid config; unknown types and tools rejected.
+- [ ] `agent.run` with an unpublished, archived or other-organization version id is rejected.
+- [ ] Tool arguments outside the tool's input schema are rejected.
+- [ ] Multi-turn: the current graph is revised, unchanged node ids are kept.
+- [ ] History/graph prompt injection does not change the allow-lists or authorization.
+- [ ] Field fill: valid configs per node type; references to non-upstream nodes rejected.
+- [ ] Viewer gets 403; no provider gets 503; rate limit applies.
+- [ ] Web: chat sends history and current graph; Apply puts the proposal on the canvas and is
+      undoable; nothing is saved without Save.
+- [ ] Web: AI fill previews, Apply updates the node config (undoable), Discard leaves it unchanged.
+
+## Security considerations
+
+- All model output is untrusted: allow-lists live in code, every config is validated.
+- History and graph text are untrusted data, delimited in the user message, never in the system
+  prompt.
+- The model never sees credentials, connection ids or other people's data.
+- Nothing is saved or run by the assistant.
+
+## Implementation notes
+
+(to be completed by the build)
+
+## Test results
+
+## Known limitations
+
+## Completion record
