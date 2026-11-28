@@ -5,37 +5,38 @@ ids of edges and node positions. A mapping (not ``WorkflowGraph``) is returned s
 invalid graph, such as a cycle, can still be shown together with its validation report.
 """
 
+from collections.abc import Mapping
 from typing import Any
-
-from pydantic import ValidationError
 
 from workflow_generator.errors import InvalidModelOutputError
 from workflow_generator.registry import NODE_SPECS
+from workflow_generator.rules import Allowances, check_config
 from workflow_generator.schemas import ModelNode, ModelOutput
 from workflow_schema.ports import PortContract, port_contract
 
 X_STEP = 280
 Y_STEP = 140
-# Credentials and model choice are authorization decisions made by people, never by the model.
-FORBIDDEN_CONFIG_FIELDS = ("connection_id", "model")
 
 
-def _config(node: ModelNode, allowed_tools: frozenset[str]) -> dict[str, Any]:
+def _config(node: ModelNode, allow: Allowances) -> dict[str, Any]:
     try:
-        parsed = NODE_SPECS[node.type].config_model.model_validate(node.config)
-    except ValidationError as exc:
-        raise InvalidModelOutputError(
-            f"config of node {node.id!r} does not match {node.type}"
-        ) from exc
-    config: dict[str, Any] = parsed.model_dump(mode="json")
-    if node.type == "action.tool" and config["tool"] not in allowed_tools:
-        raise InvalidModelOutputError(f"node {node.id!r} uses a tool that is not available")
-    for field in FORBIDDEN_CONFIG_FIELDS:
-        if config.get(field) is not None:
-            raise InvalidModelOutputError(
-                f"node {node.id!r} sets {field!r}; credentials and models are chosen by users"
-            )
-    return config
+        return check_config(node.type, node.config, allow)
+    except InvalidModelOutputError as exc:
+        raise InvalidModelOutputError(f"node {node.id!r}: {exc}") from exc
+
+
+def _kept_positions(previous: Mapping[str, Any] | None) -> dict[str, dict[str, float]]:
+    """Positions of the canvas nodes (ADR-034): a revised node stays where the person put it."""
+    nodes = previous.get("nodes") if isinstance(previous, Mapping) else None
+    kept: dict[str, dict[str, float]] = {}
+    for raw in nodes if isinstance(nodes, list) else []:
+        metadata = raw.get("metadata") if isinstance(raw, Mapping) else None
+        position = metadata.get("position") if isinstance(metadata, Mapping) else None
+        if isinstance(position, Mapping) and isinstance(raw.get("id"), str):
+            x, y = position.get("x"), position.get("y")
+            if isinstance(x, int | float) and isinstance(y, int | float):
+                kept[raw["id"]] = {"x": x, "y": y}
+    return kept
 
 
 def _depths(output: ModelOutput) -> dict[str, int]:
@@ -60,8 +61,12 @@ def _depths(output: ModelOutput) -> dict[str, int]:
 
 
 def assemble_graph(
-    output: ModelOutput, allowed_tools: frozenset[str] = frozenset()
+    output: ModelOutput,
+    allow: Allowances | None = None,
+    previous: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    allow = allow or Allowances()
+    kept = _kept_positions(previous)
     depth = _depths(output)
     rows: dict[int, int] = {}
     nodes: list[dict[str, Any]] = []
@@ -75,13 +80,14 @@ def assemble_graph(
                 "id": node.id,
                 "type": node.type,
                 "category": spec.category.value,
-                "config": _config(node, allowed_tools),
+                "config": _config(node, allow),
                 "inputs": _ports(contract, "inputs"),
                 "outputs": _ports(contract, "outputs"),
                 "metadata": {
                     "label": node.label,
                     "description": node.explanation,
-                    "position": {"x": depth[node.id] * X_STEP, "y": row * Y_STEP},
+                    "position": kept.get(node.id)
+                    or {"x": depth[node.id] * X_STEP, "y": row * Y_STEP},
                 },
                 "execution": {
                     "timeout_seconds": None,

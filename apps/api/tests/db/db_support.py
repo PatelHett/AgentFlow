@@ -153,6 +153,21 @@ class Builder:
             n=name or f"agent-{self._next()}",
         )
 
+    def agent_version(self, org: uuid.UUID, agent: uuid.UUID, number: int = 1) -> uuid.UUID:
+        """A published (immutable) Agent Version of ``agent``."""
+        return self._id(
+            "insert into agent_versions (organization_id, agent_id, version, config) "
+            'values (:o, :a, :n, cast(\'{"model": "gpt-4o-mini"}\' as jsonb)) returning id',
+            o=org,
+            a=agent,
+            n=number,
+        )
+
+    def archive_agent(self, agent: uuid.UUID) -> None:
+        self.session.execute(
+            text("update agent_definitions set status = 'archived' where id = :a"), {"a": agent}
+        )
+
     def connection(
         self,
         org: uuid.UUID,

@@ -37,7 +37,17 @@ class ApprovalConflictError(ConflictError):
 
 
 class GenerationUnavailableError(Exception):
-    """No LLM provider is configured or reachable: HTTP 503."""
+    """No LLM provider is configured or reachable: HTTP 503 with ``code``
+    ``PROVIDER_NOT_CONFIGURED`` or ``PROVIDER_UNAVAILABLE``."""
+
+    def __init__(self, message: str, code: str = "PROVIDER_NOT_CONFIGURED") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class SuggestionRejectedError(Exception):
+    """ADR-034 field fill: the request or the model's suggestion is not a valid config: HTTP 422.
+    The message is written by the generator package, never model output or user text."""
 
 
 class GenerationFailedError(Exception):

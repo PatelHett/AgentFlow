@@ -611,6 +611,11 @@ def _argument_errors(tool: ToolInfo, arguments: Mapping[str, Any]) -> list[str]:
     return sorted(set(problems))
 
 
+def tool_argument_errors(tool: ToolInfo, arguments: Mapping[str, Any]) -> list[str]:
+    """Public name of the argument check (ADR-034: the generator and field fill use it too)."""
+    return _argument_errors(tool, arguments)
+
+
 def check_tool_nodes(
     definition: Mapping[str, Any], context: ValidationContext
 ) -> list[ValidationIssue]:

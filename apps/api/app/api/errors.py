@@ -34,6 +34,7 @@ from app.services.errors import (
     PermissionDeniedError,
     QuotaExceededError,
     StreamLimitError,
+    SuggestionRejectedError,
     UnprocessableError,
     WebhookRejectedError,
 )
@@ -55,6 +56,27 @@ def _fixed_response(
 async def _unprocessable(request: Request, exc: Exception) -> JSONResponse:
     # The message is authored by the service (cron, timezone, validation codes): never user data.
     return JSONResponse({"detail": str(exc)}, status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
+GENERATION_UNAVAILABLE_DETAIL = (
+    "workflow generation is unavailable: no LLM provider is configured or reachable"
+)
+
+
+async def _generation_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    code = exc.code if isinstance(exc, GenerationUnavailableError) else "PROVIDER_UNAVAILABLE"
+    return JSONResponse(
+        {"detail": GENERATION_UNAVAILABLE_DETAIL, "code": code},
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+    )
+
+
+async def _suggestion_rejected(request: Request, exc: Exception) -> JSONResponse:
+    # ADR-034: the generator package writes these messages; they never repeat model output.
+    return JSONResponse(
+        {"detail": f"The suggestion could not be used: {exc}.", "code": "SUGGESTION_INVALID"},
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+    )
 
 
 # Concurrency limits clear by themselves when a run finishes (429); the others need an upgrade
@@ -227,13 +249,8 @@ def register_exception_handlers(app: FastAPI) -> None:
         _fixed_response(status.HTTP_400_BAD_REQUEST, "invalid or expired invitation"),
     )
     app.add_exception_handler(ConflictError, _fixed_response(status.HTTP_409_CONFLICT, "conflict"))
-    app.add_exception_handler(
-        GenerationUnavailableError,
-        _fixed_response(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "workflow generation is unavailable: no LLM provider is configured or reachable",
-        ),
-    )
+    app.add_exception_handler(GenerationUnavailableError, _generation_unavailable)
+    app.add_exception_handler(SuggestionRejectedError, _suggestion_rejected)
     app.add_exception_handler(
         GenerationFailedError,
         _fixed_response(status.HTTP_502_BAD_GATEWAY, "the model did not return a usable proposal"),

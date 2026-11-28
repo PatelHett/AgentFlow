@@ -36,17 +36,30 @@ User text and model output are both untrusted.
 Prompt injection cannot be "detected"; it is contained: whatever the model says, only schema-valid
 proposals over registered types come out, and a proposal has no effect until a person saves it.
 
-The completion request is capped at `MAX_COMPLETION_TOKENS` (4096). The unsupported-integration backstop matches whole words only and skips an integration when the organization has a granted tool in that namespace (`email.search` covers "email").
+The completion request is capped at `MAX_COMPLETION_TOKENS` (4096). The unsupported-integration backstop matches whole words only and skips an integration when the organization has a granted tool in that namespace (`email.search` covers "email") or a granted tool listed in `registry.TOOL_INTEGRATIONS` (`mailbox.read` covers Gmail and email, ADR-033).
+
+## Node allow-list (ADR-005, ADR-034)
+
+`registry.NODE_SPECS` / `NodeTypeName`: `trigger.manual`, `trigger.schedule`, `trigger.webhook`, `action.http`, `action.tool`, `action.transform`, `approval.human`, `condition.branch`, `agent.llm`, `agent.run`, `control.join`, `output`. `control.for_each` is **not** on the list (its nested body graph is not proposed; ADR-034 "Known limitations"). Every config passes `rules.check_config`: the node type's config model, no `connection_id` or `model`, and the checks below.
 
 ## Tools (ADR-012)
 
-`action.tool` is offered only when the organization has enabled at least one tool: the prompt lists exactly the enabled tools (name, description, argument properties), and a proposal naming any other tool is rejected as invalid model output. `connection_id` stays forbidden: people choose credentials, so a proposal that needs a mailbox reports `MISSING_CREDENTIALS` until one is selected.
+`action.tool` is offered only when the organization has enabled at least one tool: the prompt lists exactly the enabled tools (name, description, argument properties), and a proposal naming any other tool is rejected as invalid model output. Literal arguments are checked against the tool's JSON input schema (`workflow_validation.tool_argument_errors`; References and `{"expr"}` values are resolved at run time). `connection_id` stays forbidden: people choose credentials, so a proposal that needs a mailbox carries a "select a connection" warning (kind `assumption`) and reports `MISSING_CREDENTIALS` until one is selected.
+
+## Agents (ADR-020, ADR-034)
+
+`agent.run` is offered only when the organization has a published Agent Version of an active Agent. The API (`app/services/generation.assistant_context`) lists the latest version of each active Agent (at most 50) plus versions already on the canvas that still belong to an active Agent here; the list (version id, name, description) goes to the model in an `<untrusted source="bundle" id="published_agents">` block in the user message, because names and descriptions are written by members. Any other id (another organization, archived, older unlisted version, made up) is rejected in code. `evaluator` may not be set by the model.
+
+## Chat builder and field fill (ADR-034)
+
+- `WorkflowGenerator.generate(description, history=..., current_graph=...)`: earlier turns go into `<untrusted source="message" id="history-N-role">` blocks and the canvas into `<untrusted source="bundle" id="current_graph">` (shown whole up to 60,000 characters). The system prompt does not change with them. With a canvas the proposal is a full revised graph; `revision.keep_unchanged_ids` gives a node with a new id but the same type, label and config as exactly one unclaimed canvas node its old id back (edges and References follow), and nodes whose id is on the canvas keep their canvas position. The response adds `reply` (the model's line, or a plain one written in code).
+- `FieldFiller.suggest(node_type, node_id, instruction, current_config, graph)` (`field_fill.py`): one node's config. The same `check_config`, plus every `{{ ... }}` Reference must be a pure path naming a node upstream of `node_id` (or `payload`); `connection_id`, `model` and `evaluator` are kept from the current config, never taken from the model. Invalid requests raise `InvalidFieldFillRequestError` before the model is called.
 
 ## Output
 
 `WorkflowProposal`: `graph` (ADR-005 definition mapping), `explanations` (`node_id`, one sentence
 each), `warnings` (`unsupported_integration`, `unsupported_operation`, `assumption`),
-`clarification_questions`, `validation` (`ValidationReport`). The graph is a mapping, not a
+`clarification_questions`, `validation` (`ValidationReport`), `reply` (ADR-034). The graph is a mapping, not a
 `WorkflowGraph`, so a graph with a cycle or missing trigger is still returned with its report.
 
 Assembled by the generator, never by the model: node category, ports (the canonical contract of `workflow_schema.ports`), execution
@@ -59,17 +72,25 @@ so a silent model still produces the warning. It never adds nodes.
 ## HTTP
 
 `POST /organizations/{organization_id}/workflows/generate` with `{"description": "..."}` (1..4000
-characters after trimming).
+characters after trimming), optionally `history` (at most 20 `{role: user|assistant, content}`,
+each at most 4000 characters) and `current_graph` (the canvas as a mapping, at most 100 nodes and
+300 edges; it may be half-filled, so it is not parsed as a `WorkflowGraph`).
 
-| Status | Meaning                                                                |
-| ------ | ---------------------------------------------------------------------- |
-| 200    | proposal                                                               |
-| 401    | not authenticated                                                      |
-| 403    | viewer                                                                 |
-| 404    | not a member of that organization (also unknown organization)          |
-| 422    | invalid description                                                    |
-| 502    | model output unusable (fixed message, no model text echoed)            |
-| 503    | no LLM provider configured (`AGENTFLOW_OPENAI_API_KEY`) or unreachable |
+`POST /organizations/{organization_id}/workflows/suggest-config` with `{node_type, node_id,
+instruction (1..2000), current_config, graph}` returns `{config, explanation, warnings}`.
+
+Both: Editor and above, the `generation` rate-limit bucket, the organization's default provider.
+
+| Status | Meaning                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------- |
+| 200    | proposal / suggestion                                                                                         |
+| 401    | not authenticated                                                                                             |
+| 403    | viewer                                                                                                        |
+| 404    | not a member of that organization (also unknown organization)                                                 |
+| 422    | invalid request; for suggest-config also an unusable model answer (`code: SUGGESTION_INVALID`, plain message) |
+| 429    | rate limited                                                                                                  |
+| 502    | generate only: model output unusable (fixed message, no model text echoed)                                    |
+| 503    | `code: PROVIDER_NOT_CONFIGURED` (no provider) or `PROVIDER_UNAVAILABLE` (unreachable)                         |
 
 ## Evaluation
 

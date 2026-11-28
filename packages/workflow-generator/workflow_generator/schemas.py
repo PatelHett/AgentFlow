@@ -14,6 +14,8 @@ from workflow_schema.models import ID_PATTERN
 
 MAX_NODES = 30
 MAX_EDGES = 60
+MAX_HISTORY_TURNS = 20
+MAX_TURN_CHARS = 4000
 Sentence = Annotated[str, Field(min_length=1, max_length=400)]
 NodeId = Annotated[str, Field(pattern=ID_PATTERN)]
 
@@ -49,6 +51,25 @@ class ModelOutput(_Strict):
     edges: Annotated[list[ModelEdge], Field(max_length=MAX_EDGES)] = []
     warnings: Annotated[list[GenerationWarning], Field(max_length=20)] = []
     clarification_questions: Annotated[list[Sentence], Field(max_length=10)] = []
+    # ADR-034: one or two sentences for the chat transcript (optional so ADR-009 answers parse)
+    reply: Annotated[str, Field(max_length=400)] = ""
+
+
+class ChatTurn(_Strict):
+    """One earlier turn of the chat (ADR-034). Untrusted data, never instructions."""
+
+    role: Literal["user", "assistant"]
+    content: Annotated[str, Field(max_length=MAX_TURN_CHARS)]
+
+
+class PublishedAgent(_Strict):
+    """A published Agent Version of the organization that an ``agent.run`` node may name
+    (ADR-034). Built by the caller from the database; the name and description are written by
+    members, so they reach the model as data only."""
+
+    version_id: str
+    name: str
+    description: str = ""
 
 
 class NodeExplanation(_Strict):
@@ -64,3 +85,4 @@ class WorkflowProposal(_Strict):
     warnings: list[GenerationWarning]
     clarification_questions: list[str]
     validation: ValidationReport
+    reply: str  # ADR-034: one or two sentences for the chat transcript
