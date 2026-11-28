@@ -17,6 +17,8 @@ import {
 import { Canvas } from "./components/Canvas";
 import { connectionsApi, type Connection } from "@/features/connections/api";
 
+import { AssistantPanel } from "./assistant/AssistantPanel";
+import { prepareProposalGraph } from "./assistant/proposalGraph";
 import { ConfigPanel } from "./components/ConfigPanel";
 import { NodePalette } from "./components/NodePalette";
 import { useEditorShortcuts } from "./components/shortcuts";
@@ -40,6 +42,7 @@ import {
   removeEdges,
   removeNodes,
   renameNode,
+  replaceDocument,
   selectEdge,
   selectNode,
   setViewport,
@@ -48,7 +51,7 @@ import {
   upgradeLlmNode,
   type EditorState,
 } from "./model/editorState";
-import { loadWorkflowGraph, serializeWorkflow } from "./model/serialization";
+import { loadWorkflowGraph, serializeWorkflow, toCanonicalGraph } from "./model/serialization";
 
 interface Loaded {
   title: string;
@@ -182,6 +185,7 @@ function Editor({
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState<string[]>([]);
   const [report, setReport] = useState<ValidationReport | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   const [presets, setPresets] = useState<Preset[]>([]);
   const [connections, setConnections] = useState<Connection[] | undefined>(undefined);
@@ -426,6 +430,10 @@ function Editor({
         onRedo={doRedo}
         onAutoLayout={doLayout}
         onTest={() => void runTest()}
+        assistantOpen={assistantOpen}
+        onToggleAssistant={() => {
+          setAssistantOpen((open) => !open);
+        }}
       />
       <div
         aria-live="polite"
@@ -495,6 +503,20 @@ function Editor({
           edges={state.document.graph.edges ?? []}
           {...(connections ? { connections } : {})}
           {...(agents ? { onUpgrade: (id: string) => void upgrade(id) } : {})}
+        />
+        {/* Kept mounted while closed so the conversation survives closing the panel. */}
+        <AssistantPanel
+          hidden={!assistantOpen}
+          organizationId={organizationId}
+          currentGraph={state.document.graph.nodes.length > 0 ? toCanonicalGraph(state) : null}
+          dirty={dirty}
+          onApply={(graph) => {
+            edit((s) => replaceDocument(s, prepareProposalGraph(graph)));
+            setNotice("Proposal applied to the canvas. Undo to go back; Save to keep it.");
+          }}
+          onClose={() => {
+            setAssistantOpen(false);
+          }}
         />
       </div>
     </div>

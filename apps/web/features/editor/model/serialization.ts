@@ -12,15 +12,16 @@ import type { EditorState } from "./editorState";
  * backend validates again.
  */
 export function serializeWorkflow(state: EditorState): ValidationResult {
-  const { graph } = state.document;
-  const canonical: WorkflowGraph = {
-    schema_version: "1.0",
-    nodes: graph.nodes,
-    edges: graph.edges ?? [],
-  };
+  const canonical = toCanonicalGraph(state);
   const result = validateWorkflowGraph(canonical);
   if (result.ok) return result;
   return { ok: false, errors: describeErrors(result.errors, canonical.nodes) };
+}
+
+/** The canonical shape of the document, without validating it (the AI assistant sends drafts). */
+export function toCanonicalGraph(state: EditorState): WorkflowGraph {
+  const { graph } = state.document;
+  return { schema_version: "1.0", nodes: graph.nodes, edges: graph.edges ?? [] };
 }
 
 const NODE_ERROR = /^\/nodes\/(\d+)(?:\/config)?(?:\/([^\s/]+))? (.*)$/;
