@@ -11,3 +11,8 @@ paths = [
   '''\.example$''',
   '''^docs/''',
 ]
+# Exact fake values only (never a pattern). Each one is a test input next to the code it tests.
+regexes = [
+  # apps/web/features/agents/model.test.ts: checks the Agent editor warns on an AWS-key-shaped string.
+  '''^AKIAABCDEFGHIJKLMNOP$''',
+]
