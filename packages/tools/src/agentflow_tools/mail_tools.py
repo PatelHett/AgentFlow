@@ -78,10 +78,13 @@ class MailboxReadInput(BaseModel):
 
     limit: int = Field(default=5, ge=1, le=50)
     unread_only: bool = False
+    # Shortens each body (never lengthens it past the byte cap), e.g. to fit a small model's limit.
+    max_body_chars: int | None = Field(default=None, ge=100, le=MAILBOX_BODY_CAP_BYTES)
 
 
 class MailboxMessage(EmailItem):
     truncated: bool = False  # the body was cut at MAILBOX_BODY_CAP_BYTES
+    unread: bool = False  # the provider's own UNREAD flag: read and unread mail can be told apart
 
 
 class MailboxReadOutput(BaseModel):
@@ -141,12 +144,15 @@ async def _search(context: ToolContext, data: Any) -> BaseModel:  # noqa: ANN401
     return EmailSearchOutput(messages=items, count=len(items))
 
 
-def _cap_body(text: str | None) -> tuple[str | None, bool]:
+def _cap_body(text: str | None, max_chars: int | None = None) -> tuple[str | None, bool]:
     if text is None:
         return None, False
+    shortened = max_chars is not None and len(text) > max_chars
+    if shortened:
+        text = text[:max_chars]
     raw = text.encode()
     if len(raw) <= MAILBOX_BODY_CAP_BYTES:
-        return text, False
+        return text, shortened
     return raw[:MAILBOX_BODY_CAP_BYTES].decode("utf-8", errors="ignore"), True
 
 
@@ -159,8 +165,16 @@ def _fetch_recent(
         newest = sorted(listed, key=lambda m: m.date or floor, reverse=True)[: data.limit]
         messages = []
         for meta in newest:
-            body, truncated = _cap_body(connector.get_message(tokens, meta.message_id).body_text)
-            messages.append(MailboxMessage(**_item(meta, body).model_dump(), truncated=truncated))
+            body, truncated = _cap_body(
+                connector.get_message(tokens, meta.message_id).body_text, data.max_body_chars
+            )
+            messages.append(
+                MailboxMessage(
+                    **_item(meta, body).model_dump(),
+                    truncated=truncated,
+                    unread="UNREAD" in meta.labels,
+                )
+            )
         return messages
     except ConnectorError as exc:
         raise _connector_failure(exc) from None

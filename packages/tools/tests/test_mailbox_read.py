@@ -123,3 +123,27 @@ async def test_only_read_operations_are_reachable_and_the_tool_declares_a_read()
     assert descriptor.requires_approval is False
     assert descriptor.connection_kind == "mail"
     assert ORG_A and dt  # shared fixtures
+
+
+async def test_each_message_says_whether_it_is_unread() -> None:
+    result = await _read(_mailbox(), limit=3, unread_only=False)
+
+    assert {m["message_id"]: m["unread"] for m in result["messages"]} == {
+        "r-new": False,
+        "u8": True,
+        "u7": True,
+    }
+
+
+async def test_max_body_chars_can_only_shorten_a_body() -> None:
+    mail = MockMailConnector()
+    mail.add_message("big", text="x" * 5000, date=utc(2030, 1, 1))
+
+    short = (await _read(mail, limit=1, max_body_chars=300))["messages"][0]
+    assert len(short["body_text"]) == 300
+    assert short["truncated"] is True
+
+    with pytest.raises(ToolInputError):
+        await _read(mail, limit=1, max_body_chars=MAILBOX_BODY_CAP_BYTES + 1)
+    with pytest.raises(ToolInputError):
+        await _read(mail, limit=1, max_body_chars=10)

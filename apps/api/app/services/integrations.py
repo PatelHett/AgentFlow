@@ -412,6 +412,7 @@ class OAuthCallbackService:
         try:
             account = connector.exchange_code(code=code, code_verifier=verifier, now=now)
         except ConnectorError as exc:
+            logger.warning("%s code exchange failed: %s (%s)", provider, exc, exc.code.value)
             if exc.code in (ErrorCode.INSUFFICIENT_SCOPE, ErrorCode.MISSING_REFRESH_TOKEN):
                 raise InsufficientGrantError(exc.code.value) from exc
             raise InvalidOAuthStateError("code exchange failed") from exc
