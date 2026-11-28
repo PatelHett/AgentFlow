@@ -109,7 +109,7 @@ default LLM provider (ADR-023); 503 `PROVIDER_NOT_CONFIGURED` when none.
 - [ ] Viewer gets 403; no provider gets 503; rate limit applies.
 - [ ] Web: chat sends history and current graph; Apply puts the proposal on the canvas and is
       undoable; nothing is saved without Save.
-- [ ] Web: AI fill previews, Apply updates the node config (undoable), Discard leaves it unchanged.
+- [x] Web: AI fill previews, Apply updates the node config (undoable), Discard leaves it unchanged.
 
 ## Security considerations
 
@@ -122,6 +122,18 @@ default LLM provider (ADR-023); 503 `PROVIDER_NOT_CONFIGURED` when none.
 ## Implementation notes
 
 (to be completed by the build)
+
+**Web: AI field fill.** `apps/web/features/editor/fill/`: `fillApi.ts` (`suggestConfig` on
+`apiFetch`, `fillProblem` maps 422 detail / 403 / 429 / 503 `PROVIDER_NOT_CONFIGURED` / other to a
+sentence, the 503 one links to Settings: LLM providers), `configDiff.ts` (changed fields in the
+panel's order, JSON pretty-printed) and `AiFillBox.tsx` (prompt box with a per-type placeholder,
+Suggest, diff preview, explanation, warnings, Apply / Discard). `ConfigPanel` renders it, keyed by
+node id so a selection change drops a pending suggestion, only for nodes with settings and when
+the `aiFill` prop is present and not read-only. The request carries `canvasGraph(state)`, the
+unvalidated canvas. Apply merges the suggested `config` through `onConfigChange` →
+`updateNodeConfig`, one undo step; keys the model did not return (e.g. `connection_id`) are kept.
+JSON fields re-seed when their value changes so an applied suggestion or an undo shows. `ApiError`
+now carries the parsed error body (`body`).
 
 ## Test results
 
