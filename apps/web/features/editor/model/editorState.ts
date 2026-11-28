@@ -304,6 +304,15 @@ export function markSaved(state: EditorState, snapshot: WorkflowGraph): EditorSt
   return { ...state, document: { ...state.document, savedGraph: snapshot } };
 }
 
+/**
+ * Replaces the whole graph as one undoable edit (the AI assistant's Apply to canvas, ADR-034).
+ * Unlike `loadGraph` it keeps the history and the saved graph, so the change is unsaved until Save.
+ */
+export function replaceDocument(state: EditorState, graph: WorkflowGraph): EditorState {
+  const next = commit(state, graph);
+  return { ...next, view: keepSelectionIfPresent(next.view, graph) };
+}
+
 /** Replaces the document with a loaded or saved graph and resets history. */
 export function loadGraph(state: EditorState, graph: WorkflowGraph): EditorState {
   return {

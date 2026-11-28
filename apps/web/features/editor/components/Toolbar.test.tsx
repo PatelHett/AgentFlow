@@ -115,3 +115,21 @@ describe("Toolbar", () => {
     expect(props.onSave).not.toHaveBeenCalled();
   });
 });
+
+describe("Toolbar AI assistant toggle", () => {
+  it("toggles the assistant panel and reports whether it is open", async () => {
+    const onToggleAssistant = vi.fn();
+    setup({ assistantOpen: true, onToggleAssistant });
+
+    const toggle = screen.getByRole("button", { name: "AI assistant" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await userEvent.setup().click(toggle);
+    expect(onToggleAssistant).toHaveBeenCalledOnce();
+  });
+
+  it("has no assistant toggle when the editor does not offer one", () => {
+    setup();
+
+    expect(screen.queryByRole("button", { name: "AI assistant" })).not.toBeInTheDocument();
+  });
+});

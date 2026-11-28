@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -210,5 +210,85 @@ describe("AI field fill on the selected node (ADR-034)", () => {
 
     expect(screen.getByRole("textbox", { name: /^tool/i })).toHaveValue("");
     expect(screen.getByRole("textbox", { name: /arguments/i })).toHaveValue("{}");
+  });
+});
+
+describe("the AI assistant chat builder (ADR-034)", () => {
+  const proposal = {
+    graph: {
+      schema_version: "1.0",
+      nodes: [
+        {
+          id: "start",
+          type: "trigger.manual",
+          category: "trigger",
+          inputs: [],
+          outputs: [],
+          metadata: { label: "Start", description: null, position: { x: 0, y: 0 } },
+          config: {},
+        },
+      ],
+      edges: [],
+    },
+    explanations: [{ node_id: "start", explanation: "Starts the workflow." }],
+    warnings: [],
+    clarification_questions: [],
+    validation: { valid: true, error_count: 0, warning_count: 0, issues: [] },
+    reply: "Here is a starting point.",
+  };
+  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>((url) => {
+    if (url.endsWith("/workflows/generate")) return Promise.resolve(json(proposal));
+    if (url.endsWith("/versions/latest")) return Promise.resolve(json({}, 404));
+    return Promise.resolve(json({ id: "w1", project_id: "p", name: "Flow", description: null }));
+  });
+
+  beforeEach(() => {
+    fetchMock.mockClear();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("applies a proposal as an undoable, unsaved edit", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+
+    const toggle = await screen.findByRole("button", { name: "AI assistant" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    const panel = screen.getByRole("region", { name: /ai assistant/i });
+
+    await user.type(
+      within(panel).getByRole("textbox", { name: /message/i }),
+      "start by hand{Enter}",
+    );
+    await user.click(await within(panel).findByRole("button", { name: "Apply to canvas" }));
+
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts.map(([url]) => url)).toEqual(["/api/backend/organizations/o1/workflows/generate"]);
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByText("All changes saved")).toBeInTheDocument();
+  });
+
+  it("sends the current canvas even when it does not validate yet", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+
+    // A Tool node with no tool chosen is not a valid graph yet.
+    await user.click(await screen.findByRole("button", { name: /^tool/i }));
+    await user.click(screen.getByRole("button", { name: "AI assistant" }));
+    const panel = screen.getByRole("region", { name: /ai assistant/i });
+    await user.type(within(panel).getByRole("textbox", { name: /message/i }), "finish it{Enter}");
+    await within(panel).findByText("Here is a starting point.");
+
+    const call = fetchMock.mock.calls.find(([url]) => url.endsWith("/generate"));
+    const body = JSON.parse(call?.[1]?.body as string) as {
+      current_graph: { nodes: { type: string }[] };
+    };
+    expect(body.current_graph.nodes.map((n) => n.type)).toEqual(["action.tool"]);
   });
 });

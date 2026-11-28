@@ -1,4 +1,4 @@
-import { Network, Play, Redo2, Rocket, Save, ShieldCheck, Undo2 } from "lucide-react";
+import { Network, Play, Redo2, Rocket, Save, ShieldCheck, Sparkles, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,9 @@ export interface ToolbarProps {
   onAutoLayout: () => void;
   /** Start one execution of the saved version. */
   onTest: () => void;
+  /** The AI assistant panel (ADR-034); the toggle is shown only when this is given. */
+  onToggleAssistant?: () => void;
+  assistantOpen?: boolean;
 }
 
 export const TEST_DISABLED_REASON = "Save the workflow first: Test runs the latest saved version.";
@@ -33,10 +36,21 @@ interface ActionProps {
   shortcut?: string;
   variant?: "default" | "outline" | "ghost";
   describedBy?: string;
+  /** Makes the action a toggle button. */
+  pressed?: boolean;
 }
 
 /** `aria-disabled` (not `disabled`) keeps the button focusable so its tooltip stays reachable. */
-function Action({ label, icon, onClick, disabled, shortcut, variant, describedBy }: ActionProps) {
+function Action({
+  label,
+  icon,
+  onClick,
+  disabled,
+  shortcut,
+  variant,
+  describedBy,
+  pressed,
+}: ActionProps) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -47,6 +61,7 @@ function Action({ label, icon, onClick, disabled, shortcut, variant, describedBy
           aria-disabled={disabled ? true : undefined}
           aria-keyshortcuts={shortcut}
           aria-describedby={describedBy}
+          aria-pressed={pressed}
           onClick={() => {
             if (!disabled) onClick();
           }}
@@ -82,6 +97,15 @@ export function Toolbar(props: ToolbarProps) {
           aria-label="Workflow actions"
           className="ml-auto flex flex-wrap items-center gap-2"
         >
+          {props.onToggleAssistant && (
+            <Action
+              label="AI assistant"
+              icon={<Sparkles aria-hidden />}
+              onClick={props.onToggleAssistant}
+              pressed={props.assistantOpen ?? false}
+              variant={props.assistantOpen ? "default" : "outline"}
+            />
+          )}
           <Action
             label="Undo"
             icon={<Undo2 aria-hidden />}

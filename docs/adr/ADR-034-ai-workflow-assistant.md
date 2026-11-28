@@ -107,7 +107,7 @@ default LLM provider (ADR-023); 503 `PROVIDER_NOT_CONFIGURED` when none.
 - [ ] History/graph prompt injection does not change the allow-lists or authorization.
 - [ ] Field fill: valid configs per node type; references to non-upstream nodes rejected.
 - [ ] Viewer gets 403; no provider gets 503; rate limit applies.
-- [ ] Web: chat sends history and current graph; Apply puts the proposal on the canvas and is
+- [x] Web: chat sends history and current graph; Apply puts the proposal on the canvas and is
       undoable; nothing is saved without Save.
 - [x] Web: AI fill previews, Apply updates the node config (undoable), Discard leaves it unchanged.
 
@@ -129,11 +129,30 @@ sentence, the 503 one links to Settings: LLM providers), `configDiff.ts` (change
 panel's order, JSON pretty-printed) and `AiFillBox.tsx` (prompt box with a per-type placeholder,
 Suggest, diff preview, explanation, warnings, Apply / Discard). `ConfigPanel` renders it, keyed by
 node id so a selection change drops a pending suggestion, only for nodes with settings and when
-the `aiFill` prop is present and not read-only. The request carries `canvasGraph(state)`, the
+the `aiFill` prop is present and not read-only. The request carries `toCanonicalGraph(state)`, the
 unvalidated canvas. Apply merges the suggested `config` through `onConfigChange` →
 `updateNodeConfig`, one undo step; keys the model did not return (e.g. `connection_id`) are kept.
 JSON fields re-seed when their value changes so an applied suggestion or an undo shows. `ApiError`
 now carries the parsed error body (`body`).
+
+**Web: chat builder.** `apps/web/features/editor/assistant/`: `chatApi.ts` calls the extended
+`/workflows/generate` through the BFF proxy (`apiFetch`) with `description`, `history` (the newest
+20 turns, oldest first, each trimmed to 4000 chars; an assistant turn is its `reply` plus any
+clarifying questions) and `current_graph` (`toCanonicalGraph`, the unvalidated canvas, or null when
+empty). `AssistantPanel.tsx` is a labelled region beside the node settings panel, opened by the
+toolbar's "AI assistant" toggle (`aria-pressed`) and kept mounted while closed so the conversation
+survives. The transcript is an `aria-live="polite"` log; each assistant turn shows the reply, the
+clarifying questions as the assistant's own questions, and a proposal card (node explanations,
+warnings, validation summary, **Apply to canvas**). Enter sends, Shift+Enter adds a line; the input
+is disabled while waiting. Errors: 503 links to Settings: LLM providers, 403 says viewers cannot use
+it, 429 says rate limited, anything else asks to try again; the failed message returns to the box.
+Apply goes through `replaceDocument` in `editorState.ts` (one undo step, history and saved graph
+kept, so the editor is dirty and nothing is saved until Save); `proposalGraph.ts` fills missing
+edges and labels and auto-lays out the graph (dagre) when any node lacks a position. Apply asks for
+confirmation (inline, not a browser dialog) only when the canvas has unsaved changes. Tests:
+`chatApi.test.ts`, `AssistantPanel.test.tsx`, `proposalGraph.test.ts`, the ADR-034 block in
+`EditorScreen.test.tsx` and the toggle in `Toolbar.test.tsx`; the endpoint is mocked with `fetch`
+stubs.
 
 ## Test results
 
