@@ -84,9 +84,9 @@ default LLM provider (ADR-023); 503 `PROVIDER_NOT_CONFIGURED` when none.
 
 ## Scope (requirements)
 
-- Generator allow-list extended to: `trigger.webhook`, `agent.run`, `control.join`,
-  `control.for_each`, `output` (plus the existing eight). `agent.run` may only reference a
-  **published** Agent Version of this organization; the prompt lists them (name, id, purpose).
+- Generator allow-list extended to: `trigger.webhook`, `agent.run`, `control.join`, `output`
+  (plus the existing eight). `control.for_each` is out of scope for now (see Known limitations).
+  `agent.run` may only reference a **published** Agent Version of this organization; the prompt lists them (name, id, purpose).
 - `action.tool` may only name tools **granted** to the organization; the prompt carries each
   granted tool's input schema; arguments are validated against it.
 - `connection_id` is never chosen by the model; tool nodes needing a connection get a warning
@@ -100,13 +100,14 @@ default LLM provider (ADR-023); 503 `PROVIDER_NOT_CONFIGURED` when none.
 
 ## Acceptance tests
 
-- [ ] Generator emits each new node type with a valid config; unknown types and tools rejected.
-- [ ] `agent.run` with an unpublished, archived or other-organization version id is rejected.
-- [ ] Tool arguments outside the tool's input schema are rejected.
-- [ ] Multi-turn: the current graph is revised, unchanged node ids are kept.
-- [ ] History/graph prompt injection does not change the allow-lists or authorization.
-- [ ] Field fill: valid configs per node type; references to non-upstream nodes rejected.
-- [ ] Viewer gets 403; no provider gets 503; rate limit applies.
+- [x] Generator emits each new node type with a valid config; unknown types and tools rejected.
+      (`control.for_each` excepted, see Known limitations.)
+- [x] `agent.run` with an unpublished, archived or other-organization version id is rejected.
+- [x] Tool arguments outside the tool's input schema are rejected.
+- [x] Multi-turn: the current graph is revised, unchanged node ids are kept.
+- [x] History/graph prompt injection does not change the allow-lists or authorization.
+- [x] Field fill: valid configs per node type; references to non-upstream nodes rejected.
+- [x] Viewer gets 403; no provider gets 503; rate limit applies.
 - [x] Web: chat sends history and current graph; Apply puts the proposal on the canvas and is
       undoable; nothing is saved without Save.
 - [x] Web: AI fill previews, Apply updates the node config (undoable), Discard leaves it unchanged.
@@ -121,7 +122,58 @@ default LLM provider (ADR-023); 503 `PROVIDER_NOT_CONFIGURED` when none.
 
 ## Implementation notes
 
-(to be completed by the build)
+**Backend.**
+
+- **Exact shapes.** Generate request (`app/schemas/generation.GenerateWorkflowRequest`):
+  `description` (1..4000 after trim), `history: [{role: "user"|"assistant", content (<=4000)}]`
+  (default `[]`, at most 20), `current_graph: object | null`. Response `WorkflowProposal`: `graph`,
+  `explanations [{node_id, explanation}]`, `warnings [{kind, message}]`,
+  `clarification_questions [str]`, `validation`, `reply: str` (always present, never empty).
+  Suggest-config request (`SuggestConfigRequest`): `node_type`, `node_id`, `instruction`
+  (1..2000 after trim), `current_config: object` (default `{}`), `graph: object`. Response
+  `ConfigSuggestion`: `config`, `explanation`, `warnings: [str]`. `config` is the full dump of the
+  node type's config model, so optional fields appear as `null` (e.g. `connection_id: null` when
+  the current config has none).
+- **Graphs are loose mappings.** `current_graph` and `graph` are not parsed as `WorkflowGraph`:
+  the canvas is often half-filled (empty prompts) and must still be accepted. Only the shape
+  (`nodes` and `edges` lists of objects) and size (100 nodes, 300 edges) are checked; content is
+  untrusted data for the model.
+- **Generator package.** `registry.py` adds `trigger.webhook`, `agent.run`, `control.join` and
+  `output`. `rules.py` holds the deterministic checks both features share (`Allowances` built from
+  the granted tools and the published Agents; `check_config`: the node type's config model, no
+  `connection_id`/`model`, granted tool, tool arguments against the input schema through the new
+  public `workflow_validation.tool_argument_errors`, a listed Agent Version, no `evaluator`).
+  `revision.keep_unchanged_ids` is the code backstop for id keeping: a proposed node with a new
+  id but the same type, label and config as exactly one unclaimed canvas node gets the canvas id
+  back (edges and References follow); nodes with a canvas id keep the canvas position.
+  `field_fill.FieldFiller` is the field fill; References are checked with the validator's own
+  grammar (`find_references`, `parse_reference`) against the ancestors of `node_id`.
+- **Prompt.** The system prompt stays a constant built from code (node catalogue, granted tools
+  with their input schemas). The request is in `<user_request>`; history turns are
+  `<untrusted source="message" id="history-N-<role>">`, the canvas
+  `<untrusted source="bundle" id="current_graph">` (60,000 characters, then visibly truncated),
+  published Agents `<untrusted source="bundle" id="published_agents">` (names and descriptions are
+  written by members). For field fill: `current_config` and `graph` bundle blocks, Agents only for
+  an `agent.run` node, tools only for an `action.tool` node.
+- **API.** `GenerationService(session, scope, provider)` with `generate` and `suggest_config`;
+  both check `workflow:write` first, then the provider (503), then read `assistant_context`:
+  `ToolService.validation_context()` (granted tools, own connections) plus
+  `AgentVersionRepository.published`: the latest version of every active Agent (at most 50) and
+  versions already on the canvas that still belong to an active Agent of this organization. Those
+  versions also go to the validator as `agent_versions`, so `agent.run` proposals validate.
+- **Errors.** 503 now has a `code`: `PROVIDER_NOT_CONFIGURED` (no provider) or
+  `PROVIDER_UNAVAILABLE` (configuration/transient error). Field fill: an unusable model answer or
+  an unsupported request (e.g. `control.for_each`, node not in graph) is 422
+  `{"detail": "The suggestion could not be used: <reason>.", "code": "SUGGESTION_INVALID"}`; the
+  reason is written in code, never model output. Request-schema errors stay FastAPI's 422 (list
+  `detail`). Generate keeps the ADR-009 502 for unusable model output.
+- **Warnings.** A tool node that needs a connection gets `{"kind": "assumption", "message":
+  "Node 'x' uses mailbox.read: select a connection for it in the node settings before running the
+  workflow."}` (the ADR-009 kinds are unchanged); field fill adds "Select a connection for
+  mailbox.read in the node settings." unless `current_config` already has one. The person's
+  `connection_id`, `model` and `evaluator` are kept from `current_config` in a suggestion.
+- **Gmail backstop.** `registry.TOOL_INTEGRATIONS` maps `mailbox.read` to Gmail and email; with
+  that tool granted, the unsupported-integration warning is not added.
 
 **Web: AI field fill.** `apps/web/features/editor/fill/`: `fillApi.ts` (`suggestConfig` on
 `apiFetch`, `fillProblem` maps 422 detail / 403 / 429 / 503 `PROVIDER_NOT_CONFIGURED` / other to a
@@ -156,6 +208,50 @@ stubs.
 
 ## Test results
 
+Backend, 2026-11-28 (local Postgres from docker, mocked LLM, no network):
+
+```text
+$ uv run pytest packages/workflow-generator -q
+213 passed in 0.75s
+$ uv run pytest apps/api/tests -q -k "generat or suggest"
+50 passed, 753 deselected in 5.53s
+$ uv run ruff check packages apps/api
+All checks passed!
+$ uv run ruff format --check packages apps/api
+400 files already formatted
+$ uv run mypy packages/workflow-generator apps/api/app
+Success: no issues found in 142 source files
+$ uv run lint-imports
+Contracts: 11 kept, 0 broken.
+$ uv run pytest packages -q
+1740 passed, 1 xfailed in 6.47s
+```
+
+New backend tests: `packages/workflow-generator/tests/test_assistant_generation.py`,
+`packages/workflow-generator/tests/test_field_fill.py`,
+`apps/api/tests/db/test_workflow_suggest_config_endpoint.py`, the ADR-034 section of
+`apps/api/tests/db/test_workflow_generation_endpoint.py`, and the suggest-config row in
+`apps/api/tests/hardening/test_rate_limits.py`.
+
 ## Known limitations
+
+Backend:
+
+- `control.for_each` is not on the generator allow-list and field fill refuses it (422): its
+  nested body graph would need its own assembly, ports and validation. People add For-Each nodes
+  by hand.
+- `condition.branch` is proposed in the two-way `expression` form only (edge handles `true` /
+  `false`); the ADR-024 `cases` form may be accepted as a config but its case edges cannot be
+  proposed.
+- The model may not set an `agent.run` `evaluator`; field fill keeps the current one, otherwise
+  it is added by hand.
+- Only the latest version of each active Agent is offered (plus versions already on the canvas);
+  at most 50 Agents are listed.
+- Id keeping is best-effort: a node the model changed (even only its label) gets a new id unless
+  the model reused the id itself. New nodes in a revision get grid positions that may overlap the
+  canvas layout.
+- Field fill checks References with the static grammar and the upstream rule only; port and type
+  checks are left to the validation report of the workflow.
+- A canvas over 60,000 characters of JSON reaches the model truncated (with a visible marker).
 
 ## Completion record

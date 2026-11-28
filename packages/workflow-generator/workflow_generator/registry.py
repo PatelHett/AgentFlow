@@ -1,4 +1,6 @@
-"""The only node types the generator may emit: the ADR-005 catalogue, nothing else.
+"""The only node types the generator may emit: the ADR-005 catalogue plus the ADR-019/024 types
+the assistant can fill safely (ADR-034), nothing else. ``control.for_each`` is deliberately absent:
+its nested body graph is not proposed by the model (ADR-034 "Known limitations").
 
 Model output is untrusted, so the allow-list lives here in code, never in the prompt.
 """
@@ -9,15 +11,19 @@ from typing import Literal
 from pydantic import BaseModel
 
 from workflow_schema.models import (
+    AgentRunConfig,
     BranchConditionConfig,
     HttpActionConfig,
     HumanApprovalConfig,
+    JoinConfig,
     LlmAgentConfig,
     ManualTriggerConfig,
     NodeCategory,
+    OutputConfig,
     ScheduleTriggerConfig,
     ToolActionConfig,
     TransformActionConfig,
+    WebhookTriggerConfig,
 )
 
 NodeTypeName = Literal[
@@ -29,6 +35,10 @@ NodeTypeName = Literal[
     "approval.human",
     "condition.branch",
     "agent.llm",
+    "trigger.webhook",
+    "agent.run",
+    "control.join",
+    "output",
 ]
 
 
@@ -72,6 +82,38 @@ NODE_SPECS: dict[str, NodeSpec] = {
         LlmAgentConfig,
         "Asks a language model to do a task described by a prompt.",
     ),
+    "trigger.webhook": NodeSpec(
+        NodeCategory.TRIGGER,
+        WebhookTriggerConfig,
+        "Starts the workflow when an HTTP webhook is received; its config is always empty.",
+    ),
+    "agent.run": NodeSpec(
+        NodeCategory.AGENT,
+        AgentRunConfig,
+        "Runs a published Agent: config.agent_version_id must be a version id from the "
+        "published_agents data block; config.inputs maps input names to literals or References "
+        "{{ nodes.<id>.output.payload }}. Never set evaluator.",
+    ),
+    "control.join": NodeSpec(
+        NodeCategory.CONTROL,
+        JoinConfig,
+        "Waits for several incoming paths: policy all, any (first path) or optional.",
+    ),
+    "output": NodeSpec(
+        NodeCategory.OUTPUT,
+        OutputConfig,
+        "Names the workflow result; it takes the data of its one incoming edge. Config empty.",
+    ),
+}
+
+# Node types that need data the organization must provide before the model may use them.
+REQUIRES_PUBLISHED_AGENT = "agent.run"
+REQUIRES_GRANTED_TOOL = "action.tool"
+
+# Granted tools that make an integration supported (ADR-033: Gmail through ``mailbox.read``).
+# The unsupported-integration backstop stays quiet about these when the tool is granted.
+TOOL_INTEGRATIONS: dict[str, tuple[str, ...]] = {
+    "mailbox.read": ("gmail", "email"),
 }
 
 # Integrations the platform has no node type for (yet). Matching is deliberately conservative

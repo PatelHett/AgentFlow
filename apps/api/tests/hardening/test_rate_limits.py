@@ -111,6 +111,13 @@ ROUTES = [
         "rate_limit_generation",
     ),
     (
+        "generation_suggest_config",  # ADR-034 field fill shares the generation bucket
+        "post",
+        f"/organizations/{ORG}/workflows/suggest-config",
+        {"json": {}},
+        "rate_limit_generation",
+    ),
+    (
         "execution_start",
         "post",
         f"/organizations/{ORG}/executions",

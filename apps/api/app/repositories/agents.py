@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 
 from app.models import AgentDefinition, AgentVersion
 from app.repositories.scoped import AppendOnlyRepository, ScopedRepository
@@ -127,6 +127,40 @@ class AgentVersionRepository(AppendOnlyRepository[AgentVersion]):
             )
         )
         return [(version, bool(archived)) for version, archived in self.session.execute(query)]
+
+    def published(
+        self, also: Sequence[uuid.UUID] = (), *, limit: int = 50
+    ) -> list[tuple[AgentVersion, AgentDefinition]]:
+        """ADR-034: the Agent Versions an assistant may propose, with their Agent. The latest
+        version of every active (not archived) Agent of this organization, plus the versions in
+        ``also`` (ids already on the canvas) when they belong to an active Agent here."""
+        latest = (
+            select(AgentVersion.agent_id, func.max(AgentVersion.version).label("number"))
+            .where(AgentVersion.organization_id == self.scope.organization_id)
+            .group_by(AgentVersion.agent_id)
+            .subquery()
+        )
+        query = (
+            select(AgentVersion, AgentDefinition)
+            .join(
+                AgentDefinition,
+                (AgentDefinition.id == AgentVersion.agent_id)
+                & (AgentDefinition.organization_id == AgentVersion.organization_id),
+            )
+            .outerjoin(
+                latest,
+                (latest.c.agent_id == AgentVersion.agent_id)
+                & (latest.c.number == AgentVersion.version),
+            )
+            .where(
+                AgentVersion.organization_id == self.scope.organization_id,
+                AgentDefinition.status == "active",
+                or_(latest.c.number.is_not(None), AgentVersion.id.in_(list(also))),
+            )
+            .order_by(AgentDefinition.name, AgentVersion.version.desc())
+            .limit(limit)
+        )
+        return [(version, agent) for version, agent in self.session.execute(query)]
 
     def count(self, agent_id: uuid.UUID) -> int:
         return (
