@@ -200,3 +200,23 @@ def test_the_memory_tools_are_in_the_catalogue_with_their_sensitivity(
     assert catalogue["memory.delete"]["sensitive"] is True
     assert catalogue["memory.read"]["sensitive"] is False
     assert "scope" in catalogue["memory.write"]["input_schema"]["properties"]
+
+
+def test_the_memory_switch_and_deletions_are_committed(
+    client: TestClient, build_org: Org, session: Session
+) -> None:
+    """A change must survive the end of the request: work the request did not commit is rolled
+    back (here: by rolling the test session back, as closing a real request session does)."""
+    org = build_org
+    entry = _entry(session, org.id, "k")
+    session.commit()
+
+    client.put(_u(org, "/settings"), json={"memory_enabled": True}, headers=org.headers["admin"])
+    assert client.delete(_u(org, f"/{entry}"), headers=org.headers["admin"]).status_code == 204
+    session.rollback()
+
+    assert (
+        client.get(_u(org, "/settings"), headers=org.headers["viewer"]).json()["memory_enabled"]
+        is True
+    )
+    assert _keys(client, org, "admin") == []

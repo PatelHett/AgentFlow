@@ -49,6 +49,7 @@ def _metadata(entry: MemoryEntry) -> dict[str, object]:
 class MemoryService:
     def __init__(self, session: Session, scope: OrgScope) -> None:
         self._scope = scope
+        self._session = session
         sees_all = Permission.MEMORY_MANAGE in ROLE_PERMISSIONS.get(scope.role, frozenset())
         self._repo = MemoryRepository(session, scope, sees_all=sees_all)
         self._audit = AuditLogRepository(session, scope)
@@ -99,6 +100,7 @@ class MemoryService:
         self._audit.record(
             "memory.entry_deleted", "memory_entry", resource_id=entry_id, details=details
         )
+        self._session.commit()
 
     def delete_namespace(self, namespace: str) -> MemoryDeleted:
         require(self._scope, Permission.MEMORY_READ)
@@ -108,6 +110,7 @@ class MemoryService:
             "memory_entry",
             details={"namespace": namespace, "deleted": count},
         )
+        self._session.commit()
         return MemoryDeleted(deleted=count)
 
     # -- the organization setting ---------------------------------------------------------
@@ -131,6 +134,7 @@ class MemoryService:
             "memory_settings",
             details={"memory_enabled": row.memory_enabled, "retention_days": row.retention_days},
         )
+        self._session.commit()
         return MemorySettingsResponse(
             memory_enabled=row.memory_enabled, retention_days=row.retention_days
         )
