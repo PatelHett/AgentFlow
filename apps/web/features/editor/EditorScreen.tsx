@@ -222,6 +222,17 @@ function Editor({
     };
   }, [organizationId]);
 
+  // The notice is a toast: it goes away on its own.
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => {
+      setNotice("");
+    }, 6000);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [notice]);
+
   const dirty = isDirty(state);
   const selectedNode = useMemo(
     () => state.document.graph.nodes.find((n) => n.id === state.view.selectedNodeId) ?? null,
@@ -438,12 +449,19 @@ function Editor({
       <div
         aria-live="polite"
         data-testid="notice"
-        className="px-4 py-1 text-xs text-muted-foreground"
+        className="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2"
       >
-        {notice}
+        {notice && (
+          <p className="rounded-lg bg-primary px-4 py-2 text-sm text-primary-foreground shadow-lg">
+            {notice}
+          </p>
+        )}
       </div>
       {problem.length > 0 && (
-        <div role="alert" className="border-y bg-destructive/10 px-4 py-2 text-xs text-destructive">
+        <div
+          role="alert"
+          className="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-sm text-destructive"
+        >
           {problem.map((line) => (
             <p key={line}>{line}</p>
           ))}
@@ -484,9 +502,21 @@ function Editor({
               onViewportChange={(viewport) => {
                 setState((s) => setViewport(s, viewport));
               }}
+              onOpenAssistant={() => {
+                setAssistantOpen(true);
+              }}
             />
           </div>
-          <ValidationResults report={report} />
+          <ValidationResults
+            report={report}
+            nodes={state.document.graph.nodes}
+            onSelectNode={(id) => {
+              setState((s) => selectNode(s, id));
+            }}
+            onDismiss={() => {
+              setReport(null);
+            }}
+          />
         </main>
         <ConfigPanel
           node={selectedNode}

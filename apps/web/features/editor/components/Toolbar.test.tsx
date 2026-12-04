@@ -33,6 +33,35 @@ describe("Toolbar", () => {
     expect(screen.getByText("Version 3")).toBeInTheDocument();
   });
 
+  it("links back to the workflow list", () => {
+    setup();
+
+    expect(screen.getByRole("link", { name: /back to workflows/i })).toHaveAttribute(
+      "href",
+      "/workflows",
+    );
+  });
+
+  it("explains in a tooltip why a disabled action cannot run", async () => {
+    setup({ dirty: false });
+
+    await userEvent.setup().hover(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/no unsaved changes/i);
+  });
+
+  it("shows the keyboard shortcut in the tooltip", async () => {
+    setup({ canUndo: true });
+
+    await userEvent.setup().hover(screen.getByRole("button", { name: "Undo" }));
+
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/z/i);
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute(
+      "aria-keyshortcuts",
+      "Control+Z",
+    );
+  });
+
   it("labels a workflow that has never been saved as a draft", () => {
     setup({ version: null });
 
@@ -43,7 +72,7 @@ describe("Toolbar", () => {
     setup();
 
     expect(screen.getByRole("toolbar", { name: /workflow actions/i })).toBeInTheDocument();
-    for (const name of ["Save", "Validate", "Test", "Publish", "Undo", "Redo", "Auto-layout"]) {
+    for (const name of ["Save", "Validate", "Test run", "Publish", "Undo", "Redo", "Tidy up"]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
   });
@@ -69,14 +98,14 @@ describe("Toolbar", () => {
   it("runs Test on a saved workflow", async () => {
     const props = setup();
 
-    await userEvent.setup().click(screen.getByRole("button", { name: "Test" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Test run" }));
     expect(props.onTest).toHaveBeenCalledOnce();
   });
 
   it("keeps Test disabled while there are unsaved changes and says why", async () => {
     const props = setup({ dirty: true });
 
-    const test = screen.getByRole("button", { name: "Test" });
+    const test = screen.getByRole("button", { name: "Test run" });
     expect(test).toHaveAttribute("aria-disabled", "true");
     expect(test).toHaveAccessibleDescription(/save the workflow first/i);
     await userEvent.setup().click(test);
@@ -100,7 +129,7 @@ describe("Toolbar", () => {
 
     await user.click(screen.getByRole("button", { name: "Validate" }));
     await user.click(screen.getByRole("button", { name: "Publish" }));
-    await user.click(screen.getByRole("button", { name: "Auto-layout" }));
+    await user.click(screen.getByRole("button", { name: "Tidy up" }));
 
     expect(props.onValidate).toHaveBeenCalledOnce();
     expect(props.onPublish).toHaveBeenCalledOnce();
