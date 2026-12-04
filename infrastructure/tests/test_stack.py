@@ -188,6 +188,11 @@ def test_api_health_is_served_on_the_host_port() -> None:
 
 
 def test_web_container_reaches_api_through_compose_network() -> None:
-    status, body = http_get(PORT_ENV["WEB_HOST_PORT"])
+    status, body = http_get(PORT_ENV["WEB_HOST_PORT"], "/status")
     assert status == 200
     assert "API operational" in body
+
+
+def test_the_home_page_opens_the_workflows_list() -> None:
+    status, _ = http_get(PORT_ENV["WEB_HOST_PORT"])  # urllib follows the redirect
+    assert status == 200
