@@ -295,6 +295,12 @@ describe("the AI assistant chat builder (ADR-034)", () => {
     vi.unstubAllGlobals();
   });
 
+  it("opens with the assistant showing when asked to (Build with AI)", async () => {
+    render(<EditorScreen organizationId="o1" workflowId="w1" openAssistant />);
+    const toggle = await screen.findByRole("button", { name: "AI assistant" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("applies a proposal as an undoable, unsaved edit", async () => {
     const user = userEvent.setup();
     render(<EditorScreen organizationId="o1" workflowId="w1" />);

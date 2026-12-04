@@ -81,10 +81,13 @@ export function EditorScreen({
   organizationId,
   workflowId,
   agents,
+  openAssistant = false,
 }: {
   organizationId: string;
   workflowId: string;
   agents?: AgentGateway;
+  /** Start with the AI assistant open (the "Build with AI" entry point). */
+  openAssistant?: boolean;
 }) {
   const router = useRouter();
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
@@ -159,6 +162,7 @@ export function EditorScreen({
       organizationId={organizationId}
       workflowId={workflowId}
       initial={load.loaded}
+      openAssistant={openAssistant}
       {...(agents ? { agents } : {})}
       onUnauthorized={() => {
         router.replace("/login");
@@ -173,10 +177,12 @@ function Editor({
   initial,
   agents,
   onUnauthorized,
+  openAssistant,
 }: {
   organizationId: string;
   workflowId: string;
   initial: Loaded;
+  openAssistant: boolean;
   agents?: AgentGateway;
   onUnauthorized: () => void;
 }) {
@@ -187,7 +193,8 @@ function Editor({
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState<string[]>([]);
   const [report, setReport] = useState<ValidationReport | null>(null);
-  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(openAssistant);
+  const [focus, setFocus] = useState<{ nodeId: string; seq: number } | null>(null);
   const [tab, setTab] = useState<EditorTab>("editor");
 
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -508,6 +515,7 @@ function Editor({
             <Canvas
               state={state}
               issueCounts={issueCounts}
+              focus={focus}
               onDropNode={(type, position) => {
                 edit((s) => addNode(s, type, position));
               }}
@@ -541,6 +549,7 @@ function Editor({
             nodes={state.document.graph.nodes}
             onSelectNode={(id) => {
               setState((s) => selectNode(s, id));
+              setFocus((f) => ({ nodeId: id, seq: (f?.seq ?? 0) + 1 }));
             }}
             onDismiss={() => {
               setReport(null);

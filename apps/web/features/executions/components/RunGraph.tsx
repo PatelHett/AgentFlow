@@ -275,3 +275,8 @@ export function RunGraph({ ref, ...props }: RunGraphProps) {
     </section>
   );
 }
+
+/** Node id to its name, for titling a run's step cards. */
+export function nodeLabels(graph: WorkflowGraph): Record<string, string> {
+  return Object.fromEntries(graph.nodes.map((n) => [n.id, n.metadata.label]));
+}

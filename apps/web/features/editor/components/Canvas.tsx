@@ -13,7 +13,7 @@ import {
   type NodeChangeset,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useMemo, useRef, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, type DragEvent } from "react";
 
 import { checkConnection } from "../model/connections";
 import type { NodeType, Position } from "../model/catalog";
@@ -42,6 +42,8 @@ export interface CanvasProps {
   onViewportChange: (viewport: Viewport) => void;
   /** Opens the AI assistant; offered on the empty canvas when given. */
   onOpenAssistant?: () => void;
+  /** Pan to this node; a new `seq` repeats the pan for the same node (e.g. a validation issue). */
+  focus?: { nodeId: string; seq: number } | null;
 }
 
 /** Approximate size of a node card, to centre a node added from the empty-canvas guide. */
@@ -49,9 +51,22 @@ const NODE_SIZE = { width: 240, height: 80 };
 
 function Flow(props: CanvasProps) {
   const { state } = props;
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, setCenter, getZoom, getNode } = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
   const { graph } = state.document;
+
+  // Only a new focus request pans (getNode reads the live position without re-running on moves).
+  const focus = props.focus ?? null;
+  useEffect(() => {
+    if (focus === null) return;
+    const node = getNode(focus.nodeId);
+    if (!node) return;
+    const { x, y } = node.position;
+    void setCenter(x + NODE_SIZE.width / 2, y + NODE_SIZE.height / 2, {
+      zoom: Math.max(getZoom(), 1),
+      duration: 300,
+    });
+  }, [focus, setCenter, getZoom, getNode]);
   const { selectedNodeId, selectedEdgeId } = state.view;
 
   const nodes = useMemo<WorkflowFlowNode[]>(

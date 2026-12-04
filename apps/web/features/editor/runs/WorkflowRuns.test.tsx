@@ -168,6 +168,26 @@ describe("WorkflowRuns: the selected run", () => {
     );
   });
 
+  it("opens the node that failed in the end, not one whose retry succeeded", async () => {
+    api.listExecutions.mockResolvedValue({ items: [newer], next_cursor: null });
+    api.getRunDefinition.mockResolvedValue(linearGraph(["start", "retried", "boom"]));
+    api.getExecutionDetail.mockResolvedValue(
+      runDetail(RUN_A, "FAILED", [
+        rawStep({ node_id: "start" }),
+        rawStep({ node_id: "retried", attempt: 1, status: "FAILED" }),
+        rawStep({ node_id: "retried", attempt: 2, status: "COMPLETED" }),
+        rawStep({ node_id: "boom", status: "FAILED" }),
+      ]),
+    );
+    renderRuns();
+
+    const graph = await screen.findByRole("region", { name: "Run graph" });
+    expect(await within(graph).findByRole("button", { name: "Node boom: Failed" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
   it("clicking a node shows that node's step; a node that did not run says so", async () => {
     const user = userEvent.setup();
     api.getRunDefinition.mockResolvedValue(linearGraph(["start", "boom", "later"]));

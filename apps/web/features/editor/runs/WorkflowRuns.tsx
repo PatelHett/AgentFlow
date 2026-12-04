@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { Button } from "@/components/ui/button";
 import { getExecutionDetail, listExecutions } from "@/features/executions/api";
 import { formatDateTime, formatDuration } from "@/features/executions/components/format";
-import { RunGraph } from "@/features/executions/components/RunGraph";
+import { RunGraph, nodeLabels } from "@/features/executions/components/RunGraph";
 import { StepCard } from "@/features/executions/components/RunReport";
 import { StatusLabel } from "@/features/executions/components/StatusLabel";
 import { useRunDefinition } from "@/features/executions/components/useRunDefinition";
@@ -59,9 +59,11 @@ function stepOf(steps: readonly StepInfo[], nodeId: string): StepInfo | null {
 
 /** The node worth looking at first: one that failed or waits for approval. */
 function attentionNode(steps: readonly StepInfo[]): string | null {
+  // Judge each node by its latest attempt: an earlier failure that a retry fixed is not a problem.
+  const latest = steps.filter((x) => x.parent_step_id === null && stepOf(steps, x.node_id) === x);
   const s =
-    steps.find((x) => x.parent_step_id === null && x.status === "FAILED") ??
-    steps.find((x) => x.parent_step_id === null && x.status === "WAITING_APPROVAL");
+    latest.find((x) => x.status === "FAILED") ??
+    latest.find((x) => x.status === "WAITING_APPROVAL");
   return s?.node_id ?? null;
 }
 
@@ -211,6 +213,9 @@ function RunView({
             organizationId={organizationId}
             executionId={run.id}
             step={step}
+            {...(definition.state === "ready"
+              ? { label: nodeLabels(definition.graph)[step.node_id] ?? step.node_id }
+              : {})}
             selected
           />
         </ul>

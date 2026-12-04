@@ -3,9 +3,9 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { step } from "../model/fixtures";
+import { linearGraph, step } from "../model/fixtures";
 
-import { RunGraph, nodeRunStatus } from "./RunGraph";
+import { RunGraph, nodeLabels, nodeRunStatus } from "./RunGraph";
 import { stubReactFlowDom } from "./reactFlowTestDom";
 
 stubReactFlowDom();
@@ -140,5 +140,11 @@ describe("RunGraph", () => {
     );
     expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
+  });
+});
+
+describe("nodeLabels", () => {
+  it("maps node ids to their names", () => {
+    expect(nodeLabels(linearGraph(["a", "b"]))).toEqual({ a: "Node a", b: "Node b" });
   });
 });

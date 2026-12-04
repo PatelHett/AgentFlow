@@ -8,10 +8,19 @@ import { EditorScreen } from "./EditorScreen";
 export function EditorRoute({
   organizationId,
   workflowId,
+  openAssistant = false,
 }: {
   organizationId: string;
   workflowId: string;
+  openAssistant?: boolean;
 }) {
   const agents = useMemo(() => createAgentGateway(organizationId), [organizationId]);
-  return <EditorScreen organizationId={organizationId} workflowId={workflowId} agents={agents} />;
+  return (
+    <EditorScreen
+      organizationId={organizationId}
+      workflowId={workflowId}
+      agents={agents}
+      openAssistant={openAssistant}
+    />
+  );
 }

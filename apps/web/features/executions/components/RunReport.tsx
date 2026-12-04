@@ -32,6 +32,8 @@ export interface StepCardProps {
   onShowOnGraph?: (nodeId: string) => void;
   /** Replaced in tests; defaults to the approvals API. */
   approvals?: ApprovalsApi;
+  /** The node's name from the workflow; the card falls back to the node id. */
+  label?: string;
 }
 
 /** One Step's status, tool calls, output and input. */
@@ -41,6 +43,7 @@ export function StepCard({
   step,
   index,
   approvals,
+  label,
   selected = false,
   scrollIntoView = false,
   onSelect,
@@ -116,7 +119,12 @@ export function StepCard({
             {String(index + 1)}
           </span>
         )}
-        <h3 className="font-semibold">{escapeText(step.node_id)}</h3>
+        <h3 className="font-semibold">{escapeText(label ?? step.node_id)}</h3>
+        {label !== undefined && label !== step.node_id && (
+          <span className="font-mono text-xs text-muted-foreground">
+            {escapeText(step.node_id)}
+          </span>
+        )}
         <StatusLabel status={step.status} raw={step.rawStatus} />
         <span className="text-xs text-muted-foreground">
           {step.duration_ms !== null && formatDuration(step.duration_ms)}
@@ -236,6 +244,7 @@ export function RunReport({
   scrollToSelected = false,
   onSelectNode,
   onShowOnGraph,
+  nodeLabels,
 }: {
   organizationId: string;
   executionId: string;
@@ -248,6 +257,8 @@ export function RunReport({
   scrollToSelected?: boolean;
   onSelectNode?: (nodeId: string) => void;
   onShowOnGraph?: (nodeId: string) => void;
+  /** Node id to its name (from the run's workflow version), to title the cards. */
+  nodeLabels?: Record<string, string>;
 }) {
   // One card per node (its latest attempt), in the order the Steps started.
   const latest = new Map<string, StepInfo>();
@@ -269,6 +280,9 @@ export function RunReport({
             step={step}
             index={i}
             {...(approvals ? { approvals } : {})}
+            {...(nodeLabels?.[step.node_id] !== undefined
+              ? { label: nodeLabels[step.node_id] }
+              : {})}
             selected={step.node_id === selectedNodeId}
             scrollIntoView={scrollToSelected}
             {...(onSelectNode ? { onSelect: onSelectNode } : {})}

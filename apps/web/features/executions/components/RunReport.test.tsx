@@ -123,3 +123,21 @@ describe("RunReport approvals", () => {
     expect(screen.getAllByRole("region", { name: "Approval" })).toHaveLength(1);
   });
 });
+
+describe("RunReport names", () => {
+  it("titles a card with the node's name and keeps its id beside it", () => {
+    render(
+      <RunReport
+        organizationId={ORG_ID}
+        executionId={EXECUTION_ID}
+        steps={steps}
+        nodeLabels={{ fetch: "Fetch the page" }}
+      />,
+    );
+    const card = screen.getByRole("listitem", { name: "Step fetch" });
+    expect(within(card).getByRole("heading", { name: "Fetch the page" })).toBeInTheDocument();
+    expect(within(card).getByText("fetch")).toBeInTheDocument();
+    const plain = screen.getByRole("listitem", { name: "Step start" });
+    expect(within(plain).getByRole("heading", { name: "start" })).toBeInTheDocument();
+  });
+});

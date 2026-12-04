@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { ApiError, getExecutionDetail, listWorkflowNames, openStream } from "./api";
 import { Inspector } from "./components/Inspector";
 import { formatDateTime, formatDuration, formatTime } from "./components/format";
-import { RunGraph } from "./components/RunGraph";
+import { RunGraph, nodeLabels } from "./components/RunGraph";
 import { RunReport } from "./components/RunReport";
 import { StatusLabel } from "./components/StatusLabel";
 import { Timeline, type TimelineHandle } from "./components/Timeline";
@@ -418,6 +418,7 @@ export function ExecutionScreen({
         organizationId={organizationId}
         executionId={executionId}
         steps={steps}
+        {...(definition.state === "ready" ? { nodeLabels: nodeLabels(definition.graph) } : {})}
         selectedNodeId={picked?.nodeId ?? null}
         scrollToSelected={picked?.from === "graph"}
         onSelectNode={pickFromReport}
