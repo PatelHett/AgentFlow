@@ -1,4 +1,6 @@
 /** Builders for tests and the e2e fixtures: shapes as the API returns them. */
+import type { WorkflowGraph } from "@agentflow/workflow-schema";
+
 import {
   parseEvent,
   parseExecutionDetail,
@@ -145,4 +147,22 @@ export function logEvent(seq: number, message: string, node: string | null = nul
   });
   if (!event) throw new Error("bad event fixture");
   return event;
+}
+
+/** A straight-line workflow graph: the first id is a manual trigger, the rest HTTP actions. */
+export function linearGraph(ids: string[]): WorkflowGraph {
+  const graph = {
+    schema_version: "1.0",
+    nodes: ids.map((id, i) => ({
+      id,
+      type: i === 0 ? "trigger.manual" : "action.http",
+      category: i === 0 ? "trigger" : "action",
+      inputs: [],
+      outputs: [],
+      metadata: { label: `Node ${id}`, description: null, position: { x: i * 300, y: 0 } },
+      config: i === 0 ? {} : { method: "GET", url: "https://example.test" },
+    })),
+    edges: ids.slice(1).map((id, i) => ({ id: `e${String(i)}`, source: ids[i], target: id })),
+  };
+  return graph as unknown as WorkflowGraph;
 }

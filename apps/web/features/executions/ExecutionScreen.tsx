@@ -9,9 +9,11 @@ import { Button } from "@/components/ui/button";
 import { ApiError, getExecutionDetail, listWorkflowNames, openStream } from "./api";
 import { Inspector } from "./components/Inspector";
 import { formatDateTime, formatDuration, formatTime } from "./components/format";
+import { RunGraph } from "./components/RunGraph";
 import { RunReport } from "./components/RunReport";
 import { StatusLabel } from "./components/StatusLabel";
 import { Timeline, type TimelineHandle } from "./components/Timeline";
+import { useRunDefinition } from "./components/useRunDefinition";
 import { statusCounts, ThrottledAnnouncer } from "./model/announce";
 import { LiveFollower, shouldFollow, type LiveStatus } from "./model/live";
 import { escapeText } from "./model/payload";
@@ -74,6 +76,27 @@ export function ExecutionScreen({
   const follower = useRef<LiveFollower | null>(null);
   const initial = useRef<ExecutionDetail | null>(null);
   const [lastChange, setLastChange] = useState<number | null>(null);
+  // Two-way selection between the run graph and the report; `from` decides what scrolls.
+  const [picked, setPicked] = useState<{ nodeId: string; from: "graph" | "report" } | null>(null);
+  const graphRef = useRef<HTMLElement>(null);
+  const definition = useRunDefinition(
+    organizationId,
+    timeline?.execution.workflow_id ?? null,
+    timeline?.execution.workflow_version_id ?? null,
+  );
+  const pickFromGraph = useCallback((nodeId: string) => {
+    setPicked({ nodeId, from: "graph" });
+  }, []);
+  const pickFromReport = useCallback((nodeId: string) => {
+    setPicked({ nodeId, from: "report" });
+  }, []);
+  const showOnGraph = useCallback((nodeId: string) => {
+    setPicked({ nodeId, from: "report" });
+    const graph = graphRef.current;
+    if (graph && typeof graph.scrollIntoView === "function") {
+      graph.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
 
   // --- history ---------------------------------------------------------------------------------
   useEffect(() => {
@@ -372,7 +395,34 @@ export function ExecutionScreen({
         </p>
       )}
 
-      <RunReport organizationId={organizationId} executionId={executionId} steps={steps} />
+      {definition.state === "ready" && (
+        <RunGraph
+          ref={graphRef}
+          className="scroll-mt-4"
+          definition={definition.graph}
+          steps={steps}
+          selectedNodeId={picked?.nodeId ?? null}
+          onSelectNode={pickFromGraph}
+        />
+      )}
+      {definition.state === "loading" && (
+        <p className="text-sm text-muted-foreground">Loading the workflow graph…</p>
+      )}
+      {definition.state === "error" && (
+        <p className="rounded-lg border p-4 text-sm text-muted-foreground">
+          The workflow graph for this run could not be loaded
+        </p>
+      )}
+
+      <RunReport
+        organizationId={organizationId}
+        executionId={executionId}
+        steps={steps}
+        selectedNodeId={picked?.nodeId ?? null}
+        scrollToSelected={picked?.from === "graph"}
+        onSelectNode={pickFromReport}
+        {...(definition.state === "ready" ? { onShowOnGraph: showOnGraph } : {})}
+      />
 
       <h2 className="pt-2 text-lg font-semibold tracking-tight">Timeline</h2>
       <div

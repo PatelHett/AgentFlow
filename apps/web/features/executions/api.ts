@@ -1,5 +1,7 @@
 /** Read-only calls of the Executions UI. Everything goes through the BFF (no token in the page). */
-import { apiFetch, ApiError, listWorkflows } from "@/lib/apiClient";
+import { validateWorkflowGraph, type WorkflowGraph } from "@agentflow/workflow-schema";
+
+import { apiFetch, ApiError, listWorkflows, type WorkflowVersionDto } from "@/lib/apiClient";
 
 import {
   parseEvent,
@@ -99,6 +101,45 @@ export async function listExecutions(
 export async function listWorkflowNames(organizationId: string): Promise<Map<string, string>> {
   const workflows = await listWorkflows(organizationId);
   return new Map(workflows.map((w) => [w.id, w.name]));
+}
+
+interface VersionSummary {
+  id: string;
+  version_number: number;
+}
+
+// Versions are immutable, so a definition fetched once is good for the rest of the session.
+const definitions = new Map<string, Promise<WorkflowGraph>>();
+
+/**
+ * The definition of the exact version a run used (not the latest): the version id is mapped to
+ * its number through the version list, then that version is fetched and validated as a graph.
+ */
+export function getRunDefinition(
+  organizationId: string,
+  workflowId: string,
+  versionId: string,
+): Promise<WorkflowGraph> {
+  const key = `${organizationId}/${workflowId}/${versionId}`;
+  const cached = definitions.get(key);
+  if (cached !== undefined) return cached;
+  const path = `/organizations/${organizationId}/workflows/${workflowId}/versions`;
+  const loading = (async () => {
+    const list = await apiFetch<unknown>(path);
+    const match = Array.isArray(list)
+      ? (list as Partial<VersionSummary>[]).find((v) => v.id === versionId)
+      : undefined;
+    if (match === undefined || typeof match.version_number !== "number") {
+      throw new UnexpectedResponse("unknown workflow version");
+    }
+    const version = await apiFetch<WorkflowVersionDto>(`${path}/${String(match.version_number)}`);
+    const parsed = validateWorkflowGraph(version.definition);
+    if (!parsed.ok) throw new UnexpectedResponse("the stored definition is not a workflow graph");
+    return parsed.graph;
+  })();
+  definitions.set(key, loading);
+  loading.catch(() => definitions.delete(key));
+  return loading;
 }
 
 /** Open the live stream through the BFF stream route. Only the resume position is sent. */

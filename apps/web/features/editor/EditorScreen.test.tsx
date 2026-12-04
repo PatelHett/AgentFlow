@@ -7,6 +7,12 @@ import { EditorScreen } from "./EditorScreen";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 // React Flow needs real layout and measuring; the palette and toolbar are the interface under test.
 vi.mock("./components/Canvas", () => ({ Canvas: () => <div data-testid="canvas-stub" /> }));
+// The runs panel has its own tests; here only the switch between the two views matters.
+vi.mock("./runs/WorkflowRuns", () => ({
+  WorkflowRuns: ({ workflowId }: { workflowId: string }) => (
+    <div data-testid="runs-stub">runs of {workflowId}</div>
+  ),
+}));
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -67,6 +73,45 @@ describe("saving while the canvas stays editable", () => {
     finishSave(savedVersion.clone());
 
     expect(await screen.findByText("All changes saved")).toBeInTheDocument();
+  });
+});
+
+describe("the Editor | Executions tabs", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.endsWith("/versions/latest")) return Promise.resolve(json({}, 404));
+        if (url.includes("/executions?")) {
+          return Promise.resolve(json({ items: [], next_cursor: null }));
+        }
+        return Promise.resolve(
+          json({ id: "w1", project_id: "p", name: "Flow", description: null }),
+        );
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the runs in place of the canvas, keeping the toolbar and the unsaved edits", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await user.click(await screen.findByRole("button", { name: /manual trigger/i }));
+    expect(screen.getByRole("tab", { name: "Editor" })).toHaveAttribute("aria-selected", "true");
+
+    await user.click(screen.getByRole("tab", { name: /Executions/ }));
+    expect(screen.getByTestId("runs-stub")).toHaveTextContent("runs of w1");
+    // The canvas stays mounted but hidden, so its viewport and the assistant chat survive.
+    expect(screen.getByTestId("canvas-stub")).not.toBeVisible();
+    expect(screen.queryByRole("button", { name: /http request/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Editor" }));
+    expect(screen.getByTestId("canvas-stub")).toBeVisible();
+    expect(screen.queryByTestId("runs-stub")).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });
 });
 
