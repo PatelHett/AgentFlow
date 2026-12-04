@@ -6,6 +6,7 @@ import { getStepDetail, getStepPayload } from "../api";
 import { escapeText } from "../model/payload";
 import type { StepDetail, StepInfo } from "../model/schemas";
 
+import { ApprovalActions, type ApprovalsApi } from "./ApprovalActions";
 import { formatDuration } from "./format";
 import { ToolCallItem } from "./Inspector";
 import { PayloadView } from "./PayloadView";
@@ -18,11 +19,13 @@ function StepCard({
   executionId,
   step,
   index,
+  approvals,
 }: {
   organizationId: string;
   executionId: string;
   step: StepInfo;
   index: number;
+  approvals?: ApprovalsApi;
 }) {
   const stepId = step.id;
   // The status is part of the key so a Step that finishes while on screen loads its final output.
@@ -74,6 +77,14 @@ function StepCard({
       </div>
       {step.failure_reason !== null && (
         <p className="text-sm text-red-700 dark:text-red-300">{escapeText(step.failure_reason)}</p>
+      )}
+      {step.status === "WAITING_APPROVAL" && (
+        <ApprovalActions
+          organizationId={organizationId}
+          executionId={executionId}
+          nodeId={step.node_id}
+          {...(approvals ? { api: approvals } : {})}
+        />
       )}
       {stepId === null && <p className="text-sm text-muted-foreground">Waiting for details…</p>}
       {stepId !== null && current === null && (
@@ -158,10 +169,13 @@ export function RunReport({
   organizationId,
   executionId,
   steps,
+  approvals,
 }: {
   organizationId: string;
   executionId: string;
   steps: StepInfo[];
+  /** Replaced in tests; defaults to the approvals API. */
+  approvals?: ApprovalsApi;
 }) {
   // One card per node (its latest attempt), in the order the Steps started.
   const latest = new Map<string, StepInfo>();
@@ -182,6 +196,7 @@ export function RunReport({
             executionId={executionId}
             step={step}
             index={i}
+            {...(approvals ? { approvals } : {})}
           />
         ))}
       </ol>
