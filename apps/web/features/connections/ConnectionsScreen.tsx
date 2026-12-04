@@ -1,8 +1,12 @@
 "use client";
 
+import { Eye, Lock, MailPlus, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { Alert } from "@/components/ui/alert";
+import { StatusPill, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 import {
   CONNECT_ERRORS,
@@ -109,7 +113,6 @@ export function ConnectionsScreen({
   const notConfigured = app !== null && !app.configured;
   const connectDisabled = connecting || notConfigured || !canConnect;
 
-  const banner = "rounded-lg border p-3 text-sm";
   const connectButton = (
     <Button
       disabled={connectDisabled}
@@ -124,23 +127,22 @@ export function ConnectionsScreen({
   return (
     <section className="space-y-6">
       <ul className="grid gap-3 text-sm sm:grid-cols-3">
-        {[
-          ["Personal", "Only you can use your connection. Nobody else, not even an Admin."],
-          ["Runs as you", "Your workflows, schedules and webhooks use your mailbox."],
-          ["Read-only", "AgentFlow reads mail and never sends it."],
-        ].map(([title, text]) => (
-          <li key={title} className="rounded-lg border bg-muted/40 p-3">
+        {(
+          [
+            [Lock, "Personal", "Only you can use your connection. Nobody else, not even an Admin."],
+            [UserRound, "Runs as you", "Your workflows, schedules and webhooks use your mailbox."],
+            [Eye, "Read-only", "AgentFlow reads mail and never sends it."],
+          ] as const
+        ).map(([Icon, title, text]) => (
+          <li key={title} className="rounded-xl border bg-card p-4 shadow-sm">
+            <Icon aria-hidden="true" className="mb-2 size-4 text-indigo-600 dark:text-indigo-400" />
             <p className="font-medium">{title}</p>
             <p className="mt-0.5 text-muted-foreground">{text}</p>
           </li>
         ))}
       </ul>
 
-      {connected && (
-        <p role="status" className={`${banner} border-green-600/40 bg-green-600/10`}>
-          Gmail connected.
-        </p>
-      )}
+      {connected && <Alert tone="success">Gmail connected.</Alert>}
       {[
         redirectError
           ? (CONNECT_ERRORS[redirectError] ?? "The connection could not be completed. Try again.")
@@ -150,19 +152,15 @@ export function ConnectionsScreen({
       ]
         .filter(Boolean)
         .map((message) => (
-          <p
-            key={message}
-            role="alert"
-            className={`${banner} border-destructive/40 bg-destructive/10 text-destructive`}
-          >
+          <Alert key={message} tone="danger">
             {message}
-          </p>
+          </Alert>
         ))}
 
-      <div className="rounded-lg border bg-card shadow-sm">
+      <div className="rounded-xl border bg-card shadow-sm">
         <div className="flex items-center justify-between gap-3 border-b p-4">
           <div>
-            <h2 className="text-lg font-semibold tracking-tight">My connections</h2>
+            <h2 className="text-base font-semibold tracking-tight">My connections</h2>
             <p className="text-sm text-muted-foreground">
               Mailboxes your workflows can read as you.
             </p>
@@ -170,10 +168,20 @@ export function ConnectionsScreen({
           {mine !== null && mine.length > 0 && connectButton}
         </div>
 
+        {mine === null && !loadError && (
+          <div aria-busy="true" className="space-y-3 p-4">
+            <span className="sr-only">Loading your connections</span>
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-2/3" />
+          </div>
+        )}
         {mine !== null && (
           <ul aria-label="My connections" className="divide-y">
             {mine.length === 0 && (
               <li className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+                <span className="flex size-11 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                  <MailPlus aria-hidden="true" className="size-5" />
+                </span>
                 <p className="text-sm text-muted-foreground">
                   You have not connected a mailbox yet.
                 </p>
@@ -267,9 +275,9 @@ export function ConnectionsScreen({
       </div>
 
       {canManage && everyone !== null && (
-        <div className="rounded-lg border bg-card shadow-sm">
+        <div className="rounded-xl border bg-card shadow-sm">
           <div className="border-b p-4">
-            <h2 className="text-lg font-semibold tracking-tight">All connections</h2>
+            <h2 className="text-base font-semibold tracking-tight">All connections</h2>
             <p className="text-sm text-muted-foreground">
               You can see that a connection exists and revoke it. You cannot use or read it.
             </p>
@@ -326,19 +334,13 @@ export function ConnectionsScreen({
   );
 }
 
-const BADGE_STYLES: Record<Connection["status"], string> = {
-  active: "border-green-600/40 bg-green-600/10 text-green-800",
-  expired: "border-amber-600/40 bg-amber-600/10 text-amber-800",
-  revoked: "border-border bg-muted text-muted-foreground",
-  error: "border-destructive/40 bg-destructive/10 text-destructive",
+const BADGE_TONES: Record<Connection["status"], Tone> = {
+  active: "success",
+  expired: "warning",
+  revoked: "neutral",
+  error: "danger",
 };
 
 function StatusBadge({ status }: { status: Connection["status"] }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${BADGE_STYLES[status]}`}
-    >
-      {STATUS_LABELS[status]}
-    </span>
-  );
+  return <StatusPill tone={BADGE_TONES[status]}>{STATUS_LABELS[status]}</StatusPill>;
 }

@@ -1,55 +1,49 @@
 "use client";
 
+import { Mail } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 
-import { ApiError, getMe, type Membership } from "@/lib/apiClient";
+import { MembershipFallback } from "@/components/membership-fallback";
+import { Button } from "@/components/ui/button";
+import { Page } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page-header";
 import { GoogleAppScreen } from "@/features/connections/GoogleAppScreen";
+import { useMembership } from "@/lib/useMembership";
+
+const TITLE = "Google app";
+const DESCRIPTION =
+  "One Google OAuth app for the whole organization. Every member then connects their own Gmail with the Connect Gmail button; no one needs Google credentials of their own.";
 
 export default function GoogleAppPage() {
-  const router = useRouter();
-  const [membership, setMembership] = useState<Membership | null>(null);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const first = (await getMe()).memberships[0];
-        if (first) setMembership(first);
-        else setError("You are not a member of any organization.");
-      } catch (caught) {
-        if (caught instanceof ApiError && caught.status === 401) router.replace("/login");
-        else setError("Settings could not be loaded.");
-      }
-    })();
-  }, [router]);
-
+  const session = useMembership();
+  if (!session.membership)
+    return (
+      <MembershipFallback
+        session={session}
+        title={TITLE}
+        description={DESCRIPTION}
+        width="narrow"
+      />
+    );
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Google app</h1>
-        <nav className="flex gap-4 text-sm">
-          <Link href="/settings/connections" className="underline">
-            Gmail connections
-          </Link>
-          <Link href="/workflows" className="underline">
-            Back to workflows
-          </Link>
-        </nav>
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {membership && (
-        <GoogleAppScreen
-          organizationId={membership.organization_id}
-          role={membership.role}
-          defaultOrigin={typeof window === "undefined" ? "" : window.location.origin}
-        />
-      )}
-    </main>
+    <Page width="narrow">
+      <PageHeader
+        title={TITLE}
+        description={DESCRIPTION}
+        actions={
+          <Button asChild variant="outline">
+            <Link href="/settings/connections">
+              <Mail aria-hidden="true" />
+              Gmail connections
+            </Link>
+          </Button>
+        }
+      />
+      <GoogleAppScreen
+        organizationId={session.membership.organization_id}
+        role={session.membership.role}
+        defaultOrigin={typeof window === "undefined" ? "" : window.location.origin}
+      />
+    </Page>
   );
 }

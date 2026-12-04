@@ -1,0 +1,323 @@
+"use client";
+
+import {
+  ChevronRight,
+  LayoutTemplate,
+  Plus,
+  Search,
+  Sparkles,
+  Upload,
+  Workflow as WorkflowIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Page } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page-header";
+import { SkeletonList } from "@/components/ui/skeleton";
+import { bundlesApi, type BundlesApi } from "@/features/bundles/api";
+import { ExportButton } from "@/features/bundles/ExportButton";
+import { StatusLabel } from "@/features/executions/components/StatusLabel";
+import type { ExecutionStatus } from "@/features/executions/model/schemas";
+import { ApiError, type WorkflowSummary } from "@/lib/apiClient";
+import { formatRelative } from "@/lib/relativeTime";
+
+export interface LastRun {
+  status: ExecutionStatus;
+  at: string;
+}
+
+export interface WorkflowsApi {
+  list: (organizationId: string) => Promise<WorkflowSummary[]>;
+  create: (organizationId: string, name: string) => Promise<WorkflowSummary>;
+  /** The most recent run of each workflow that has one. A failure only costs the column. */
+  lastRuns: (organizationId: string) => Promise<Map<string, LastRun>>;
+}
+
+const SEARCH_THRESHOLD = 5;
+
+export function WorkflowsScreen({
+  organizationId,
+  api,
+  bundles = bundlesApi,
+}: {
+  organizationId: string;
+  api: WorkflowsApi;
+  bundles?: BundlesApi;
+}) {
+  const router = useRouter();
+  const [workflows, setWorkflows] = useState<WorkflowSummary[] | null>(null);
+  const [runs, setRuns] = useState<Map<string, LastRun>>(new Map());
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [name, setName] = useState("");
+  const [withAssistant, setWithAssistant] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState("");
+  const nameInput = useRef<HTMLInputElement>(null);
+
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => {
+    setLoadFailed(false);
+    setAttempt((n) => n + 1);
+  };
+
+  useEffect(() => {
+    const live = { cancelled: false };
+    api.list(organizationId).then(
+      (list) => {
+        if (!live.cancelled) setWorkflows(list);
+      },
+      (caught: unknown) => {
+        if (live.cancelled) return;
+        if (caught instanceof ApiError && caught.status === 401) router.replace("/login");
+        else setLoadFailed(true);
+      },
+    );
+    return () => {
+      live.cancelled = true;
+    };
+  }, [api, organizationId, router, attempt]);
+
+  useEffect(() => {
+    api.lastRuns(organizationId).then(setRuns, () => undefined);
+  }, [api, organizationId]);
+
+  const startWithAssistant = () => {
+    setWithAssistant(true);
+    nameInput.current?.focus();
+  };
+
+  const create = async (event: SyntheticEvent) => {
+    event.preventDefault();
+    if (!name.trim()) return;
+    setCreating(true);
+    setCreateError("");
+    try {
+      const workflow = await api.create(organizationId, name.trim());
+      router.push(
+        `/editor/${organizationId}/${workflow.id}${withAssistant ? "?assistant=open" : ""}`,
+      );
+    } catch {
+      setCreateError(
+        "That workflow could not be created. Names must be unique: choose a different name and try again.",
+      );
+      setCreating(false);
+    }
+  };
+
+  const needle = query.trim().toLowerCase();
+  const shown =
+    workflows?.filter(
+      (w) =>
+        !needle ||
+        w.name.toLowerCase().includes(needle) ||
+        (w.description ?? "").toLowerCase().includes(needle),
+    ) ?? [];
+
+  return (
+    <Page>
+      <PageHeader
+        title="Workflows"
+        description="Automations that run on demand, on a schedule or from a webhook. Open one to edit it in the visual editor."
+        actions={
+          <>
+            <Button asChild variant="outline">
+              <Link href="/import">
+                <Upload aria-hidden="true" />
+                Import
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/templates">
+                <LayoutTemplate aria-hidden="true" />
+                Browse templates
+              </Link>
+            </Button>
+          </>
+        }
+      />
+
+      <Card>
+        <form
+          onSubmit={(event) => {
+            void create(event);
+          }}
+          className="flex flex-col gap-3 p-4 sm:flex-row sm:items-end"
+        >
+          <div className="flex-1 space-y-1.5">
+            <Label htmlFor="workflow-name">New workflow name</Label>
+            <Input
+              id="workflow-name"
+              ref={nameInput}
+              placeholder="For example: Summarize unread mail every morning"
+              value={name}
+              onChange={(event) => {
+                setName(event.target.value);
+              }}
+            />
+          </div>
+          <div className="flex gap-2">
+            {withAssistant && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setWithAssistant(false);
+                }}
+              >
+                Cancel
+              </Button>
+            )}
+            <Button type="submit" disabled={creating || !name.trim()}>
+              {withAssistant ? <Sparkles aria-hidden="true" /> : <Plus aria-hidden="true" />}
+              {withAssistant ? "Create and open assistant" : "Create workflow"}
+            </Button>
+          </div>
+        </form>
+        {withAssistant && (
+          <p className="-mt-1 px-4 pb-4 text-xs text-muted-foreground">
+            Name the workflow, then describe what it should do to the AI assistant in the editor.
+          </p>
+        )}
+      </Card>
+
+      {createError && <Alert tone="danger">{createError}</Alert>}
+
+      {loadFailed && (
+        <Alert
+          tone="danger"
+          title="Workflows could not be loaded"
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                retry();
+              }}
+            >
+              Try again
+            </Button>
+          }
+        >
+          Check your connection. If it keeps happening, the API may be down: see the status page.
+        </Alert>
+      )}
+
+      {workflows === null && !loadFailed && <SkeletonList rows={4} label="Loading workflows" />}
+
+      {workflows !== null && (
+        <div className="space-y-3">
+          {workflows.length > SEARCH_THRESHOLD && (
+            <div className="relative max-w-sm">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                aria-label="Search workflows"
+                placeholder="Search workflows"
+                className="pl-9"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                }}
+              />
+            </div>
+          )}
+          <ul
+            aria-label="Workflows"
+            className={
+              workflows.length === 0
+                ? ""
+                : "divide-y overflow-hidden rounded-xl border bg-card shadow-sm"
+            }
+          >
+            {workflows.length === 0 && (
+              <li>
+                <EmptyState
+                  icon={WorkflowIcon}
+                  title="Create your first workflow"
+                  description="Start from a ready-made template, describe what you need to the AI assistant, or name a blank workflow above."
+                  action={
+                    <>
+                      <Button asChild>
+                        <Link href="/templates">Create from template</Link>
+                      </Button>
+                      <Button type="button" variant="outline" onClick={startWithAssistant}>
+                        <Sparkles aria-hidden="true" />
+                        Build with AI
+                      </Button>
+                    </>
+                  }
+                />
+              </li>
+            )}
+            {workflows.length > 0 && shown.length === 0 && (
+              <li className="px-5 py-8 text-center text-sm text-muted-foreground">
+                No workflow matches &quot;{query}&quot;.
+              </li>
+            )}
+            {shown.map((workflow) => {
+              const run = runs.get(workflow.id);
+              return (
+                <li
+                  key={workflow.id}
+                  className="group flex items-center gap-3 pr-3 transition-colors hover:bg-muted/40"
+                >
+                  <Link
+                    href={`/editor/${organizationId}/${workflow.id}`}
+                    className="flex min-w-0 flex-1 items-center gap-3 py-3.5 pl-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
+                    >
+                      <WorkflowIcon className="size-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{workflow.name}</span>
+                      {workflow.description && (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {workflow.description}
+                        </span>
+                      )}
+                    </span>
+                  </Link>
+                  <span className="hidden shrink-0 items-center gap-2 text-xs text-muted-foreground sm:flex">
+                    {run ? (
+                      <>
+                        <StatusLabel status={run.status} />
+                        <span>{formatRelative(run.at)}</span>
+                      </>
+                    ) : (
+                      <span>Never run</span>
+                    )}
+                  </span>
+                  <ExportButton
+                    organizationId={organizationId}
+                    workflowId={workflow.id}
+                    name={workflow.name}
+                    api={bundles}
+                  />
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="hidden size-4 shrink-0 text-muted-foreground/60 sm:block"
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </Page>
+  );
+}

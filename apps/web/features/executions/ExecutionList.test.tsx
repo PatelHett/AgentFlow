@@ -79,7 +79,7 @@ describe("ExecutionList", () => {
     expect(await screen.findByText("No Executions yet")).toBeInTheDocument();
     expect(
       screen.getAllByRole("link", { name: /workflows/i }).map((l) => l.getAttribute("href")),
-    ).toEqual(["/workflows", "/workflows"]);
+    ).toEqual(["/workflows"]); // the sidebar links there too; the page offers one way back
   });
 
   it("a filter with no match says so and offers to clear it", async () => {

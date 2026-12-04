@@ -1,68 +1,62 @@
 "use client";
 
+import { KeyRound } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 
-import { ApiError, getMe, type Membership } from "@/lib/apiClient";
+import { MembershipFallback } from "@/components/membership-fallback";
+import { Button } from "@/components/ui/button";
+import { Page } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page-header";
 import { ConnectionsScreen } from "@/features/connections/ConnectionsScreen";
+import { useMembership } from "@/lib/useMembership";
+
+const TITLE = "Gmail connections";
+const DESCRIPTION = "Connect your own Gmail so your workflows can read your mail.";
 
 function ConnectionsPage() {
-  const router = useRouter();
   const params = useSearchParams();
-  const [membership, setMembership] = useState<Membership | null>(null);
-  const [error, setError] = useState("");
+  const session = useMembership();
+  if (!session.membership)
+    return (
+      <MembershipFallback
+        session={session}
+        title={TITLE}
+        description={DESCRIPTION}
+        width="narrow"
+      />
+    );
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const first = (await getMe()).memberships[0];
-        if (first) setMembership(first);
-        else setError("You are not a member of any organization.");
-      } catch (caught) {
-        if (caught instanceof ApiError && caught.status === 401) router.replace("/login");
-        else setError("Settings could not be loaded.");
-      }
-    })();
-  }, [router]);
-
-  const isAdmin = membership?.role === "admin" || membership?.role === "owner";
+  const { role } = session.membership;
+  const isAdmin = role === "admin" || role === "owner";
   return (
-    <main className="mx-auto max-w-3xl space-y-6 p-8">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Gmail connections</h1>
-          <p className="text-sm text-muted-foreground">
-            Connect your own Gmail so your workflows can read your mail.
-          </p>
-        </div>
-        {isAdmin && (
-          <Link
-            href="/settings/google-app"
-            className="shrink-0 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-accent"
-          >
-            Google app settings
-          </Link>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      {membership && (
-        <ConnectionsScreen
-          organizationId={membership.organization_id}
-          role={membership.role}
-          connected={params.get("connected")}
-          error={params.get("error")}
-        />
-      )}
-    </main>
+    <Page width="narrow">
+      <PageHeader
+        title={TITLE}
+        description={DESCRIPTION}
+        actions={
+          isAdmin && (
+            <Button asChild variant="outline">
+              <Link href="/settings/google-app">
+                <KeyRound aria-hidden="true" />
+                Google app settings
+              </Link>
+            </Button>
+          )
+        }
+      />
+      <ConnectionsScreen
+        organizationId={session.membership.organization_id}
+        role={role}
+        connected={params.get("connected")}
+        error={params.get("error")}
+      />
+    </Page>
   );
 }
 
-export default function Page() {
+export default function ConnectionsRoute() {
   return (
     <Suspense>
       <ConnectionsPage />
