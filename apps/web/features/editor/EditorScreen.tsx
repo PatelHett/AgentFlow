@@ -52,6 +52,8 @@ import {
   type EditorState,
 } from "./model/editorState";
 import { loadWorkflowGraph, serializeWorkflow, toCanonicalGraph } from "./model/serialization";
+import { EditorTabs, panelId, tabId, type EditorTab } from "./runs/EditorTabs";
+import { WorkflowRuns } from "./runs/WorkflowRuns";
 
 interface Loaded {
   title: string;
@@ -186,6 +188,7 @@ function Editor({
   const [problem, setProblem] = useState<string[]>([]);
   const [report, setReport] = useState<ValidationReport | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [tab, setTab] = useState<EditorTab>("editor");
 
   const [presets, setPresets] = useState<Preset[]>([]);
   const [connections, setConnections] = useState<Connection[] | undefined>(undefined);
@@ -404,14 +407,18 @@ function Editor({
     edit(autoLayout);
   };
 
+  // The canvas stays mounted (hidden) on the Executions tab: only Save acts on what is not shown.
+  const onCanvas = (action: () => void) => () => {
+    if (tab === "editor") action();
+  };
   useEditorShortcuts({
     onSave: () => {
       if (dirty && !busy) void save();
     },
-    onUndo: doUndo,
-    onRedo: doRedo,
-    onDelete: deleteSelection,
-    onAutoLayout: doLayout,
+    onUndo: onCanvas(doUndo),
+    onRedo: onCanvas(doRedo),
+    onDelete: onCanvas(deleteSelection),
+    onAutoLayout: onCanvas(doLayout),
   });
 
   return (
@@ -449,7 +456,29 @@ function Editor({
           ))}
         </div>
       )}
-      <div className="flex min-h-0 flex-1">
+      <EditorTabs
+        organizationId={organizationId}
+        workflowId={workflowId}
+        active={tab}
+        onChange={setTab}
+      />
+      {tab === "executions" && (
+        <div
+          role="tabpanel"
+          id={panelId("executions")}
+          aria-labelledby={tabId("executions")}
+          className="flex min-h-0 flex-1"
+        >
+          <WorkflowRuns organizationId={organizationId} workflowId={workflowId} />
+        </div>
+      )}
+      <div
+        role="tabpanel"
+        id={panelId("editor")}
+        aria-labelledby={tabId("editor")}
+        hidden={tab !== "editor"}
+        className={tab === "editor" ? "flex min-h-0 flex-1" : "hidden"}
+      >
         <NodePalette
           onAdd={addAtViewportCenter}
           presets={presets}

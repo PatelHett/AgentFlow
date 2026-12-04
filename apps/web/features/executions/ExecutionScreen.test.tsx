@@ -4,8 +4,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/apiClient";
 
-import { EXECUTION_ID, ORG_ID, at, detail, rawStep, stepEvent } from "./model/fixtures";
+import { stubReactFlowDom } from "./components/reactFlowTestDom";
+import {
+  EXECUTION_ID,
+  ORG_ID,
+  at,
+  detail,
+  linearGraph,
+  rawStep,
+  stepEvent,
+} from "./model/fixtures";
 import { parseStepDetail } from "./model/schemas";
+
+stubReactFlowDom();
 
 const api = vi.hoisted(() => ({
   getExecutionDetail: vi.fn(),
@@ -14,6 +25,7 @@ const api = vi.hoisted(() => ({
   listLogs: vi.fn(),
   listWorkflowNames: vi.fn(),
   openStream: vi.fn(),
+  getRunDefinition: vi.fn(),
 }));
 vi.mock("./api", async () => ({
   ...api,
@@ -37,6 +49,7 @@ beforeEach(() => {
   );
   api.listLogs.mockResolvedValue({ items: [], next_cursor: null });
   api.getStepDetail.mockReturnValue(new Promise(() => undefined));
+  api.getRunDefinition.mockReturnValue(new Promise(() => undefined));
 });
 
 const renderScreen = (executionId = EXECUTION_ID, organizationId = ORG_ID) =>
@@ -195,6 +208,81 @@ describe("ExecutionScreen: past Executions", () => {
       expect(screen.queryByRole("complementary")).toBeNull();
     });
     expect(screen.getByRole("row", { name: /boom/ })).toHaveFocus();
+  });
+});
+
+describe("ExecutionScreen: run graph", () => {
+  const run = detail(
+    [
+      rawStep({ node_id: "start", started_at: at(0), finished_at: at(1) }),
+      rawStep({ node_id: "boom", status: "FAILED", failure_reason: "it broke" }),
+    ],
+    { status: "FAILED", finished_at: at(4) },
+  );
+
+  it("draws the run on the graph of the version it used, coloured by status", async () => {
+    api.getExecutionDetail.mockResolvedValue(run);
+    api.getRunDefinition.mockResolvedValue(linearGraph(["start", "boom", "after"]));
+    renderScreen();
+
+    const graph = await screen.findByRole("region", { name: "Run graph" });
+    expect(api.getRunDefinition).toHaveBeenCalledWith(
+      ORG_ID,
+      "33333333-3333-4333-8333-333333333333",
+      "44444444-4444-4444-8444-444444444444",
+    );
+    expect(await within(graph).findByRole("button", { name: "Node boom: Failed" })).toHaveAttribute(
+      "data-status",
+      "FAILED",
+    );
+    expect(within(graph).getByRole("button", { name: "Node after: Not reached" })).toBeVisible();
+    // The graph comes before the report.
+    const report = screen.getByRole("region", { name: "Run report" });
+    expect(graph.compareDocumentPosition(report) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("clicking a node highlights its Step card, and Show on graph highlights the node", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    api.getExecutionDetail.mockResolvedValue(run);
+    api.getRunDefinition.mockResolvedValue(linearGraph(["start", "boom"]));
+    renderScreen();
+
+    const node = await screen.findByRole("button", { name: "Node boom: Failed" });
+    await userEvent.click(node);
+    const card = screen.getByRole("listitem", { name: "Step boom" });
+    expect(card).toHaveAttribute("aria-current", "true");
+    expect(scroll.mock.contexts).toContain(card);
+    expect(screen.getByRole("button", { name: "Node boom: Failed" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await userEvent.click(
+      within(screen.getByRole("listitem", { name: "Step start" })).getByRole("button", {
+        name: "Show start on graph",
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Node start: Completed" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("listitem", { name: "Step start" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(scroll.mock.contexts).toContain(screen.getByRole("region", { name: "Run graph" }));
+  });
+
+  it("keeps the report when the graph cannot be loaded", async () => {
+    api.getExecutionDetail.mockResolvedValue(run);
+    api.getRunDefinition.mockRejectedValue(new ApiError(404, "gone"));
+    renderScreen();
+
+    expect(
+      await screen.findByText("The workflow graph for this run could not be loaded"),
+    ).toBeVisible();
+    expect(screen.getByRole("region", { name: "Run report" })).toBeInTheDocument();
   });
 });
 

@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+
+import { cn } from "@/lib/utils";
 
 import { getStepDetail, getStepPayload } from "../api";
 import { escapeText } from "../model/payload";
@@ -13,18 +15,46 @@ import { StatusLabel } from "./StatusLabel";
 
 type Loaded = { key: string; state: "ready"; detail: StepDetail } | { key: string; state: "error" };
 
-function StepCard({
+export interface StepCardProps {
+  organizationId: string;
+  executionId: string;
+  step: StepInfo;
+  /** Position in the run, shown as a number badge; omitted when the card stands alone. */
+  index?: number;
+  /** Highlighted as the node selected on the run graph. */
+  selected?: boolean;
+  /** Scroll the card into view and open its input when it becomes selected. */
+  scrollIntoView?: boolean;
+  /** Clicking the card selects its node on the graph. */
+  onSelect?: (nodeId: string) => void;
+  /** Shows a "Show on graph" button. */
+  onShowOnGraph?: (nodeId: string) => void;
+}
+
+/** One Step's status, tool calls, output and input. */
+export function StepCard({
   organizationId,
   executionId,
   step,
   index,
-}: {
-  organizationId: string;
-  executionId: string;
-  step: StepInfo;
-  index: number;
-}) {
+  selected = false,
+  scrollIntoView = false,
+  onSelect,
+  onShowOnGraph,
+}: StepCardProps) {
   const stepId = step.id;
+  const cardRef = useRef<HTMLLIElement>(null);
+  const inputRef = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    if (!selected || !scrollIntoView) return;
+    const card = cardRef.current;
+    if (inputRef.current) inputRef.current.open = true;
+    if (card && typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [selected, scrollIntoView]);
+
   // The status is part of the key so a Step that finishes while on screen loads its final output.
   const key = `${stepId ?? "-"}:${step.rawStatus}`;
   const [result, setResult] = useState<Loaded | null>(null);
@@ -59,11 +89,29 @@ function StepCard({
     stepId === null ? null : (await getStepPayload(organizationId, executionId, stepId, kind)).data;
 
   return (
-    <li className="space-y-3 rounded-lg border bg-card p-4 shadow-sm">
+    <li
+      ref={cardRef}
+      aria-label={`Step ${escapeText(step.node_id)}`}
+      aria-current={selected ? "true" : undefined}
+      data-node-id={step.node_id}
+      onClick={
+        onSelect
+          ? () => {
+              onSelect(step.node_id);
+            }
+          : undefined
+      }
+      className={cn(
+        "scroll-mt-4 space-y-3 rounded-lg border bg-card p-4 shadow-sm transition-shadow",
+        selected && "ring-2 ring-ring",
+      )}
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-xs font-medium">
-          {String(index + 1)}
-        </span>
+        {index !== undefined && (
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-muted text-xs font-medium">
+            {String(index + 1)}
+          </span>
+        )}
         <h3 className="font-semibold">{escapeText(step.node_id)}</h3>
         <StatusLabel status={step.status} raw={step.rawStatus} />
         <span className="text-xs text-muted-foreground">
@@ -71,6 +119,19 @@ function StepCard({
           {step.usage !== null && ` · ${String(step.usage.total_tokens)} tokens`}
           {step.model !== null && ` · ${escapeText(step.model)}`}
         </span>
+        {onShowOnGraph && (
+          <button
+            type="button"
+            aria-label={`Show ${escapeText(step.node_id)} on graph`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onShowOnGraph(step.node_id);
+            }}
+            className="ml-auto text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+          >
+            Show on graph
+          </button>
+        )}
       </div>
       {step.failure_reason !== null && (
         <p className="text-sm text-red-700 dark:text-red-300">{escapeText(step.failure_reason)}</p>
@@ -133,7 +194,7 @@ function StepCard({
               />
             )}
           </section>
-          <details>
+          <details ref={inputRef}>
             <summary className="cursor-pointer text-sm text-muted-foreground hover:text-foreground">
               Input
             </summary>
@@ -158,10 +219,20 @@ export function RunReport({
   organizationId,
   executionId,
   steps,
+  selectedNodeId = null,
+  scrollToSelected = false,
+  onSelectNode,
+  onShowOnGraph,
 }: {
   organizationId: string;
   executionId: string;
   steps: StepInfo[];
+  /** The node selected on the run graph: its card is highlighted. */
+  selectedNodeId?: string | null;
+  /** Scroll the selected card into view (the selection came from the graph). */
+  scrollToSelected?: boolean;
+  onSelectNode?: (nodeId: string) => void;
+  onShowOnGraph?: (nodeId: string) => void;
 }) {
   // One card per node (its latest attempt), in the order the Steps started.
   const latest = new Map<string, StepInfo>();
@@ -182,6 +253,10 @@ export function RunReport({
             executionId={executionId}
             step={step}
             index={i}
+            selected={step.node_id === selectedNodeId}
+            scrollIntoView={scrollToSelected}
+            {...(onSelectNode ? { onSelect: onSelectNode } : {})}
+            {...(onShowOnGraph ? { onShowOnGraph } : {})}
           />
         ))}
       </ol>
