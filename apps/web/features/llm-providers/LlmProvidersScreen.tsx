@@ -1,10 +1,16 @@
 "use client";
 
+import { KeyRound, Plus, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
 
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SkeletonList } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 
 import {
   ProviderApiError,
@@ -196,138 +202,186 @@ export function LlmProvidersScreen({
 
   return (
     <section className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Agents and the workflow generator use the default provider unless an Agent names its own.
-        API keys are stored encrypted and are never shown again after saving.
-      </p>
       {!canManage && (
-        <p className="rounded-md border p-3 text-sm">
+        <Alert role="note">
           Only Admins and Owners can change LLM providers. You can see which ones are configured.
-        </p>
+        </Alert>
       )}
       {loadError && (
-        <p role="alert" className="text-sm text-destructive">
+        <Alert
+          tone="danger"
+          title="Providers could not be loaded"
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setLoadError("");
+                void refresh();
+              }}
+            >
+              Try again
+            </Button>
+          }
+        >
           {loadError}
-        </p>
+        </Alert>
       )}
-      {rowError && (
-        <p role="alert" className="text-sm text-destructive">
-          {rowError}
-        </p>
-      )}
+      {rowError && <Alert tone="danger">{rowError}</Alert>}
+      {providers === null && !loadError && <SkeletonList rows={2} label="Loading LLM providers" />}
       {providers !== null && (
-        <ul aria-label="LLM providers" className="divide-y rounded-md border">
-          {providers.length === 0 && (
-            <li className="p-3 text-sm text-muted-foreground">
-              No providers yet. The environment default is used.
-            </li>
-          )}
-          {providers.map((provider) => {
-            const result = results[provider.id];
-            return (
-              <li key={provider.id} aria-label={provider.name} className="space-y-2 p-3">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="font-medium">{provider.name}</span>
-                  {provider.is_default && (
-                    <span className="rounded bg-primary px-1.5 py-0.5 text-xs text-primary-foreground">
-                      Default
-                    </span>
-                  )}
-                  {!provider.enabled && (
-                    <span className="text-xs text-muted-foreground">Disabled</span>
-                  )}
-                  <span className="text-xs text-muted-foreground">
-                    {TYPE_LABELS[provider.type]}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <p className="text-sm text-muted-foreground">
+              Agents and the workflow generator use the default provider unless an Agent names its
+              own.
+            </p>
+            {canManage && mode.kind === "closed" && (
+              <Button onClick={openNew}>
+                <Plus aria-hidden="true" />
+                Add provider
+              </Button>
+            )}
+          </div>
+          <ul
+            aria-label="LLM providers"
+            className="divide-y overflow-hidden rounded-xl border bg-card shadow-sm"
+          >
+            {providers.length === 0 && (
+              <li>
+                <EmptyState
+                  className="rounded-none border-0"
+                  icon={Sparkles}
+                  title="No providers yet"
+                  description="The environment default is used. Add a provider to choose the model and key your organization uses."
+                />
+              </li>
+            )}
+            {providers.map((provider) => {
+              const result = results[provider.id];
+              return (
+                <li key={provider.id} aria-label={provider.name} className="flex gap-3 p-4">
+                  <span
+                    aria-hidden="true"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
+                  >
+                    <Sparkles className="size-4" />
                   </span>
-                </div>
-                <div className="flex flex-wrap gap-x-4 text-sm text-muted-foreground">
-                  {provider.base_url && <span>{provider.base_url}</span>}
-                  {provider.default_model && <span>{provider.default_model}</span>}
-                  <span>{provider.has_key ? "key saved" : "no key"}</span>
-                </div>
-                {canManage && (
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        void testConnection(provider);
-                      }}
-                    >
-                      Test connection
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        openEdit(provider);
-                      }}
-                    >
-                      Edit
-                    </Button>
-                    {!provider.is_default && provider.enabled && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          void setDefault(provider);
-                        }}
-                      >
-                        Set default
-                      </Button>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-medium">{provider.name}</span>
+                      {provider.is_default && <Badge tone="primary">Default</Badge>}
+                      {!provider.enabled && <Badge>Disabled</Badge>}
+                      <span className="text-xs text-muted-foreground">
+                        {TYPE_LABELS[provider.type]}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                      {provider.base_url && <span className="break-all">{provider.base_url}</span>}
+                      {provider.default_model && (
+                        <span className="font-mono text-xs leading-5">
+                          {provider.default_model}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <KeyRound aria-hidden="true" className="size-3.5" />
+                        {provider.has_key ? "key saved" : "no key"}
+                      </span>
+                    </div>
+                    {canManage && (
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            void testConnection(provider);
+                          }}
+                        >
+                          Test connection
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            openEdit(provider);
+                          }}
+                        >
+                          Edit
+                        </Button>
+                        {!provider.is_default && provider.enabled && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              void setDefault(provider);
+                            }}
+                          >
+                            Set default
+                          </Button>
+                        )}
+                        {confirmingDelete === provider.id ? (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              onClick={() => {
+                                void remove(provider);
+                              }}
+                            >
+                              Confirm delete
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setConfirmingDelete(null);
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setConfirmingDelete(provider.id);
+                            }}
+                          >
+                            Delete
+                          </Button>
+                        )}
+                      </div>
                     )}
-                    {confirmingDelete === provider.id ? (
-                      <>
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => {
-                            void remove(provider);
-                          }}
-                        >
-                          Confirm delete
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setConfirmingDelete(null);
-                          }}
-                        >
-                          Cancel
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setConfirmingDelete(provider.id);
-                        }}
+                    {result !== undefined && (
+                      <p
+                        role="status"
+                        className={cn(
+                          "text-sm",
+                          result !== "testing" &&
+                            (result.ok
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : "text-red-700 dark:text-red-400"),
+                        )}
                       >
-                        Delete
-                      </Button>
+                        {result === "testing"
+                          ? "Testing…"
+                          : result.ok
+                            ? `Connection OK${result.model ? ` (${result.model}` : ""}${
+                                result.latency_ms !== null
+                                  ? `, ${String(result.latency_ms)} ms`
+                                  : ""
+                              }${result.model ? ")" : ""}`
+                            : `Connection failed: ${result.error ?? "unknown error"}`}
+                      </p>
                     )}
                   </div>
-                )}
-                {result !== undefined && (
-                  <p role="status" className="text-sm">
-                    {result === "testing"
-                      ? "Testing..."
-                      : result.ok
-                        ? `Connection OK${result.model ? ` (${result.model}` : ""}${
-                            result.latency_ms !== null ? `, ${String(result.latency_ms)} ms` : ""
-                          }${result.model ? ")" : ""}`
-                        : `Connection failed: ${result.error ?? "unknown error"}`}
-                  </p>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
-
-      {canManage && mode.kind === "closed" && <Button onClick={openNew}>Add provider</Button>}
 
       {canManage && mode.kind !== "closed" && (
         <form
@@ -335,14 +389,17 @@ export function LlmProvidersScreen({
           onSubmit={(event) => {
             void save(event);
           }}
-          className="space-y-3 rounded-md border p-4"
+          className="space-y-4 rounded-xl border bg-card p-5 shadow-sm"
         >
+          <h2 className="text-base font-semibold tracking-tight">
+            {editing ? `Edit ${editing.name}` : "Add a provider"}
+          </h2>
           {mode.kind === "new" && (
             <div className="space-y-1.5">
               <Label htmlFor="llm-preset">Preset</Label>
               <select
                 id="llm-preset"
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                className="select-field w-full"
                 defaultValue=""
                 onChange={(event) => {
                   applyPreset(event.target.value);
@@ -374,7 +431,7 @@ export function LlmProvidersScreen({
               <Label htmlFor="llm-type">Type</Label>
               <select
                 id="llm-type"
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                className="select-field w-full"
                 value={form.type}
                 onChange={(event) => {
                   setField("type", event.target.value as ProviderType);
@@ -456,11 +513,7 @@ export function LlmProvidersScreen({
               Use as the organization default
             </label>
           </div>
-          {formError && (
-            <p role="alert" className="text-sm text-destructive">
-              {formError}
-            </p>
-          )}
+          {formError && <Alert tone="danger">{formError}</Alert>}
           <div className="flex gap-2">
             <Button type="submit" disabled={saving}>
               Save

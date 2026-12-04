@@ -1,10 +1,18 @@
 "use client";
 
+import { Activity, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Page } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page-header";
+import { SkeletonList } from "@/components/ui/skeleton";
+import { Table, TBody, Td, Th, THead, Tr } from "@/components/ui/table";
 
 import { ApiError, listExecutions, listWorkflowNames } from "./api";
 import { formatDateTime, formatDuration } from "./components/format";
@@ -76,17 +84,15 @@ export function ExecutionList({ organizationId }: { organizationId: string }) {
   const workflowOptions = [...names.entries()];
 
   return (
-    <main className="mx-auto max-w-6xl space-y-5 p-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Executions</h1>
-        <Link href="/workflows" className="text-sm underline">
-          Workflows
-        </Link>
-      </div>
+    <Page width="wide">
+      <PageHeader
+        title="Executions"
+        description="Every run of every workflow, newest first. Open one to see each step, its input and output, and any approvals."
+      />
 
-      <div className="flex flex-wrap items-end gap-4 rounded-lg border bg-muted/40 p-3">
-        <label className="space-y-1 text-sm">
-          <span className="block text-muted-foreground">Status</span>
+      <div className="flex flex-wrap items-end gap-4 rounded-xl border bg-card p-4 shadow-sm">
+        <label className="space-y-1.5 text-sm">
+          <span className="block font-medium">Status</span>
           <select
             value={filters.status}
             onChange={(event) => {
@@ -103,8 +109,8 @@ export function ExecutionList({ organizationId }: { organizationId: string }) {
             ))}
           </select>
         </label>
-        <label className="space-y-1 text-sm">
-          <span className="block text-muted-foreground">Workflow</span>
+        <label className="space-y-1.5 text-sm">
+          <span className="block font-medium">Workflow</span>
           <select
             value={filters.workflowId}
             onChange={(event) => {
@@ -121,122 +127,149 @@ export function ExecutionList({ organizationId }: { organizationId: string }) {
             ))}
           </select>
         </label>
+        {filtered && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mb-0.5"
+            onClick={() => {
+              setState("loading");
+              setFilters(NO_FILTERS);
+            }}
+          >
+            Reset
+          </Button>
+        )}
       </div>
 
       {state === "ready" && items.length === 0 ? (
         filtered ? (
-          <div className="space-y-2 rounded-lg border bg-card p-5 text-sm shadow-sm">
-            <p>No Executions match these filters</p>
+          <EmptyState
+            icon={SearchX}
+            title="No Executions match these filters"
+            description="Try another status or workflow, or clear the filters to see every run."
+            action={
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setState("loading");
+                  setFilters(NO_FILTERS);
+                }}
+              >
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={Activity}
+            title="No Executions yet"
+            description="Executions appear here once a workflow runs: on demand, on a schedule or from a webhook."
+            action={
+              <Button asChild size="sm">
+                <Link href="/workflows">Open your workflows</Link>
+              </Button>
+            }
+          />
+        )
+      ) : (
+        (items.length > 0 || state === "error") && (
+          <Table>
+            <THead>
+              <tr>
+                <Th>Status</Th>
+                <Th>Workflow</Th>
+                <Th>Version</Th>
+                <Th>Trigger</Th>
+                <Th>Started</Th>
+                <Th>Duration</Th>
+                <Th>Tokens</Th>
+                <Th>
+                  <span className="sr-only">Open</span>
+                </Th>
+              </tr>
+            </THead>
+            <TBody>
+              {items.map((e) => (
+                <Tr key={e.id}>
+                  <Td>
+                    <StatusLabel status={e.status} raw={e.rawStatus} />
+                  </Td>
+                  <Td className="font-medium">
+                    {names.has(e.workflow_id)
+                      ? escapeText(names.get(e.workflow_id) ?? "")
+                      : e.workflow_id.slice(0, 8)}
+                  </Td>
+                  <Td className="font-mono text-xs text-muted-foreground">
+                    {e.workflow_version_id.slice(0, 8)}
+                  </Td>
+                  <Td>
+                    <span className="inline-flex items-center gap-2">
+                      <span>{escapeText(e.trigger_type)}</span>
+                      {e.playground && <Badge tone="violet">playground</Badge>}
+                    </span>
+                  </Td>
+                  <Td className="whitespace-nowrap text-muted-foreground">
+                    {formatDateTime(e.started_at ?? e.created_at)}
+                  </Td>
+                  <Td className="whitespace-nowrap tabular-nums">
+                    {e.duration_ms === null ? "" : formatDuration(e.duration_ms)}
+                  </Td>
+                  <Td className="tabular-nums">
+                    {e.usage === null ? "" : String(e.usage.total_tokens)}
+                  </Td>
+                  <Td className="text-right">
+                    <Button asChild variant="outline" size="sm">
+                      <Link
+                        href={`/executions/${organizationId}/${e.id}`}
+                        aria-label={`Open Execution ${e.id.slice(0, 8)}`}
+                      >
+                        Open
+                      </Link>
+                    </Button>
+                  </Td>
+                </Tr>
+              ))}
+            </TBody>
+          </Table>
+        )
+      )}
+
+      {state === "loading" && <SkeletonList rows={4} label="Loading executions" />}
+      {state === "error" && (
+        <Alert
+          tone="danger"
+          title="The Executions could not be loaded"
+          action={
             <Button
               variant="outline"
               size="sm"
               onClick={() => {
                 setState("loading");
-                setFilters(NO_FILTERS);
+                void fetchPage(cursor, filters, cursor !== null);
               }}
             >
-              Clear filters
+              Try again
             </Button>
-          </div>
-        ) : (
-          <div className="rounded-lg border bg-card p-5 text-sm shadow-sm">
-            <p>No Executions yet</p>
-            <p className="text-muted-foreground">
-              Executions appear here once a workflow runs. Start from your{" "}
-              <Link href="/workflows" className="underline">
-                workflows
-              </Link>
-              .
-            </p>
-          </div>
-        )
-      ) : (
-        (items.length > 0 || state === "error") && (
-          <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
-                  <th className="px-3 py-2.5 font-medium">Status</th>
-                  <th className="px-3 py-2.5 font-medium">Workflow</th>
-                  <th className="px-3 py-2.5 font-medium">Version</th>
-                  <th className="px-3 py-2.5 font-medium">Trigger</th>
-                  <th className="px-3 py-2.5 font-medium">Started</th>
-                  <th className="px-3 py-2.5 font-medium">Duration</th>
-                  <th className="px-3 py-2.5 font-medium">Tokens</th>
-                  <th>
-                    <span className="sr-only">Open</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((e) => (
-                  <tr key={e.id} className="border-b last:border-0 hover:bg-accent/50">
-                    <td className="px-3 py-3">
-                      <StatusLabel status={e.status} raw={e.rawStatus} />
-                    </td>
-                    <td className="px-3">
-                      {names.has(e.workflow_id)
-                        ? escapeText(names.get(e.workflow_id) ?? "")
-                        : e.workflow_id.slice(0, 8)}
-                    </td>
-                    <td className="px-3 font-mono text-xs">{e.workflow_version_id.slice(0, 8)}</td>
-                    <td className="px-3">
-                      <span>{escapeText(e.trigger_type)}</span>
-                      {e.playground && (
-                        <span className="ml-2 rounded-full border border-violet-600 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
-                          playground
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3">{formatDateTime(e.started_at ?? e.created_at)}</td>
-                    <td className="px-3">
-                      {e.duration_ms === null ? "" : formatDuration(e.duration_ms)}
-                    </td>
-                    <td className="px-3">{e.usage === null ? "" : String(e.usage.total_tokens)}</td>
-                    <td className="px-3 text-right">
-                      <Link
-                        href={`/executions/${organizationId}/${e.id}`}
-                        aria-label={`Open Execution ${e.id.slice(0, 8)}`}
-                        className="rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-accent"
-                      >
-                        Open
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )
+          }
+        >
+          Check your connection. Runs already shown are kept.
+        </Alert>
       )}
-
-      {state === "loading" && <p className="text-sm text-muted-foreground">Loading…</p>}
-      {state === "error" && (
-        <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
-          <span>The Executions could not be loaded</span>
+      {state === "ready" && cursor !== null && (
+        <div className="flex justify-center">
           <Button
             variant="outline"
-            size="sm"
             onClick={() => {
               setState("loading");
-              void fetchPage(cursor, filters, cursor !== null);
+              void fetchPage(cursor, filters, true);
             }}
           >
-            Try again
+            Load more
           </Button>
         </div>
       )}
-      {state === "ready" && cursor !== null && (
-        <Button
-          variant="outline"
-          onClick={() => {
-            setState("loading");
-            void fetchPage(cursor, filters, true);
-          }}
-        >
-          Load more
-        </Button>
-      )}
-    </main>
+    </Page>
   );
 }

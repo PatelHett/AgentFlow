@@ -3,9 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Page } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { getMe } from "@/lib/apiClient";
 
@@ -113,17 +117,40 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
 
   if (error && agent === null)
     return (
-      <main className="mx-auto max-w-3xl p-6">
-        <p role="alert" className="text-destructive">
+      <Page width="narrow">
+        <PageHeader title="Agent" back={{ href: "/agents", label: "All Agents" }} />
+        <Alert
+          tone="danger"
+          title="This Agent could not be opened"
+          action={
+            <Button asChild size="sm" variant="outline">
+              <Link href="/agents">Back to all Agents</Link>
+            </Button>
+          }
+        >
           {error}
-        </p>
-      </main>
+        </Alert>
+      </Page>
     );
   if (agent === null || draft === null)
     return (
-      <main className="mx-auto max-w-3xl p-6">
-        <p>Loading...</p>
-      </main>
+      <Page width="narrow">
+        <div aria-busy="true" className="space-y-6">
+          <span className="sr-only">Loading the Agent</span>
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-8 w-64" />
+            <Skeleton className="h-4 w-48" />
+          </div>
+          {[0, 1, 2].map((n) => (
+            <div key={n} className="space-y-3 rounded-xl border bg-card p-5 shadow-sm">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-2/3" />
+            </div>
+          ))}
+        </div>
+      </Page>
     );
 
   const canWrite = WRITE_ROLES.has(role);
@@ -210,57 +237,66 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
     });
 
   return (
-    <main className="mx-auto max-w-3xl space-y-8 p-6">
-      <header className="space-y-1">
-        <Link href="/agents" className="text-sm text-muted-foreground hover:underline">
-          All Agents
-        </Link>
-        <h1 className="text-2xl font-semibold">{agent.name}</h1>
-        <p role="status" className="text-sm text-muted-foreground">
-          {agent.latest_version === null
-            ? "Draft (never published)"
-            : `Latest published: version ${String(agent.latest_version)}`}
-          {" · "}
-          {dirty ? "Unsaved changes" : "All changes saved"}
-          {archived ? " · Archived" : ""}
+    <Page width="narrow">
+      <PageHeader title={agent.name} back={{ href: "/agents", label: "All Agents" }}>
+        <p
+          role="status"
+          className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+        >
+          <span className={dirty ? "text-amber-700 dark:text-amber-400" : undefined}>
+            {agent.latest_version === null
+              ? "Draft (never published)"
+              : `Latest published: version ${String(agent.latest_version)}`}
+            {" · "}
+            {dirty ? "Unsaved changes" : "All changes saved"}
+            {archived ? " · Archived" : ""}
+          </span>
         </p>
-      </header>
+      </PageHeader>
 
       {readOnly && (
-        <p className="rounded-md border p-3 text-sm">
+        <Alert role="note">
           You have read-only access. Editors and above can change this Agent.
-        </p>
+        </Alert>
       )}
       {conflict && (
-        <div role="alert" className="space-y-2 rounded-md border border-destructive p-3 text-sm">
-          <p>Someone else changed this Agent; reload.</p>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              void (async () => {
-                try {
-                  apply(await fetchAll());
-                } catch {
-                  setError("The Agent could not be reloaded.");
-                }
-              })();
-            }}
-          >
-            Reload
-          </Button>
-        </div>
+        <Alert
+          tone="danger"
+          title="Someone else changed this Agent; reload."
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    apply(await fetchAll());
+                  } catch {
+                    setError("The Agent could not be reloaded.");
+                  }
+                })();
+              }}
+            >
+              Reload
+            </Button>
+          }
+        >
+          Reloading shows their version. Copy anything you want to keep first.
+        </Alert>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {notice && (
+        <Alert tone="success" role="note">
+          {notice}
+        </Alert>
       )}
-      {notice && <p className="text-sm text-emerald-800">{notice}</p>}
 
-      <section aria-labelledby="basic-heading" className="space-y-3">
-        <h2 id="basic-heading" className="text-lg font-medium">
+      <section
+        aria-labelledby="basic-heading"
+        className="space-y-3 rounded-xl border bg-card p-5 shadow-sm"
+      >
+        <h2 id="basic-heading" className="text-base font-semibold tracking-tight">
           Basic info
         </h2>
         <div className="space-y-1.5">
@@ -287,8 +323,11 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
         </div>
       </section>
 
-      <section aria-labelledby="prompt-heading" className="space-y-3">
-        <h2 id="prompt-heading" className="text-lg font-medium">
+      <section
+        aria-labelledby="prompt-heading"
+        className="space-y-3 rounded-xl border bg-card p-5 shadow-sm"
+      >
+        <h2 id="prompt-heading" className="text-base font-semibold tracking-tight">
           System prompt
         </h2>
         <Textarea
@@ -321,8 +360,11 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
         />
       </section>
 
-      <section aria-labelledby="model-heading" className="space-y-3">
-        <h2 id="model-heading" className="text-lg font-medium">
+      <section
+        aria-labelledby="model-heading"
+        className="space-y-3 rounded-xl border bg-card p-5 shadow-sm"
+      >
+        <h2 id="model-heading" className="text-base font-semibold tracking-tight">
           Model
         </h2>
         <div className="grid grid-cols-3 gap-3">
@@ -369,7 +411,10 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
         </p>
       </section>
 
-      <section aria-labelledby="tools-heading" className="space-y-3">
+      <section
+        aria-labelledby="tools-heading"
+        className="space-y-3 rounded-xl border bg-card p-5 shadow-sm"
+      >
         <h2 id="tools-heading" className="sr-only">
           Tools
         </h2>
@@ -388,8 +433,11 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
         />
       </section>
 
-      <section aria-labelledby="limits-heading" className="space-y-3">
-        <h2 id="limits-heading" className="text-lg font-medium">
+      <section
+        aria-labelledby="limits-heading"
+        className="space-y-3 rounded-xl border bg-card p-5 shadow-sm"
+      >
+        <h2 id="limits-heading" className="text-base font-semibold tracking-tight">
           Execution limits
         </h2>
         <div className="grid grid-cols-2 gap-3">
@@ -448,8 +496,8 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
         }}
       />
 
-      <fieldset className="space-y-2" disabled={readOnly}>
-        <legend className="text-lg font-medium">Execution mode</legend>
+      <fieldset className="space-y-2 rounded-xl border bg-card p-5 shadow-sm" disabled={readOnly}>
+        <legend className="text-base font-semibold tracking-tight">Execution mode</legend>
         {(
           [
             ["approval", "Approval (default)", "Sensitive Tools pause for a person's approval."],
@@ -488,7 +536,7 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
       )}
 
       {canWrite && (
-        <section aria-label="Actions" className="space-y-3 border-t pt-4">
+        <section aria-label="Actions" className="space-y-3 rounded-xl border bg-card p-5 shadow-sm">
           {agent.imported_unreviewed === true && (
             <div role="alert" className="space-y-2 rounded-md border border-amber-500 p-3 text-sm">
               <p className="font-medium">Imported, review before running</p>
@@ -554,6 +602,6 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
           </div>
         </section>
       )}
-    </main>
+    </Page>
   );
 }

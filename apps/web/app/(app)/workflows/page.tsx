@@ -1,111 +1,36 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState, type SyntheticEvent } from "react";
-
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { bundlesApi } from "@/features/bundles/api";
-import { ExportButton } from "@/features/bundles/ExportButton";
+import { MembershipFallback } from "@/components/membership-fallback";
+import { listExecutions } from "@/features/executions/api";
 import {
-  ApiError,
-  createWorkflow,
-  getMe,
-  listWorkflows,
-  type WorkflowSummary,
-} from "@/lib/apiClient";
+  WorkflowsScreen,
+  type LastRun,
+  type WorkflowsApi,
+} from "@/features/workflows/WorkflowsScreen";
+import { createWorkflow, listWorkflows } from "@/lib/apiClient";
+import { useMembership } from "@/lib/useMembership";
+
+const workflowsApi: WorkflowsApi = {
+  list: listWorkflows,
+  create: createWorkflow,
+  async lastRuns(organizationId) {
+    // One page of the most recent Executions; the first one seen per workflow is its last run.
+    const page = await listExecutions(organizationId, { cursor: null });
+    const runs = new Map<string, LastRun>();
+    for (const execution of page.items) {
+      if (!runs.has(execution.workflow_id)) {
+        runs.set(execution.workflow_id, {
+          status: execution.status,
+          at: execution.started_at ?? execution.created_at,
+        });
+      }
+    }
+    return runs;
+  },
+};
 
 export default function WorkflowsPage() {
-  const router = useRouter();
-  const [organizationId, setOrganizationId] = useState<string | null>(null);
-  const [workflows, setWorkflows] = useState<WorkflowSummary[] | null>(null);
-  const [name, setName] = useState("");
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const me = await getMe();
-        const membership = me.memberships[0];
-        if (!membership) {
-          setError("You are not a member of any organization.");
-          return;
-        }
-        setOrganizationId(membership.organization_id);
-        setWorkflows(await listWorkflows(membership.organization_id));
-      } catch (caught) {
-        if (caught instanceof ApiError && caught.status === 401) router.replace("/login");
-        else setError("Workflows could not be loaded.");
-      }
-    })();
-  }, [router]);
-
-  const create = async (event: SyntheticEvent) => {
-    event.preventDefault();
-    if (!organizationId || !name.trim()) return;
-    try {
-      const workflow = await createWorkflow(organizationId, name.trim());
-      router.push(`/editor/${organizationId}/${workflow.id}`);
-    } catch {
-      setError("The workflow could not be created (names must be unique).");
-    }
-  };
-
-  return (
-    <main className="mx-auto max-w-3xl space-y-6 p-8">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Workflows</h1>
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <form
-        onSubmit={(event) => {
-          void create(event);
-        }}
-        className="flex items-end gap-2"
-      >
-        <div className="flex-1 space-y-1.5">
-          <Label htmlFor="workflow-name">New workflow name</Label>
-          <Input
-            id="workflow-name"
-            value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-            }}
-          />
-        </div>
-        <Button type="submit">Create workflow</Button>
-      </form>
-      {workflows !== null && (
-        <ul aria-label="Workflows" className="divide-y rounded-lg border bg-card shadow-sm">
-          {workflows.length === 0 && (
-            <li className="p-3 text-sm text-muted-foreground">No workflows yet.</li>
-          )}
-          {workflows.map((workflow) => (
-            <li key={workflow.id} className="flex items-center justify-between pr-3">
-              <Link
-                href={`/editor/${organizationId ?? ""}/${workflow.id}`}
-                className="block flex-1 p-3 hover:bg-accent"
-              >
-                {workflow.name}
-              </Link>
-              {organizationId && (
-                <ExportButton
-                  organizationId={organizationId}
-                  workflowId={workflow.id}
-                  name={workflow.name}
-                  api={bundlesApi}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-    </main>
-  );
+  const session = useMembership();
+  if (!session.membership) return <MembershipFallback session={session} title="Workflows" />;
+  return <WorkflowsScreen organizationId={session.membership.organization_id} api={workflowsApi} />;
 }

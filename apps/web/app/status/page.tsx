@@ -1,5 +1,8 @@
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 
+import { Wordmark } from "@/components/wordmark";
+import { Button } from "@/components/ui/button";
 import { HealthStatus } from "@/features/health/HealthStatus";
 import { fetchHealth } from "@/lib/api";
 
@@ -10,14 +13,26 @@ export const metadata = { title: "Status | AgentFlow" };
 export default async function StatusPage() {
   const health = await fetchHealth();
   return (
-    <main className="mx-auto max-w-xl space-y-4 p-8">
-      <h1 className="text-2xl font-semibold tracking-tight">AgentFlow status</h1>
-      <div className="rounded-lg border bg-card p-4 shadow-sm">
-        <HealthStatus health={health} />
+    <div className="app-theme min-h-screen bg-background text-foreground">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-muted/40 px-4 py-10">
+        <main className="w-full max-w-md space-y-6">
+          <div className="flex justify-center">
+            <Wordmark />
+          </div>
+          <div className="space-y-4 rounded-xl border bg-card p-6 shadow-sm">
+            <h1 className="text-xl font-semibold tracking-tight">AgentFlow status</h1>
+            <HealthStatus health={health} />
+          </div>
+          <div className="flex justify-center">
+            <Button asChild variant="outline">
+              <Link href="/workflows">
+                Open workflows
+                <ArrowRight aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
+        </main>
       </div>
-      <Link href="/workflows" className="text-sm underline">
-        Open workflows
-      </Link>
-    </main>
+    </div>
   );
 }

@@ -1,10 +1,13 @@
 "use client";
 
+import { CheckCircle2 } from "lucide-react";
 import { useEffect, useState, type SyntheticEvent } from "react";
 
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 
 import {
   ConnectionsApiError,
@@ -130,30 +133,29 @@ export function GoogleAppScreen({
 
   return (
     <section className="space-y-6">
-      <p className="text-sm text-muted-foreground">
-        One Google OAuth app for the whole organization. Every member then connects their own Gmail
-        with the Connect Gmail button; no one needs Google credentials of their own.
-      </p>
-
+      {status === null && !error && (
+        <div aria-busy="true" className="space-y-3 rounded-xl border bg-card p-5 shadow-sm">
+          <span className="sr-only">Loading the Google app</span>
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+        </div>
+      )}
       {status !== null && (
-        <p role="status" className="rounded-md border p-3 text-sm">
+        <Alert role="status" tone={status.configured ? "success" : "warning"}>
           {status.configured
             ? status.source === "environment"
               ? "Configured through the server's environment variables. Saving here replaces them for this organization."
               : "Configured. Members can connect their Gmail."
             : "Not configured. Members cannot connect Gmail until you save the Google app below."}
-        </p>
+        </Alert>
       )}
       {!canManage && status !== null && (
-        <p className="rounded-md border p-3 text-sm">
+        <Alert role="note">
           Only Admins and Owners can change the Google app. You can see whether it is configured.
-        </p>
+        </Alert>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
       {canManage && (
         <form
@@ -161,7 +163,7 @@ export function GoogleAppScreen({
           onSubmit={(event) => {
             void save(event);
           }}
-          className="space-y-4 rounded-md border p-4"
+          className="space-y-4 rounded-xl border bg-card p-5 shadow-sm"
         >
           <div className="space-y-1.5">
             <Label htmlFor="google-base-url">Public base URL</Label>
@@ -249,7 +251,11 @@ export function GoogleAppScreen({
             reconnect once.
           </p>
           {saved && (
-            <p role="status" className="text-sm">
+            <p
+              role="status"
+              className="flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-400"
+            >
+              <CheckCircle2 aria-hidden="true" className="size-4" />
               Saved.
             </p>
           )}
@@ -294,11 +300,21 @@ export function GoogleAppScreen({
         </form>
       )}
 
-      <div className="space-y-2">
-        <h2 className="text-lg font-medium">How to set it up in Google Console</h2>
-        <ol aria-label="Google Console setup" className="list-decimal space-y-1.5 pl-5 text-sm">
-          {SETUP_STEPS.map((step) => (
-            <li key={step}>{step}</li>
+      <div className="space-y-3 rounded-xl border bg-card p-5 shadow-sm">
+        <h2 className="text-base font-semibold tracking-tight">
+          How to set it up in Google Console
+        </h2>
+        <ol aria-label="Google Console setup" className="space-y-3 text-sm">
+          {SETUP_STEPS.map((step, index) => (
+            <li key={step} className="flex gap-3">
+              <span
+                aria-hidden="true"
+                className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground"
+              >
+                {index + 1}
+              </span>
+              <span className="pt-0.5">{step}</span>
+            </li>
           ))}
         </ol>
       </div>

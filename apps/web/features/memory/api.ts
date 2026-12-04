@@ -1,6 +1,7 @@
 /**
  * Browser-side client for organization memory (ADR-026). Calls go through the Next.js proxy, which
- * attaches the session cookie. The list never carries a value: only metadata and provenance.
+ * attaches the session cookie. The list never carries a value: only metadata and provenance; one
+ * entry's value is read on demand with `get`.
  */
 export interface MemoryEntry {
   id: string;
@@ -14,6 +15,11 @@ export interface MemoryEntry {
   expires_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** One entry with its value: redacted server-side, and untrusted data to be shown as text only. */
+export interface MemoryEntryDetail extends MemoryEntry {
+  value: string;
 }
 
 export interface MemoryPage {
@@ -60,6 +66,7 @@ export interface MemoryApi {
     changes: Partial<MemorySettings>,
   ) => Promise<MemorySettings>;
   remove: (organizationId: string, entryId: string) => Promise<void>;
+  get: (organizationId: string, entryId: string) => Promise<MemoryEntryDetail>;
 }
 
 const base = (organizationId: string) => `/api/backend/organizations/${organizationId}/memory`;
@@ -71,4 +78,5 @@ export const memoryApi: MemoryApi = {
   updateSettings: (org, changes) =>
     call(`${base(org)}/settings`, { method: "PUT", body: JSON.stringify(changes) }),
   remove: (org, id) => call(`${base(org)}/${id}`, { method: "DELETE" }),
+  get: (org, id) => call(`${base(org)}/${id}`),
 };

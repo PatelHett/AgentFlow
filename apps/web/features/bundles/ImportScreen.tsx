@@ -1,10 +1,34 @@
 "use client";
 
+import { ArrowRight, CheckCircle2, FileJson, ShieldAlert } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 
+import { Alert } from "@/components/ui/alert";
+import { StatusPill } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Page } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page-header";
+
+function Step({ n, done, children }: { n: number; done?: boolean; children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span
+        aria-hidden="true"
+        className={`flex size-6 items-center justify-center rounded-full text-xs font-semibold ${
+          done
+            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+            : "bg-muted text-muted-foreground"
+        }`}
+      >
+        {done ? <CheckCircle2 className="size-3.5" /> : n}
+      </span>
+      {children}
+    </span>
+  );
+}
 
 import {
   BundleApiError,
@@ -132,23 +156,21 @@ export function ImportScreen({ organizationId, api }: { organizationId: string; 
     result !== null && result.agents.every((a) => agents[a.agent_id]?.published === true);
 
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-6">
-      <header className="space-y-1">
-        <Link href="/workflows" className="text-sm text-muted-foreground hover:underline">
-          All workflows
-        </Link>
-        <h1 className="text-2xl font-semibold">Import a workflow</h1>
-        <p className="text-sm text-muted-foreground">
-          An imported file is untrusted: its prompts were written by someone else. Nothing runs and
-          nothing is published by the import. A matching hash only shows the file was not damaged;
-          it does not show who made it.
-        </p>
-      </header>
+    <Page width="narrow">
+      <PageHeader
+        title="Import a workflow"
+        description="Bring in a workflow someone exported from AgentFlow as a Bundle file (.json)."
+        back={{ href: "/workflows", label: "All workflows" }}
+      />
+
+      <Alert tone="warning" role="note" title="An imported file is untrusted">
+        Its prompts were written by someone else. Nothing runs and nothing is published by the
+        import. A matching hash only shows the file was not damaged; it does not show who made it.
+      </Alert>
 
       {error && (
-        <div role="alert" className="space-y-1 text-sm text-destructive">
-          <p>{error}</p>
-          {issues.length > 0 && (
+        <Alert tone="danger" title={error}>
+          {issues.length > 0 ? (
             <ul className="list-disc pl-5">
               {issues.map((issue, index) => (
                 <li key={`${issue.code}-${String(index)}`}>
@@ -156,171 +178,216 @@ export function ImportScreen({ organizationId, api }: { organizationId: string; 
                 </li>
               ))}
             </ul>
+          ) : (
+            "Check the file, or ask whoever sent it to export it again."
           )}
-        </div>
+        </Alert>
       )}
 
-      <section className="space-y-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="import-project">Project</Label>
-          <select
-            id="import-project"
-            className="w-full rounded-md border bg-background p-2 text-sm"
-            value={projectId}
-            onChange={(event) => {
-              setProjectId(event.target.value);
-            }}
-          >
-            {projects.map((project) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="import-file">Bundle file</Label>
-          <input
-            id="import-file"
-            type="file"
-            accept="application/json,.json"
-            onChange={(event) => {
-              void onFile(event);
-            }}
-          />
-        </div>
-        <Button
-          type="button"
-          disabled={busy || text === null || !projectId}
-          onClick={() => {
-            void onImport();
-          }}
-        >
-          Import
-        </Button>
-      </section>
-
-      {result && (
-        <section aria-label="Import result" className="space-y-4 border-t pt-4">
-          <p role="status">Imported as &quot;{result.workflow_name}&quot;.</p>
-
-          <div className="space-y-3">
-            <h2 className="text-lg font-medium">Review the imported Agents</h2>
-            <p className="text-sm text-muted-foreground">
-              Imported Agents are Drafts flagged &quot;imported, review before running&quot;. Read
-              each prompt, confirm, and publish it. The workflow is saved when you finish.
-            </p>
-            <ul className="space-y-3">
-              {result.agents.map((agent) => {
-                const state = agents[agent.agent_id];
-                return (
-                  <li key={agent.agent_id} className="space-y-2 rounded-md border p-3">
-                    <p className="font-medium">
-                      {agent.name}{" "}
-                      <span className="text-sm text-muted-foreground">
-                        {state?.published
-                          ? "(published)"
-                          : "(draft, imported, review before running)"}
-                      </span>
-                    </p>
-                    {!state?.published && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          aria-label={`Read prompt of ${agent.name}`}
-                          disabled={busy}
-                          onClick={() => {
-                            void readPrompt(agent.agent_id);
-                          }}
-                        >
-                          Read prompt
-                        </Button>
-                        {state?.prompt != null && (
-                          <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">
-                            {state.prompt}
-                          </pre>
-                        )}
-                        <label className="flex items-center gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            aria-label={`I have read the prompt of ${agent.name}`}
-                            checked={state?.confirmed ?? false}
-                            disabled={state?.prompt == null}
-                            onChange={(event) => {
-                              patch(agent.agent_id, { confirmed: event.target.checked });
-                            }}
-                          />
-                          I have read this prompt
-                        </label>
-                        <Button
-                          type="button"
-                          size="sm"
-                          aria-label={`Publish ${agent.name}`}
-                          disabled={busy || !state?.confirmed}
-                          onClick={() => {
-                            void publish(agent.agent_id);
-                          }}
-                        >
-                          Publish
-                        </Button>
-                      </>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            <Button
-              type="button"
-              disabled={busy || !allPublished || finished !== null}
-              onClick={() => {
-                void finish();
+      <Card>
+        <CardHeader
+          title={
+            <Step n={1} done={result !== null}>
+              Choose a file
+            </Step>
+          }
+        />
+        <CardContent className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="import-project">Project</Label>
+            <select
+              id="import-project"
+              className="select-field w-full"
+              value={projectId}
+              onChange={(event) => {
+                setProjectId(event.target.value);
               }}
             >
-              Finish import
-            </Button>
-            {finished && (
-              <p role="status">
-                Workflow Version {String(finished.version_number)} saved.{" "}
-                <Link
-                  href={`/editor/${organizationId}/${result.workflow_id}`}
-                  className="underline"
-                >
-                  Open in the editor
-                </Link>
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-2 text-sm">
-            <h2 className="text-lg font-medium">Still to do</h2>
-            <ul className="list-disc pl-5">
-              {result.unbound_connections.map((c) => (
-                <li key={c.node_id}>
-                  {c.label}: bind one of your own Connections ({c.needs}).
-                </li>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
               ))}
-              {result.tools_not_granted.length > 0 && (
-                <li>
-                  Tools not granted to your organization: {result.tools_not_granted.join(", ")}. Ask
-                  an Admin or Owner to Grant them.
-                </li>
-              )}
-              {result.unbound_connections.length === 0 && result.tools_not_granted.length === 0 && (
-                <li>Nothing.</li>
-              )}
-            </ul>
-            {result.warnings.length > 0 && (
-              <ul className="list-disc pl-5 text-muted-foreground">
-                {result.warnings.map((w, index) => (
-                  <li key={`${w.code}-${String(index)}`}>{w.message}</li>
-                ))}
-              </ul>
-            )}
+            </select>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="import-file">Bundle file</Label>
+            <div className="flex items-center gap-3 rounded-lg border border-dashed p-3">
+              <FileJson aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+              <input
+                id="import-file"
+                type="file"
+                accept="application/json,.json"
+                className="min-w-0 flex-1 text-sm text-muted-foreground file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-foreground hover:file:bg-accent"
+                onChange={(event) => {
+                  void onFile(event);
+                }}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">Up to 1 MiB.</p>
+          </div>
+        </CardContent>
+        <CardFooter>
+          <Button
+            type="button"
+            disabled={busy || text === null || !projectId}
+            onClick={() => {
+              void onImport();
+            }}
+          >
+            Import
+          </Button>
+        </CardFooter>
+      </Card>
+
+      {result && (
+        <section aria-label="Import result" className="space-y-6">
+          <Alert tone="success">Imported as &quot;{result.workflow_name}&quot;.</Alert>
+
+          <Card>
+            <CardHeader
+              title={
+                <Step n={2} done={allPublished}>
+                  Review the imported Agents
+                </Step>
+              }
+              description="Imported Agents are Drafts flagged “imported, review before running”. Read each prompt, confirm, and publish it. The workflow is saved when you finish."
+            />
+            <CardContent className="space-y-3">
+              {result.agents.length === 0 && (
+                <p className="text-sm text-muted-foreground">This workflow has no Agents.</p>
+              )}
+              <ul className="space-y-3">
+                {result.agents.map((agent) => {
+                  const state = agents[agent.agent_id];
+                  return (
+                    <li key={agent.agent_id} className="space-y-3 rounded-lg border p-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-medium">{agent.name}</p>
+                        {state?.published ? (
+                          <StatusPill tone="success">published</StatusPill>
+                        ) : (
+                          <StatusPill tone="warning">
+                            draft, imported, review before running
+                          </StatusPill>
+                        )}
+                      </div>
+                      {!state?.published && (
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Read prompt of ${agent.name}`}
+                            disabled={busy}
+                            onClick={() => {
+                              void readPrompt(agent.agent_id);
+                            }}
+                          >
+                            <ShieldAlert aria-hidden="true" />
+                            Read prompt
+                          </Button>
+                          {state?.prompt != null && (
+                            <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/50 p-3 font-mono text-xs">
+                              {state.prompt}
+                            </pre>
+                          )}
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <label className="flex items-center gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                className="size-4 accent-current"
+                                aria-label={`I have read the prompt of ${agent.name}`}
+                                checked={state?.confirmed ?? false}
+                                disabled={state?.prompt == null}
+                                onChange={(event) => {
+                                  patch(agent.agent_id, { confirmed: event.target.checked });
+                                }}
+                              />
+                              I have read this prompt
+                            </label>
+                            <Button
+                              type="button"
+                              size="sm"
+                              aria-label={`Publish ${agent.name}`}
+                              disabled={busy || !state?.confirmed}
+                              onClick={() => {
+                                void publish(agent.agent_id);
+                              }}
+                            >
+                              Publish
+                            </Button>
+                          </div>
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardContent>
+            <CardFooter>
+              <Button
+                type="button"
+                disabled={busy || !allPublished || finished !== null}
+                onClick={() => {
+                  void finish();
+                }}
+              >
+                Finish import
+              </Button>
+              {!allPublished && (
+                <span className="text-xs text-muted-foreground">
+                  Publish every Agent above to finish.
+                </span>
+              )}
+            </CardFooter>
+          </Card>
+
+          {finished && (
+            <Alert
+              tone="success"
+              action={
+                <Button asChild size="sm">
+                  <Link href={`/editor/${organizationId}/${result.workflow_id}`}>
+                    Open in the editor
+                    <ArrowRight aria-hidden="true" />
+                  </Link>
+                </Button>
+              }
+            >
+              Workflow Version {String(finished.version_number)} saved.
+            </Alert>
+          )}
+
+          <Card>
+            <CardHeader title={<Step n={3}>Still to do</Step>} />
+            <CardContent className="space-y-2 text-sm">
+              <ul className="list-disc space-y-1 pl-5">
+                {result.unbound_connections.map((c) => (
+                  <li key={c.node_id}>
+                    {c.label}: bind one of your own Connections ({c.needs}).
+                  </li>
+                ))}
+                {result.tools_not_granted.length > 0 && (
+                  <li>
+                    Tools not granted to your organization: {result.tools_not_granted.join(", ")}.
+                    Ask an Admin or Owner to Grant them.
+                  </li>
+                )}
+                {result.unbound_connections.length === 0 &&
+                  result.tools_not_granted.length === 0 && <li>Nothing.</li>}
+              </ul>
+              {result.warnings.length > 0 && (
+                <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+                  {result.warnings.map((w, index) => (
+                    <li key={`${w.code}-${String(index)}`}>{w.message}</li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </section>
       )}
-    </main>
+    </Page>
   );
 }
