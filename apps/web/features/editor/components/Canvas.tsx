@@ -2,7 +2,9 @@
 
 import {
   Background,
+  BackgroundVariant,
   Controls,
+  MarkerType,
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
@@ -11,12 +13,14 @@ import {
   type NodeChangeset,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useMemo, type DragEvent } from "react";
+import { useMemo, useRef, type DragEvent } from "react";
 
 import { checkConnection } from "../model/connections";
 import type { NodeType, Position } from "../model/catalog";
 import type { EditorState, Viewport } from "../model/editorState";
+import { EmptyCanvasGuide } from "./EmptyCanvasGuide";
 import { DRAG_MIME } from "./NodePalette";
+import { sectionFor } from "./nodeVisuals";
 import { WorkflowNodeView, type WorkflowFlowNode } from "./WorkflowNodeView";
 
 const nodeTypes = { workflow: WorkflowNodeView };
@@ -36,11 +40,17 @@ export interface CanvasProps {
   onSelectNode: (id: string | null) => void;
   onSelectEdge: (id: string | null) => void;
   onViewportChange: (viewport: Viewport) => void;
+  /** Opens the AI assistant; offered on the empty canvas when given. */
+  onOpenAssistant?: () => void;
 }
+
+/** Approximate size of a node card, to centre a node added from the empty-canvas guide. */
+const NODE_SIZE = { width: 240, height: 80 };
 
 function Flow(props: CanvasProps) {
   const { state } = props;
   const { screenToFlowPosition } = useReactFlow();
+  const wrapper = useRef<HTMLDivElement>(null);
   const { graph } = state.document;
   const { selectedNodeId, selectedEdgeId } = state.view;
 
@@ -63,6 +73,9 @@ function Flow(props: CanvasProps) {
         target: edge.target,
         sourceHandle: edge.source_handle ?? null,
         selected: edge.id === selectedEdgeId,
+        markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
+        labelBgPadding: [6, 3] as [number, number],
+        labelBgBorderRadius: 4,
         label:
           edge.optional === true
             ? `${edge.source_handle ?? ""} (optional)`.trim()
@@ -87,45 +100,76 @@ function Flow(props: CanvasProps) {
     props.onDropNode(type, screenToFlowPosition({ x: event.clientX, y: event.clientY }));
   };
 
+  const addAtCentre = (type: NodeType) => {
+    const box = wrapper.current?.getBoundingClientRect();
+    const centre = screenToFlowPosition({
+      x: (box?.left ?? 0) + (box?.width ?? 0) / 2,
+      y: (box?.top ?? 0) + (box?.height ?? 0) / 2,
+    });
+    props.onDropNode(type, {
+      x: Math.round(centre.x - NODE_SIZE.width / 2),
+      y: Math.round(centre.y - NODE_SIZE.height / 2),
+    });
+  };
+
   return (
-    <ReactFlow<WorkflowFlowNode>
-      aria-label="Workflow canvas"
-      nodes={nodes}
-      edges={edges}
-      nodeTypes={nodeTypes}
-      onNodesChange={onNodesChange}
-      onNodeDragStop={props.onCommitMove}
-      onConnect={(connection) => {
-        props.onConnect(connection);
-      }}
-      isValidConnection={(connection) => checkConnection(graph, connection) === null}
-      onEdgeClick={(_, edge) => {
-        props.onSelectEdge(edge.id);
-      }}
-      onNodeClick={(_, node) => {
-        props.onSelectNode(node.id);
-      }}
-      onPaneClick={() => {
-        props.onSelectNode(null);
-      }}
-      onMoveEnd={(_, viewport) => {
-        props.onViewportChange(viewport);
-      }}
-      onDragOver={(event) => {
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
-      }}
-      onDrop={onDrop}
-      deleteKeyCode={null}
-      defaultViewport={state.view.viewport}
-      fitView={graph.nodes.length > 0}
-      minZoom={0.2}
-      maxZoom={2}
-    >
-      <Background gap={20} />
-      <Controls />
-      <MiniMap pannable zoomable ariaLabel="Workflow minimap" />
-    </ReactFlow>
+    <div ref={wrapper} className="relative size-full">
+      <ReactFlow<WorkflowFlowNode>
+        aria-label="Workflow canvas"
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onNodeDragStop={props.onCommitMove}
+        onConnect={(connection) => {
+          props.onConnect(connection);
+        }}
+        isValidConnection={(connection) => checkConnection(graph, connection) === null}
+        onEdgeClick={(_, edge) => {
+          props.onSelectEdge(edge.id);
+        }}
+        onNodeClick={(_, node) => {
+          props.onSelectNode(node.id);
+        }}
+        onPaneClick={() => {
+          props.onSelectNode(null);
+        }}
+        onMoveEnd={(_, viewport) => {
+          props.onViewportChange(viewport);
+        }}
+        onDragOver={(event) => {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }}
+        onDrop={onDrop}
+        deleteKeyCode={null}
+        defaultViewport={state.view.viewport}
+        fitView={graph.nodes.length > 0}
+        minZoom={0.2}
+        maxZoom={2}
+      >
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} className="!bg-muted/40" />
+        <Controls
+          showInteractive={false}
+          className="overflow-hidden !rounded-lg !border !shadow-sm [&_button]:!border-border [&_button]:!bg-card [&_button:hover]:!bg-accent"
+        />
+        <MiniMap
+          pannable
+          zoomable
+          ariaLabel="Workflow minimap"
+          className="overflow-hidden !rounded-lg !border !shadow-sm"
+          nodeBorderRadius={6}
+          nodeColor={(node: WorkflowFlowNode) => sectionFor(node.data.node.type).minimap}
+          maskColor="rgb(100 116 139 / 0.12)"
+        />
+      </ReactFlow>
+      {graph.nodes.length === 0 && (
+        <EmptyCanvasGuide
+          onAddTrigger={addAtCentre}
+          {...(props.onOpenAssistant ? { onOpenAssistant: props.onOpenAssistant } : {})}
+        />
+      )}
+    </div>
   );
 }
 

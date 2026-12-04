@@ -1,6 +1,6 @@
 import type { PortField, WorkflowGraph } from "@agentflow/workflow-schema";
-import { Trash2 } from "lucide-react";
-import { useState } from "react";
+import { MousePointerClick, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { configFieldsFor, specFor, type ConfigField, type WorkflowNode } from ".
 import type { Connection } from "@/features/connections/api";
 
 import { AiFillBox } from "../fill/AiFillBox";
+import { NodeIcon } from "./nodeVisuals";
 
 import { BranchEditor, ForEachBodyEditor, JoinEdges, type EditFn } from "./ControlFlowPanels";
 
@@ -31,21 +32,62 @@ export interface ConfigPanelProps {
   aiFill?: { organizationId: string; graph: () => unknown; readOnly?: boolean };
 }
 
-const CONTROL =
-  "flex h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-sm";
+const SELECT = "select-field w-full";
+
+/** A titled group of fields. */
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="space-y-3 border-t px-4 py-4">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** A field label; required fields get a visual marker (the control itself is `required`). */
+function FieldLabel({
+  htmlFor,
+  label,
+  required,
+}: {
+  htmlFor: string;
+  label: string;
+  required?: boolean;
+}) {
+  return (
+    <Label htmlFor={htmlFor} className="text-xs font-medium">
+      {label}
+      {required && (
+        <span aria-hidden className="ml-0.5 text-destructive">
+          *
+        </span>
+      )}
+    </Label>
+  );
+}
+
+function Help({ id, text }: { id: string; text: string | undefined }) {
+  if (!text) return null;
+  return (
+    <p id={id} className="text-xs text-muted-foreground">
+      {text}
+    </p>
+  );
+}
 
 function Ports({ title, ports }: { title: string; ports: PortField[] | undefined }) {
   return (
     <div>
-      <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {title}
-      </h3>
-      <ul aria-label={title} className="space-y-0.5 text-xs">
+      <h4 className="mb-1 text-xs font-medium">{title}</h4>
+      <ul aria-label={title} className="flex flex-wrap gap-1 text-xs">
         {(ports ?? []).length === 0 && <li className="text-muted-foreground">None</li>}
         {(ports ?? []).map((port) => (
-          <li key={port.name}>
-            <code>{port.name}</code>: {port.type}
-            {port.required === false ? " (optional)" : ""}
+          <li key={port.name} className="rounded-md border bg-muted/50 px-1.5 py-0.5">
+            <code className="font-medium">{port.name}</code>
+            <span className="text-muted-foreground">: {port.type}</span>
+            {port.required === false && <span className="text-muted-foreground"> (optional)</span>}
           </li>
         ))}
       </ul>
@@ -71,7 +113,7 @@ function ConnectionSelect({
     <>
       <select
         id={id}
-        className={CONTROL}
+        className={SELECT}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
@@ -105,12 +147,14 @@ function FieldControl({
   value,
   onChange,
   connections,
+  describedBy,
 }: {
   field: ConfigField;
   id: string;
   value: string;
   onChange: (value: string) => void;
   connections?: Connection[];
+  describedBy?: string | undefined;
 }) {
   if (field.kind === "connection" && connections !== undefined) {
     return <ConnectionSelect id={id} value={value} connections={connections} onChange={onChange} />;
@@ -120,6 +164,7 @@ function FieldControl({
       <Input
         id={id}
         type="number"
+        aria-describedby={describedBy}
         required={field.required}
         value={value}
         onChange={(event) => {
@@ -132,7 +177,8 @@ function FieldControl({
     return (
       <select
         id={id}
-        className={CONTROL}
+        className={SELECT}
+        aria-describedby={describedBy}
         required={field.required}
         value={value}
         onChange={(event) => {
@@ -151,6 +197,7 @@ function FieldControl({
   return (
     <Control
       id={id}
+      aria-describedby={describedBy}
       required={field.required}
       value={value}
       onChange={(event) => {
@@ -165,10 +212,12 @@ function JsonField({
   id,
   value,
   onCommit,
+  describedBy,
 }: {
   id: string;
   value: unknown;
   onCommit: (value: Record<string, unknown>) => void;
+  describedBy?: string | undefined;
 }) {
   const [text, setText] = useState(JSON.stringify(value ?? {}, null, 2));
   const [error, setError] = useState<string | null>(null);
@@ -176,6 +225,7 @@ function JsonField({
     <>
       <Textarea
         id={id}
+        aria-describedby={describedBy}
         className="font-mono text-xs"
         rows={6}
         value={text}
@@ -216,8 +266,20 @@ export function ConfigPanel({
 }: ConfigPanelProps) {
   if (!node) {
     return (
-      <aside aria-label="Node configuration" className="w-80 shrink-0 border-l bg-card p-4">
-        <p className="text-sm text-muted-foreground">Select a node to edit its settings.</p>
+      <aside
+        aria-label="Node configuration"
+        className="flex w-80 shrink-0 flex-col items-center justify-center gap-3 border-l bg-card p-6 text-center"
+      >
+        <span
+          aria-hidden
+          className="inline-flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        >
+          <MousePointerClick className="size-5" />
+        </span>
+        <p className="text-sm font-medium">Select a node to configure it</p>
+        <p className="text-xs text-muted-foreground">
+          Click any step on the canvas to see and change its settings here.
+        </p>
       </aside>
     );
   }
@@ -228,31 +290,37 @@ export function ConfigPanel({
   return (
     <aside
       aria-label="Node configuration"
-      className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto border-l bg-card p-4"
+      className="flex w-80 shrink-0 flex-col overflow-y-auto border-l bg-card"
     >
-      <div>
-        <h2 className="text-sm font-semibold">{specFor(node.type).label}</h2>
-        <p className="text-xs text-muted-foreground">
-          <code>{node.type}</code> · id <code>{node.id}</code>
-        </p>
+      <div className="flex items-start gap-3 px-4 pt-4 pb-3">
+        <NodeIcon type={node.type} />
+        <div className="min-w-0">
+          <h2 className="truncate text-sm font-semibold">{specFor(node.type).label}</h2>
+          <p className="text-xs text-muted-foreground">{specFor(node.type).description}</p>
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+            <code>{node.type}</code> · id <code>{node.id}</code>
+          </p>
+        </div>
       </div>
 
       {aiFill && !aiFill.readOnly && fields.length > 0 && (
-        <AiFillBox
-          key={node.id}
-          organizationId={aiFill.organizationId}
-          node={node}
-          graph={aiFill.graph}
-          onApply={(suggested) => {
-            onConfigChange(node.id, suggested);
-          }}
-        />
+        <div className="px-4 pb-3">
+          <AiFillBox
+            key={node.id}
+            organizationId={aiFill.organizationId}
+            node={node}
+            graph={aiFill.graph}
+            onApply={(suggested) => {
+              onConfigChange(node.id, suggested);
+            }}
+          />
+        </div>
       )}
 
       {node.type === "agent.llm" && (
         <div
           role="note"
-          className="space-y-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-xs"
+          className="mx-4 mb-3 space-y-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-xs"
         >
           <p>
             <strong>Deprecated.</strong> The LLM agent node has an inline prompt and cannot use
@@ -272,88 +340,121 @@ export function ConfigPanel({
         </div>
       )}
 
-      <div className="space-y-1.5">
-        <Label htmlFor={fieldId("label")}>Label</Label>
-        <Input
-          id={fieldId("label")}
-          value={node.metadata.label}
-          onChange={(event) => {
-            onRename(node.id, event.target.value);
-          }}
-        />
-      </div>
+      <Section title="Settings">
+        <div className="space-y-1.5">
+          <FieldLabel htmlFor={fieldId("label")} label="Label" />
+          <Input
+            id={fieldId("label")}
+            aria-describedby={fieldId("label-help")}
+            value={node.metadata.label}
+            onChange={(event) => {
+              onRename(node.id, event.target.value);
+            }}
+          />
+          <Help
+            id={fieldId("label-help")}
+            text="The name shown on the canvas and in run history."
+          />
+        </div>
 
-      {fields.length === 0 && (
-        <p className="text-sm text-muted-foreground">This node has no settings.</p>
-      )}
-      {fields
-        .filter(
-          (f) => !(node.type === "condition.branch" && "cases" in config && f.key === "expression"),
-        )
-        .map((field) => {
-          const raw = config[field.key];
-          if (field.kind === "json") {
-            // Keyed by the value too: an applied suggestion or an undo re-seeds the text box.
+        {fields.length === 0 && (
+          <p className="text-sm text-muted-foreground">This node has no settings.</p>
+        )}
+        {fields
+          .filter(
+            (f) =>
+              !(node.type === "condition.branch" && "cases" in config && f.key === "expression"),
+          )
+          .map((field) => {
+            const raw = config[field.key];
+            if (field.kind === "json") {
+              // Keyed by the value too: an applied suggestion or an undo re-seeds the text box.
+              return (
+                <div
+                  key={`${node.id}-${field.key}-${JSON.stringify(raw ?? {})}`}
+                  className="space-y-1.5"
+                >
+                  <FieldLabel
+                    htmlFor={fieldId(field.key)}
+                    label={field.label}
+                    required={field.required}
+                  />
+                  <JsonField
+                    id={fieldId(field.key)}
+                    describedBy={field.help ? fieldId(`${field.key}-help`) : undefined}
+                    value={raw}
+                    onCommit={(value) => {
+                      onConfigChange(node.id, { [field.key]: value });
+                    }}
+                  />
+                  <Help id={fieldId(`${field.key}-help`)} text={field.help} />
+                </div>
+              );
+            }
             return (
-              <div
-                key={`${node.id}-${field.key}-${JSON.stringify(raw ?? {})}`}
-                className="space-y-1.5"
-              >
-                <Label htmlFor={fieldId(field.key)}>{field.label}</Label>
-                <JsonField
+              <div key={field.key} className="space-y-1.5">
+                <FieldLabel
+                  htmlFor={fieldId(field.key)}
+                  label={field.label}
+                  required={field.required}
+                />
+                <FieldControl
+                  field={field}
+                  describedBy={field.help ? fieldId(`${field.key}-help`) : undefined}
+                  {...(connections ? { connections } : {})}
                   id={fieldId(field.key)}
-                  value={raw}
-                  onCommit={(value) => {
-                    onConfigChange(node.id, { [field.key]: value });
+                  value={typeof raw === "string" || typeof raw === "number" ? String(raw) : ""}
+                  onChange={(value) => {
+                    onConfigChange(node.id, {
+                      [field.key]:
+                        field.kind === "number" ? (value === "" ? "" : Number(value)) : value,
+                    });
                   }}
                 />
-                {field.help && <p className="text-xs text-muted-foreground">{field.help}</p>}
+                <Help id={fieldId(`${field.key}-help`)} text={field.help} />
               </div>
             );
-          }
-          return (
-            <div key={field.key} className="space-y-1.5">
-              <Label htmlFor={fieldId(field.key)}>{field.label}</Label>
-              <FieldControl
-                field={field}
-                {...(connections ? { connections } : {})}
-                id={fieldId(field.key)}
-                value={typeof raw === "string" || typeof raw === "number" ? String(raw) : ""}
-                onChange={(value) => {
-                  onConfigChange(node.id, {
-                    [field.key]:
-                      field.kind === "number" ? (value === "" ? "" : Number(value)) : value,
-                  });
-                }}
-              />
-              {field.help && <p className="text-xs text-muted-foreground">{field.help}</p>}
-            </div>
-          );
-        })}
+          })}
+      </Section>
 
-      {onEdit && node.type === "condition.branch" && <BranchEditor node={node} onEdit={onEdit} />}
+      {onEdit && node.type === "condition.branch" && (
+        <Section title="Branch paths">
+          <BranchEditor node={node} onEdit={onEdit} />
+        </Section>
+      )}
       {onEdit && node.type === "control.join" && (
-        <JoinEdges node={node} edges={edges ?? []} onEdit={onEdit} />
+        <Section title="Incoming paths">
+          <JoinEdges node={node} edges={edges ?? []} onEdit={onEdit} />
+        </Section>
       )}
       {onEdit && node.type === "control.for_each" && (
-        <ForEachBodyEditor node={node} onEdit={onEdit} />
+        <Section title="Loop body">
+          <ForEachBodyEditor node={node} onEdit={onEdit} />
+        </Section>
       )}
 
-      <Ports title="Inputs" ports={node.inputs} />
-      <Ports title="Outputs" ports={node.outputs} />
+      <Section title="Data">
+        <p className="text-xs text-muted-foreground">
+          What this step receives and what later steps can use from it.
+        </p>
+        <Ports title="Inputs" ports={node.inputs} />
+        <Ports title="Outputs" ports={node.outputs} />
+      </Section>
 
-      <Button
-        type="button"
-        variant="destructive"
-        size="sm"
-        className="mt-auto"
-        onClick={() => {
-          onDelete(node.id);
-        }}
-      >
-        <Trash2 aria-hidden />
-        Delete node
-      </Button>
+      <div className="mt-auto border-t px-4 py-3">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          onClick={() => {
+            onDelete(node.id);
+          }}
+        >
+          <Trash2 aria-hidden />
+          Delete node
+        </Button>
+      </div>
     </aside>
   );
 }

@@ -32,7 +32,9 @@ import {
 export type EditFn = (change: (state: EditorState) => EditorState) => void;
 type Edge = NonNullable<WorkflowGraph["edges"]>[number];
 
-const SECTION = "space-y-2 rounded-md border p-3";
+/** The panels sit inside a titled ConfigPanel section, so they need no frame of their own. */
+const SECTION = "space-y-3";
+const CARD = "space-y-1.5 rounded-lg border bg-muted/30 p-2.5";
 
 /** Branch (ADR-024): ordered cases, first true wins, `else` is the mandatory fallback path. */
 export function BranchEditor({ node, onEdit }: { node: WorkflowNode; onEdit: EditFn }) {
@@ -64,7 +66,7 @@ export function BranchEditor({ node, onEdit }: { node: WorkflowNode; onEdit: Edi
       </p>
       <ol className="space-y-2">
         {cases.map((c, index) => (
-          <li key={index} className="space-y-1 rounded border p-2">
+          <li key={index} className={CARD}>
             <Label htmlFor={`${node.id}-case-${String(index)}-name`}>Case {index + 1} name</Label>
             <Input
               id={`${node.id}-case-${String(index)}-name`}
@@ -81,7 +83,7 @@ export function BranchEditor({ node, onEdit }: { node: WorkflowNode; onEdit: Edi
                 onEdit((s) => setBranchCaseExpression(s, node.id, index, event.target.value));
               }}
             />
-            <div className="flex gap-1">
+            <div className="flex justify-end gap-1 pt-1">
               <Button
                 type="button"
                 size="sm"
@@ -235,7 +237,7 @@ export function ForEachBodyEditor({ node, onEdit }: { node: WorkflowNode; onEdit
           if (bodyNode === undefined) return null;
           const config = bodyNode.config as Record<string, unknown>;
           return (
-            <li key={id} className="space-y-1 rounded border p-2">
+            <li key={id} className={CARD}>
               <p className="text-xs font-medium">
                 {index + 1}. {specFor(bodyNode.type).label} <code>{id}</code>
               </p>
@@ -257,7 +259,7 @@ export function ForEachBodyEditor({ node, onEdit }: { node: WorkflowNode; onEdit
                     />
                   </div>
                 ))}
-              <div className="flex gap-1">
+              <div className="flex justify-end gap-1 pt-1">
                 <Button
                   type="button"
                   size="sm"
@@ -301,7 +303,7 @@ export function ForEachBodyEditor({ node, onEdit }: { node: WorkflowNode; onEdit
       <div className="flex items-center gap-2">
         <select
           aria-label="Body node type"
-          className="flex h-9 flex-1 rounded-md border border-input bg-transparent px-2 text-sm"
+          className="select-field min-w-0 flex-1"
           value={adding}
           onChange={(event) => {
             setAdding(event.target.value);

@@ -9,7 +9,7 @@ describe("NodePalette", () => {
   it("offers the five node categories as labelled groups", () => {
     render(<NodePalette onAdd={vi.fn()} />);
 
-    const names = ["Triggers", "AI Agents", "Actions", "Conditions", "Approvals"];
+    const names = ["Triggers", "AI", "Tools", "Logic", "Output"];
     for (const name of names) {
       expect(screen.getByRole("group", { name })).toBeInTheDocument();
     }
@@ -21,8 +21,8 @@ describe("NodePalette", () => {
     const triggers = screen.getByRole("group", { name: "Triggers" });
     expect(within(triggers).getByRole("button", { name: /manual trigger/i })).toBeInTheDocument();
     expect(within(triggers).getByRole("button", { name: /schedule trigger/i })).toBeInTheDocument();
-    const approvals = screen.getByRole("group", { name: "Approvals" });
-    expect(within(approvals).getByRole("button", { name: /human approval/i })).toBeInTheDocument();
+    const logic = screen.getByRole("group", { name: "Logic" });
+    expect(within(logic).getByRole("button", { name: /human approval/i })).toBeInTheDocument();
   });
 
   it("adds a node with the keyboard or a click, so dragging is never required", async () => {
@@ -53,13 +53,59 @@ describe("NodePalette", () => {
   it("offers the output node and the agent.run node (ADR-019)", () => {
     render(<NodePalette onAdd={vi.fn()} />);
 
-    const outputs = screen.getByRole("group", { name: "Outputs" });
+    const outputs = screen.getByRole("group", { name: "Output" });
     expect(within(outputs).getByRole("button", { name: /^output/i })).toBeInTheDocument();
-    const agents = screen.getByRole("group", { name: "AI Agents" });
+    const agents = screen.getByRole("group", { name: "AI" });
     expect(within(agents).getByRole("button", { name: /^agent/i })).toBeInTheDocument();
     expect(
       within(agents).getByRole("button", { name: /llm agent \(deprecated\)/i }),
     ).toBeInTheDocument();
+  });
+
+  it("filters node types by name or description as you type", async () => {
+    const user = userEvent.setup();
+    render(<NodePalette onAdd={vi.fn()} />);
+
+    await user.type(screen.getByRole("searchbox", { name: /search nodes/i }), "cron");
+
+    expect(screen.getByRole("button", { name: /schedule trigger/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /manual trigger/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Tools" })).not.toBeInTheDocument();
+  });
+
+  it("says so when nothing matches the search, and clearing it restores the list", async () => {
+    const user = userEvent.setup();
+    render(<NodePalette onAdd={vi.fn()} />);
+
+    await user.type(screen.getByRole("searchbox", { name: /search nodes/i }), "zzzz");
+    expect(screen.getByText(/no nodes match/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /clear search/i }));
+    expect(screen.getByRole("button", { name: /http request/i })).toBeInTheDocument();
+  });
+
+  it("collapses and expands a category", async () => {
+    const user = userEvent.setup();
+    render(<NodePalette onAdd={vi.fn()} />);
+
+    const toggle = screen.getByRole("button", { name: "Collapse Triggers" });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await user.click(toggle);
+
+    expect(screen.queryByRole("button", { name: /manual trigger/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Expand Triggers" }));
+    expect(screen.getByRole("button", { name: /manual trigger/i })).toBeInTheDocument();
+  });
+
+  it("can be hidden to give the canvas more room", async () => {
+    const user = userEvent.setup();
+    render(<NodePalette onAdd={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: /hide node palette/i }));
+    expect(screen.queryByRole("searchbox", { name: /search nodes/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /show node palette/i }));
+    expect(screen.getByRole("searchbox", { name: /search nodes/i })).toBeInTheDocument();
   });
 
   describe("Presets", () => {

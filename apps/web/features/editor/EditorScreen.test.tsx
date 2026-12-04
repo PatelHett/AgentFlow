@@ -292,3 +292,63 @@ describe("the AI assistant chat builder (ADR-034)", () => {
     expect(body.current_graph.nodes.map((n) => n.type)).toEqual(["action.tool"]);
   });
 });
+
+describe("validation results lead to the node with the problem", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.endsWith("/validate")) {
+          return Promise.resolve(
+            json({
+              valid: false,
+              error_count: 1,
+              warning_count: 0,
+              issues: [
+                {
+                  code: "MISSING_REQUIRED_FIELD",
+                  severity: "error",
+                  node_id: "http_1",
+                  message: "url is required",
+                  suggested_resolution: "Enter the URL to call.",
+                },
+              ],
+            }),
+          );
+        }
+        if (url.endsWith("/versions/latest")) return Promise.resolve(json({}, 404));
+        return Promise.resolve(
+          json({ id: "w1", project_id: "p", name: "Flow", description: null }),
+        );
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("selects the node of an issue when the issue is clicked", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await user.click(await screen.findByRole("button", { name: /http request/i }));
+    await user.type(screen.getByRole("textbox", { name: /^url/i }), "https://example.com");
+    await user.click(screen.getByRole("button", { name: /manual trigger/i }));
+    expect(screen.getByRole("textbox", { name: /^label/i })).toHaveValue("Manual trigger");
+
+    await user.click(screen.getByRole("button", { name: "Validate" }));
+    await user.click(await screen.findByRole("button", { name: /show http request/i }));
+
+    expect(screen.getByRole("textbox", { name: /^label/i })).toHaveValue("HTTP request");
+  });
+
+  it("can dismiss the results", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await user.click(await screen.findByRole("button", { name: /http request/i }));
+    await user.type(screen.getByRole("textbox", { name: /^url/i }), "https://example.com");
+    await user.click(screen.getByRole("button", { name: "Validate" }));
+    await user.click(await screen.findByRole("button", { name: /dismiss validation results/i }));
+
+    expect(screen.queryByRole("region", { name: /validation results/i })).not.toBeInTheDocument();
+  });
+});
