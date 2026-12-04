@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+/*
+ * The app has one (light) theme. `dark:` classes apply only under an explicit `.dark` class, never
+ * from the OS setting, so a Mac in dark mode no longer gets half-dark panels on a light page.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
   --background: oklch(1 0 0);
   --foreground: oklch(0.21 0.03 265);
@@ -73,4 +79,15 @@
     outline: 2px solid var(--ring);
     outline-offset: 1px;
   }
+}
+
+/*
+ * The app has only a light theme, but React Flow's stylesheet follows the OS colour scheme: on a
+ * Mac in dark mode the canvas turned near-black. Pin it to light (unlayered, so it wins over the
+ * library's layer).
+ */
+.react-flow {
+  color-scheme: light;
+  --lightningcss-light: initial;
+  --lightningcss-dark: ;
 }
