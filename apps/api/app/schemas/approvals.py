@@ -35,8 +35,20 @@ class ApprovalResponse(BaseModel):
     decided_at: dt.datetime | None
     decision_comment: str | None
     used: bool  # an approved Tool grant that was already spent
+    # where it came from, for the Approvals inbox (None for a Playground run or a missing node)
+    workflow_id: uuid.UUID | None = None
+    workflow_name: str | None = None
+    node_label: str | None = None
 
 
 class ApprovalPage(BaseModel):
     items: list[ApprovalResponse]
     next_cursor: str | None
+
+
+class ApprovalSettingsResponse(BaseModel):
+    owners_may_self_approve: bool
+
+
+class ApprovalSettingsUpdate(BaseModel):
+    owners_may_self_approve: bool

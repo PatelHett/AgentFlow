@@ -4,6 +4,7 @@ import {
   Activity,
   Bot,
   Brain,
+  Inbox,
   KeyRound,
   LayoutTemplate,
   LogOut,
@@ -16,9 +17,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Wordmark } from "@/components/wordmark";
+import { PendingApprovalsBadge } from "@/features/approvals/PendingApprovalsBadge";
 import { cn } from "@/lib/utils";
 
 export interface SidebarUser {
@@ -33,6 +35,8 @@ interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
+  /** Shown after the label, such as a count. */
+  badge?: ReactNode;
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -45,7 +49,10 @@ const ROLE_LABELS: Record<string, string> = {
 export const roleLabel = (role: string): string =>
   ROLE_LABELS[role] ?? role.charAt(0).toUpperCase() + role.slice(1);
 
-function navGroups(organizationId: string | null): { title: string; items: NavItem[] }[] {
+function navGroups(
+  organizationId: string | null,
+  role: string | null,
+): { title: string; items: NavItem[] }[] {
   return [
     {
       title: "Build",
@@ -59,7 +66,20 @@ function navGroups(organizationId: string | null): { title: string; items: NavIt
     {
       title: "Monitor",
       items: organizationId
-        ? [{ href: `/executions/${organizationId}`, label: "Executions", icon: Activity }]
+        ? [
+            { href: `/executions/${organizationId}`, label: "Executions", icon: Activity },
+            // viewers cannot see approvals, so they get neither the page nor the count
+            ...(role && role !== "viewer"
+              ? [
+                  {
+                    href: "/approvals",
+                    label: "Approvals",
+                    icon: Inbox,
+                    badge: <PendingApprovalsBadge organizationId={organizationId} />,
+                  },
+                ]
+              : []),
+          ]
         : [],
     },
     {
@@ -91,7 +111,9 @@ export interface AppSidebarProps {
 export function AppSidebar({ pathname, user, onSignOut }: AppSidebarProps) {
   const [open, setOpen] = useState(false);
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
-  const groups = navGroups(user?.organizationId ?? null).filter((g) => g.items.length > 0);
+  const groups = navGroups(user?.organizationId ?? null, user?.role ?? null).filter(
+    (g) => g.items.length > 0,
+  );
 
   return (
     <aside className="sticky top-0 z-30 flex shrink-0 flex-col border-b bg-muted/40 backdrop-blur md:h-screen md:w-64 md:border-b-0 md:border-r">
@@ -156,6 +178,7 @@ export function AppSidebar({ pathname, user, onSignOut }: AppSidebarProps) {
                       )}
                     />
                     {item.label}
+                    {item.badge}
                   </Link>
                 );
               })}

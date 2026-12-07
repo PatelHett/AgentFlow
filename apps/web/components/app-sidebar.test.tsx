@@ -47,6 +47,18 @@ describe("AppSidebar", () => {
     expect(screen.getByRole("link", { name: "Workflows" })).not.toHaveAttribute("aria-current");
   });
 
+  it("links Approvals under Monitor for people who may see them", () => {
+    renderSidebar("/approvals");
+    const link = screen.getByRole("link", { name: /Approvals/ });
+    expect(link).toHaveAttribute("href", "/approvals");
+    expect(link).toHaveAttribute("aria-current", "page");
+  });
+
+  it("leaves out Approvals for a viewer, whose role cannot see them", () => {
+    renderSidebar("/workflows", { ...USER, role: "viewer" });
+    expect(screen.queryByRole("link", { name: /Approvals/ })).toBeNull();
+  });
+
   it("leaves out Executions until the organization is known", () => {
     renderSidebar("/workflows", null);
     expect(screen.queryByRole("link", { name: "Executions" })).toBeNull();

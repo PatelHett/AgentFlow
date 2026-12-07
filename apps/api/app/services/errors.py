@@ -11,6 +11,11 @@ class PermissionDeniedError(Exception):
     """The caller is authenticated but their role does not allow the action: HTTP 403."""
 
 
+class SeparationOfDutiesError(PermissionDeniedError):
+    """The requester of an approval may not decide it while someone else could: HTTP 403 with
+    ``code: separation_of_duties`` so a client can say why."""
+
+
 class NotFoundError(Exception):
     """The resource does not exist, or is not visible to the caller: HTTP 404."""
 

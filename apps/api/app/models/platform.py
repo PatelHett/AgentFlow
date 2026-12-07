@@ -215,6 +215,20 @@ class ApprovalRequest(IdMixin, TimestampMixin, Base):
     )
 
 
+class OrganizationApprovalSetting(TimestampMixin, Base):
+    """How approvals work in one organization. No row means the defaults: the requester of an
+    approval never decides it while another Owner or Admin could (separation of duties)."""
+
+    __tablename__ = "organization_approval_settings"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id"), primary_key=True
+    )
+    # On: an Owner or Admin may approve a run they started; the audit record says self_approved.
+    owners_may_self_approve: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    updated_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+
+
 class AuditLog(IdMixin, CreatedAtMixin, Base):
     """Append-only record of security-relevant actions (immutable via database triggers)."""
 

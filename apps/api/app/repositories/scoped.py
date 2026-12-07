@@ -24,6 +24,7 @@ from app.models import (
     ExecutionStep,
     IntegrationConnection,
     LLMProviderConfig,
+    OrganizationApprovalSetting,
     OrganizationGoogleApp,
     OrganizationToolGrant,
     Project,
@@ -382,14 +383,26 @@ class ApprovalRequestRepository(AppendOnlyRepository[ApprovalRequest]):
         status: str | None,
         not_expired_at: dt.datetime | None,
         after: tuple[dt.datetime, uuid.UUID] | None = None,
+        statuses: Iterable[str] | None = None,
+        lapsed_pending_at: dt.datetime | None = None,
     ) -> Sequence[ApprovalRequest]:
         """Newest first, keyset-paginated. With ``not_expired_at`` a pending request whose expiry
-        has passed is left out (it can no longer be decided)."""
+        has passed is left out (it can no longer be decided). ``statuses`` matches any of several
+        stored statuses; with ``lapsed_pending_at`` a pending request past its expiry at that time
+        also matches (it is expired, even before the worker settles it)."""
+        r = ApprovalRequest
         query = self._scoped()
         if status is not None:
-            query = query.where(ApprovalRequest.status == status)
+            query = query.where(r.status == status)
+        if statuses is not None:
+            matches = r.status.in_(list(statuses))
+            if lapsed_pending_at is not None:
+                matches = or_(
+                    matches, and_(r.status == "pending", r.expires_at <= lapsed_pending_at)
+                )
+            query = query.where(matches)
         if not_expired_at is not None:
-            query = query.where(ApprovalRequest.expires_at > not_expired_at)
+            query = query.where(r.expires_at > not_expired_at)
         if after is not None:
             created, row_id = after
             query = query.where(
@@ -400,6 +413,76 @@ class ApprovalRequestRepository(AppendOnlyRepository[ApprovalRequest]):
             )
         query = query.order_by(ApprovalRequest.created_at.desc(), ApprovalRequest.id.desc())
         return self.session.scalars(query.limit(limit + 1)).all()
+
+
+class ApprovalSettingRepository:
+    """The organization's approval settings: one row per organization, created on first change."""
+
+    def __init__(self, session: Session, scope: OrgScope) -> None:
+        self.session = session
+        self.scope = scope
+
+    def get(self) -> OrganizationApprovalSetting | None:
+        return self.session.get(OrganizationApprovalSetting, self.scope.organization_id)
+
+    def save(self, owners_may_self_approve: bool) -> OrganizationApprovalSetting:
+        row = self.get()
+        if row is None:
+            row = OrganizationApprovalSetting(organization_id=self.scope.organization_id)
+            self.session.add(row)
+        row.owners_may_self_approve = owners_may_self_approve
+        row.updated_by_id = self.scope.user_id
+        self.session.flush()
+        return row
+
+
+@dataclass(frozen=True)
+class ExecutionOrigin:
+    """Where an Execution came from, for listing: its workflow and its version's graph."""
+
+    workflow_id: uuid.UUID | None
+    workflow_name: str | None
+    definition: dict[str, Any] | None
+
+
+def execution_origins(
+    session: Session, scope: OrgScope, execution_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, ExecutionOrigin]:
+    """The workflow and version graph of each Execution, in one query, org-scoped."""
+    ids = list(set(execution_ids))
+    if not ids:
+        return {}
+    rows = session.execute(
+        select(
+            WorkflowExecution.id,
+            Workflow.id,
+            Workflow.name,
+            WorkflowVersion.definition,
+        )
+        .select_from(WorkflowExecution)
+        .outerjoin(
+            Workflow,
+            and_(
+                Workflow.id == WorkflowExecution.workflow_id,
+                Workflow.organization_id == scope.organization_id,
+            ),
+        )
+        .outerjoin(
+            WorkflowVersion,
+            and_(
+                WorkflowVersion.id == WorkflowExecution.workflow_version_id,
+                WorkflowVersion.organization_id == scope.organization_id,
+            ),
+        )
+        .where(
+            WorkflowExecution.organization_id == scope.organization_id,
+            WorkflowExecution.id.in_(ids),
+        )
+    ).all()
+    return {
+        execution_id: ExecutionOrigin(workflow_id, name, definition)
+        for execution_id, workflow_id, name, definition in rows
+    }
 
 
 class WorkflowVersionRepository(AppendOnlyRepository[WorkflowVersion]):

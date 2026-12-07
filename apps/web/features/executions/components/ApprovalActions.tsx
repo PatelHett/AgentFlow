@@ -40,7 +40,19 @@ export const approvalsApi: ApprovalsApi = {
   },
 };
 
-function problem(error: unknown): string {
+const isSeparationOfDuties = (error: ApiError): boolean =>
+  typeof error.body === "object" &&
+  error.body !== null &&
+  (error.body as { code?: unknown }).code === "separation_of_duties";
+
+/** Why a decision failed, in plain words. Shared with the Approvals inbox. */
+export function decisionProblem(error: unknown): string {
+  if (error instanceof ApiError && error.status === 403 && isSeparationOfDuties(error)) {
+    return (
+      "Separation of duties: you started this run, so another Admin or Owner must approve it. " +
+      "An Owner or Admin can let people approve their own runs in the Approvals settings."
+    );
+  }
   if (error instanceof ApiError && error.status === 403) {
     // Two causes share this 403: the role cannot decide approvals, or (separation of duties) the
     // person who started this run cannot approve it while another Admin or Owner exists.
@@ -84,7 +96,7 @@ export function ApprovalActions({
         );
       },
       (caught: unknown) => {
-        if (!guard.cancelled) setError(problem(caught));
+        if (!guard.cancelled) setError(decisionProblem(caught));
       },
     );
     return () => {
@@ -101,7 +113,7 @@ export function ApprovalActions({
       setDecided(decision);
       onDecided?.();
     } catch (caught) {
-      setError(problem(caught));
+      setError(decisionProblem(caught));
     } finally {
       setBusy(false);
     }

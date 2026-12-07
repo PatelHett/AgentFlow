@@ -33,6 +33,7 @@ from app.services.errors import (
     PayloadTooLargeError,
     PermissionDeniedError,
     QuotaExceededError,
+    SeparationOfDutiesError,
     StreamLimitError,
     SuggestionRejectedError,
     UnprocessableError,
@@ -110,6 +111,13 @@ async def _approval_conflict(request: Request, exc: Exception) -> JSONResponse:
         raise exc
     return JSONResponse(
         {"detail": "conflict", "code": exc.code}, status_code=status.HTTP_409_CONFLICT
+    )
+
+
+async def _separation_of_duties(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        {"detail": "forbidden", "code": "separation_of_duties"},
+        status_code=status.HTTP_403_FORBIDDEN,
     )
 
 
@@ -237,6 +245,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         PermissionDeniedError, _fixed_response(status.HTTP_403_FORBIDDEN, "forbidden")
     )
+    app.add_exception_handler(SeparationOfDutiesError, _separation_of_duties)
     app.add_exception_handler(
         NotFoundError, _fixed_response(status.HTTP_404_NOT_FOUND, "not found")
     )

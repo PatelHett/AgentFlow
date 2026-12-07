@@ -67,6 +67,16 @@ describe("ApprovalActions", () => {
     );
   });
 
+  it("says separation of duties when that is why the 403 came", async () => {
+    const refused = new ApiError(403, "forbidden", {
+      detail: "forbidden",
+      code: "separation_of_duties",
+    });
+    renderIt(fakeApi({ decide: vi.fn(() => Promise.reject(refused)) }));
+    await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/separation of duties/i);
+  });
+
   it("says so when no pending request matches the step", async () => {
     renderIt(fakeApi({ pending: vi.fn(() => Promise.resolve([])) }));
     expect(await screen.findByText(/no pending approval/i)).toBeInTheDocument();

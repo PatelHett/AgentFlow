@@ -11,7 +11,13 @@ from app.api.dependencies import (
     get_org_scope,
 )
 from app.repositories.scoped import OrgScope
-from app.schemas.approvals import ApprovalPage, ApprovalResponse, DecisionBody
+from app.schemas.approvals import (
+    ApprovalPage,
+    ApprovalResponse,
+    ApprovalSettingsResponse,
+    ApprovalSettingsUpdate,
+    DecisionBody,
+)
 from app.services.approvals import ApprovalService, ApprovalSignaler
 from app.services.auth import Clock
 
@@ -36,12 +42,31 @@ def list_approvals(
     clock: ClockDep,
     signaler: SignalerDep,
     status: Annotated[
-        str | None, Query(pattern="^(pending|approved|rejected|expired|all)$")
+        str | None, Query(pattern="^(pending|approved|rejected|expired|decided|all)$")
     ] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     cursor: Annotated[str | None, Query()] = None,
 ) -> ApprovalPage:
     return _service(session, scope, clock, signaler).list(status=status, limit=limit, cursor=cursor)
+
+
+# declared before "/{request_id}" so "settings" is not read as a request id
+@router.get("/settings", response_model=ApprovalSettingsResponse)
+def get_settings(
+    scope: ScopeDep, session: SessionDep, clock: ClockDep, signaler: SignalerDep
+) -> ApprovalSettingsResponse:
+    return _service(session, scope, clock, signaler).settings()
+
+
+@router.put("/settings", response_model=ApprovalSettingsResponse)
+def update_settings(
+    body: ApprovalSettingsUpdate,
+    scope: ScopeDep,
+    session: SessionDep,
+    clock: ClockDep,
+    signaler: SignalerDep,
+) -> ApprovalSettingsResponse:
+    return _service(session, scope, clock, signaler).update_settings(body)
 
 
 @router.get("/{request_id}", response_model=ApprovalResponse)
