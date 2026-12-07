@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EditorScreen } from "./EditorScreen";
 
 // Stable like Next's router: a new object per render would re-run the load effect.
-const router = vi.hoisted(() => ({ replace: () => undefined, push: () => undefined }));
+const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 // React Flow needs real layout and measuring; the palette and toolbar are the interface under test.
 vi.mock("./components/Canvas", () => ({ Canvas: () => <div data-testid="canvas-stub" /> }));
@@ -48,6 +48,11 @@ describe("saving while the canvas stays editable", () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("offers Delete workflow in the toolbar", async () => {
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    expect(await screen.findByRole("button", { name: "Delete workflow" })).toBeInTheDocument();
   });
 
   it("keeps an edit made during the save request unsaved", async () => {
@@ -410,7 +415,8 @@ describe("a saved version the editor cannot open", () => {
   beforeEach(() => {
     vi.stubGlobal(
       "fetch",
-      vi.fn((url: string) => {
+      vi.fn((url: string, init?: RequestInit) => {
+        if (init?.method === "DELETE") return Promise.resolve(new Response(null, { status: 204 }));
         if (url.endsWith("/versions/latest")) {
           return Promise.resolve(
             json({
@@ -442,6 +448,23 @@ describe("a saved version the editor cannot open", () => {
     expect(within(alert).getByRole("button", { name: /start over/i })).toBeInTheDocument();
     // the validator's wording stays available for whoever needs it
     expect(within(alert).getByText(/technical details/i)).toBeInTheDocument();
+  });
+
+  it("can delete the workflow instead, after confirming", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await user.click(await screen.findByRole("button", { name: "Delete workflow" }));
+    const confirm = screen.getByRole("group", { name: /delete this workflow\?/i });
+    await user.click(within(confirm).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith("/workflows");
+    });
+    const deleteUrls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([, init]) => init?.method === "DELETE")
+      .map(([url]) => (typeof url === "string" ? url : ""));
+    expect(deleteUrls).toEqual(["/api/backend/organizations/o1/workflows/w1"]);
   });
 
   it("start over opens an empty canvas; saving it becomes the next version", async () => {

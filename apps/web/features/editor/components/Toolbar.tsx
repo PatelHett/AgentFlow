@@ -38,6 +38,8 @@ export interface ToolbarProps {
   assistantOpen?: boolean;
   /** Optional navigation (e.g. Editor | Executions tabs), shown between the title and the actions. */
   tabs?: ReactNode;
+  /** Shown after Publish, set apart (e.g. Delete workflow). */
+  trailing?: ReactNode;
 }
 
 export const TEST_DISABLED_REASON = "Save the workflow first: Test runs the latest saved version.";
@@ -256,6 +258,12 @@ export function Toolbar(props: ToolbarProps) {
             variant="default"
             keepLabel
           />
+          {props.trailing && (
+            <>
+              <span aria-hidden className="mx-1 h-6 w-px bg-border" />
+              {props.trailing}
+            </>
+          )}
         </div>
       </header>
     </TooltipProvider>

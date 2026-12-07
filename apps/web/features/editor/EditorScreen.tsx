@@ -19,6 +19,8 @@ import {
 import { Canvas } from "./components/Canvas";
 import { connectionsApi, type Connection } from "@/features/connections/api";
 
+import { DeleteWorkflow } from "@/features/workflows/DeleteWorkflow";
+
 import { AssistantPanel } from "./assistant/AssistantPanel";
 import { prepareProposalGraph } from "./assistant/proposalGraph";
 import { ConfigPanel } from "./components/ConfigPanel";
@@ -188,6 +190,7 @@ export function EditorScreen({
               <Link href="/workflows">Back to workflows</Link>
             </Button>
           </div>
+          <DeleteWorkflow organizationId={organizationId} workflowId={workflowId} />
           {load.details && load.details.length > 0 && (
             <details className="text-xs text-muted-foreground">
               <summary className="cursor-pointer">Technical details</summary>
@@ -487,6 +490,9 @@ function Editor({
   return (
     <div className="flex h-screen flex-col">
       <Toolbar
+        trailing={
+          <DeleteWorkflow organizationId={organizationId} workflowId={workflowId} compact />
+        }
         title={initial.title}
         version={version}
         dirty={dirty}

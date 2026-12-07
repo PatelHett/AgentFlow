@@ -7,12 +7,16 @@ import {
   type LastRun,
   type WorkflowsApi,
 } from "@/features/workflows/WorkflowsScreen";
-import { createWorkflow, listWorkflows } from "@/lib/apiClient";
+import { createWorkflow, deleteWorkflow, listWorkflows, restoreWorkflow } from "@/lib/apiClient";
 import { useMembership } from "@/lib/useMembership";
 
 const workflowsApi: WorkflowsApi = {
   list: listWorkflows,
   create: createWorkflow,
+  remove: deleteWorkflow,
+  async restore(organizationId, workflowId) {
+    await restoreWorkflow(organizationId, workflowId);
+  },
   async lastRuns(organizationId) {
     // One page of the most recent Executions; the first one seen per workflow is its last run.
     const page = await listExecutions(organizationId, { cursor: null });

@@ -30,6 +30,8 @@ function fakeApi(
     list: vi.fn().mockResolvedValue(workflows),
     create: vi.fn().mockResolvedValue(workflow("new-id", "Created")),
     lastRuns: vi.fn().mockResolvedValue(runs),
+    remove: vi.fn().mockResolvedValue(undefined),
+    restore: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -150,5 +152,69 @@ describe("WorkflowsScreen", () => {
 
     const list = screen.getByRole("list", { name: "Workflows" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(3); // Beta, Delta, Zeta
+  });
+});
+
+describe("deleting a workflow", () => {
+  const two = () => fakeApi([workflow("w1", "Nightly sync"), workflow("w2", "Digest")]);
+
+  it("asks first, then removes it and offers Undo", async () => {
+    const user = userEvent.setup();
+    const api = two();
+    render(<WorkflowsScreen organizationId={ORG} api={api} />);
+    const list = await screen.findByRole("list", { name: "Workflows" });
+
+    await user.click(within(list).getByRole("button", { name: "Delete Digest" }));
+    const confirm = screen.getByRole("group", { name: "Delete Digest?" });
+    expect(confirm).toHaveTextContent(/past runs stay in execution history/i);
+    expect(api.remove).not.toHaveBeenCalled();
+
+    await user.click(within(confirm).getByRole("button", { name: "Delete" }));
+
+    expect(api.remove).toHaveBeenCalledWith(ORG, "w2");
+    await waitFor(() => {
+      expect(within(list).queryByRole("link", { name: /Digest/ })).not.toBeInTheDocument();
+    });
+    expect(within(list).getByRole("link", { name: /Nightly sync/ })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Deleted Digest");
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(api.restore).toHaveBeenCalledWith(ORG, "w2");
+    expect(await within(list).findByRole("link", { name: /Digest/ })).toBeInTheDocument();
+  });
+
+  it("Cancel keeps the workflow", async () => {
+    const user = userEvent.setup();
+    const api = two();
+    render(<WorkflowsScreen organizationId={ORG} api={api} />);
+    const list = await screen.findByRole("list", { name: "Workflows" });
+
+    await user.click(within(list).getByRole("button", { name: "Delete Digest" }));
+    await user.click(
+      within(screen.getByRole("group", { name: "Delete Digest?" })).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+
+    expect(api.remove).not.toHaveBeenCalled();
+    expect(within(list).getByRole("link", { name: /Digest/ })).toBeInTheDocument();
+  });
+
+  it("explains a refusal and keeps the workflow listed", async () => {
+    const user = userEvent.setup();
+    const api = two();
+    api.remove.mockRejectedValue(new ApiError(403, "forbidden"));
+    render(<WorkflowsScreen organizationId={ORG} api={api} />);
+    const list = await screen.findByRole("list", { name: "Workflows" });
+
+    await user.click(within(list).getByRole("button", { name: "Delete Digest" }));
+    await user.click(
+      within(screen.getByRole("group", { name: "Delete Digest?" })).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not allowed to delete/i);
+    expect(within(list).getByRole("link", { name: /Digest/ })).toBeInTheDocument();
   });
 });

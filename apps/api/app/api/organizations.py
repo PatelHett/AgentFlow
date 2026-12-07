@@ -81,8 +81,10 @@ def create_project(
 
 
 @router.get("/{organization_id}/workflows", response_model=list[WorkflowResponse])
-def list_workflows(scope: ScopeDep, session: SessionDep, clock: ClockDep) -> list[WorkflowResponse]:
-    return WorkflowService(session, scope, clock).list_workflows()
+def list_workflows(
+    scope: ScopeDep, session: SessionDep, clock: ClockDep, include_archived: bool = False
+) -> list[WorkflowResponse]:
+    return WorkflowService(session, scope, clock).list_workflows(include_archived=include_archived)
 
 
 @router.post(
@@ -112,6 +114,15 @@ def update_workflow(
     clock: ClockDep,
 ) -> WorkflowResponse:
     return WorkflowService(session, scope, clock).update_workflow(workflow_id, body)
+
+
+@router.delete("/{organization_id}/workflows/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workflow(
+    workflow_id: uuid.UUID, scope: ScopeDep, session: SessionDep, clock: ClockDep
+) -> Response:
+    """Delete a workflow (an archive: its past Executions stay readable)."""
+    WorkflowService(session, scope, clock).delete_workflow(workflow_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

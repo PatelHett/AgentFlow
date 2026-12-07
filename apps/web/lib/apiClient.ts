@@ -63,11 +63,30 @@ export interface WorkflowVersionDto {
 
 export const getMe = () => apiFetch<Me>("/auth/me");
 
-export const listWorkflows = (organizationId: string) =>
-  apiFetch<WorkflowSummary[]>(`/organizations/${organizationId}/workflows`);
+export const listWorkflows = (
+  organizationId: string,
+  options: { includeArchived?: boolean } = {},
+) =>
+  apiFetch<WorkflowSummary[]>(
+    `/organizations/${organizationId}/workflows${options.includeArchived ? "?include_archived=true" : ""}`,
+  );
 
 export const getWorkflow = (organizationId: string, workflowId: string) =>
   apiFetch<WorkflowSummary>(`/organizations/${organizationId}/workflows/${workflowId}`);
+
+/** Delete = archive: it leaves the list and never runs again; past runs stay readable. */
+export async function deleteWorkflow(organizationId: string, workflowId: string): Promise<void> {
+  await apiFetch<unknown>(`/organizations/${organizationId}/workflows/${workflowId}`, {
+    method: "DELETE",
+  });
+}
+
+/** Undo a delete. 409 when a live workflow took the name meanwhile. */
+export const restoreWorkflow = (organizationId: string, workflowId: string) =>
+  apiFetch<WorkflowSummary>(`/organizations/${organizationId}/workflows/${workflowId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ archived: false }),
+  });
 
 /** The latest saved version, or null when the workflow has none yet. */
 export async function getLatestVersion(

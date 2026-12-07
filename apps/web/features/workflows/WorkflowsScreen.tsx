@@ -6,6 +6,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  Trash2,
   Upload,
   Workflow as WorkflowIcon,
 } from "lucide-react";
@@ -39,6 +40,27 @@ export interface WorkflowsApi {
   create: (organizationId: string, name: string) => Promise<WorkflowSummary>;
   /** The most recent run of each workflow that has one. A failure only costs the column. */
   lastRuns: (organizationId: string) => Promise<Map<string, LastRun>>;
+  /** Delete (archive): it leaves the list and stops running; past runs stay readable. */
+  remove: (organizationId: string, workflowId: string) => Promise<void>;
+  /** Undo a delete. */
+  restore: (organizationId: string, workflowId: string) => Promise<void>;
+}
+
+function deleteProblem(error: unknown): string {
+  if (error instanceof ApiError && error.status === 403) {
+    return "You are not allowed to delete workflows. Ask an Editor, Admin or Owner.";
+  }
+  if (error instanceof ApiError && error.status === 404) {
+    return "That workflow no longer exists. Reload the page.";
+  }
+  return "The workflow could not be deleted. Try again.";
+}
+
+function restoreProblem(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409) {
+    return "It cannot be restored: another workflow now uses that name. Rename that one first.";
+  }
+  return "The workflow could not be restored. Try again.";
 }
 
 const SEARCH_THRESHOLD = 5;
@@ -62,6 +84,10 @@ export function WorkflowsScreen({
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleted, setDeleted] = useState<WorkflowSummary | null>(null);
 
   const [attempt, setAttempt] = useState(0);
   const retry = () => {
@@ -110,6 +136,34 @@ export function WorkflowsScreen({
         "That workflow could not be created. Names must be unique: choose a different name and try again.",
       );
       setCreating(false);
+    }
+  };
+
+  const remove = async (workflow: WorkflowSummary) => {
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await api.remove(organizationId, workflow.id);
+      setWorkflows((list) => list?.filter((w) => w.id !== workflow.id) ?? list);
+      setDeleted(workflow);
+      setConfirming(null);
+    } catch (caught) {
+      setDeleteError(deleteProblem(caught));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const undo = async (workflow: WorkflowSummary) => {
+    setDeleteError("");
+    try {
+      await api.restore(organizationId, workflow.id);
+      setWorkflows((list) =>
+        list === null ? list : [...list, workflow].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      setDeleted(null);
+    } catch (caught) {
+      setDeleteError(restoreProblem(caught));
     }
   };
 
@@ -190,6 +244,25 @@ export function WorkflowsScreen({
       </Card>
 
       {createError && <Alert tone="danger">{createError}</Alert>}
+      {deleteError && <Alert tone="danger">{deleteError}</Alert>}
+      {deleted && (
+        <Alert
+          tone="success"
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                void undo(deleted);
+              }}
+            >
+              Undo
+            </Button>
+          }
+        >
+          Deleted {deleted.name}. It no longer runs; its past runs stay in Execution history.
+        </Alert>
+      )}
 
       {loadFailed && (
         <Alert
@@ -302,12 +375,59 @@ export function WorkflowsScreen({
                       <span>Never run</span>
                     )}
                   </span>
-                  <ExportButton
-                    organizationId={organizationId}
-                    workflowId={workflow.id}
-                    name={workflow.name}
-                    api={bundles}
-                  />
+                  {confirming === workflow.id ? (
+                    <div
+                      role="group"
+                      aria-label={`Delete ${workflow.name}?`}
+                      className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-1.5"
+                    >
+                      <span className="text-xs">
+                        Delete? It stops running. Past runs stay in Execution history.
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={deleting}
+                        onClick={() => {
+                          void remove(workflow);
+                        }}
+                      >
+                        Delete
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={deleting}
+                        onClick={() => {
+                          setConfirming(null);
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <ExportButton
+                        organizationId={organizationId}
+                        workflowId={workflow.id}
+                        name={workflow.name}
+                        api={bundles}
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Delete ${workflow.name}`}
+                        title="Delete workflow"
+                        className="text-muted-foreground hover:text-destructive"
+                        onClick={() => {
+                          setDeleteError("");
+                          setConfirming(workflow.id);
+                        }}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </>
+                  )}
                   <ChevronRight
                     aria-hidden="true"
                     className="hidden size-4 shrink-0 text-muted-foreground/60 sm:block"

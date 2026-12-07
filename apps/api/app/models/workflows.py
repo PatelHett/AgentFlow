@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -49,7 +50,14 @@ class Workflow(IdMixin, TimestampMixin, Base):
         ForeignKeyConstraint(
             ["project_id", "organization_id"], ["projects.id", "projects.organization_id"]
         ),
-        UniqueConstraint("project_id", "name"),
+        # A name is unique per project only while the workflow is live (deleting archives it).
+        Index(
+            "uq_workflows_project_id_name_live",
+            "project_id",
+            "name",
+            unique=True,
+            postgresql_where=text("archived_at IS NULL"),
+        ),
         UniqueConstraint("id", "organization_id"),
     )
 

@@ -99,8 +99,11 @@ export async function listExecutions(
 
 /** Workflow names for display (a failure only costs the names, never the screen). */
 export async function listWorkflowNames(organizationId: string): Promise<Map<string, string>> {
-  const workflows = await listWorkflows(organizationId);
-  return new Map(workflows.map((w) => [w.id, w.name]));
+  // Deleted workflows too: their past runs stay in the history and still need a name.
+  const workflows = await listWorkflows(organizationId, { includeArchived: true });
+  return new Map(
+    workflows.map((w) => [w.id, w.archived_at === null ? w.name : `${w.name} (deleted)`]),
+  );
 }
 
 interface VersionSummary {
