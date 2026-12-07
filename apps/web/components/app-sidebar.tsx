@@ -12,6 +12,7 @@ import {
   Menu,
   Sparkles,
   Upload,
+  Users,
   Workflow,
   X,
   type LucideIcon,
@@ -89,6 +90,7 @@ function navGroups(
         { href: "/settings/connections", label: "Gmail connections", icon: Mail },
         { href: "/settings/google-app", label: "Google app", icon: KeyRound },
         { href: "/settings/memory", label: "Memory", icon: Brain },
+        { href: "/settings/members", label: "Members", icon: Users },
       ],
     },
   ];

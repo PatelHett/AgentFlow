@@ -32,12 +32,17 @@ describe("AppSidebar", () => {
       "Gmail connections",
       "Google app",
       "Memory",
+      "Members",
     ]) {
       expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
     }
     expect(within(nav).getByRole("link", { name: "Executions" })).toHaveAttribute(
       "href",
       "/executions/org-1",
+    );
+    expect(within(nav).getByRole("link", { name: "Members" })).toHaveAttribute(
+      "href",
+      "/settings/members",
     );
   });
 

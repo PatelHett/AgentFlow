@@ -12,7 +12,7 @@ import {
 import { refresh } from "@/lib/server/refresh";
 
 /** The only upstream paths the browser may reach through this proxy (login/logout have routes). */
-const ALLOWED = [/^organizations(\/|$)/, /^auth\/me$/];
+const ALLOWED = [/^organizations(\/|$)/, /^auth\/me$/, /^invitations\/accept$/];
 /** An event stream cannot pass this buffering proxy; `app/api/stream` owns it (ADR-032). */
 const DENIED = [/^organizations\/[^/]+\/executions\/[^/]+\/stream$/];
 

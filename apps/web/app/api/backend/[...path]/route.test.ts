@@ -81,6 +81,14 @@ afterEach(() => {
 });
 
 describe("backend proxy: which requests reach the API", () => {
+  it("forwards accepting an invitation (the invite link's only call)", async () => {
+    const response = await call("POST", ["invitations", "accept"], {
+      body: JSON.stringify({ token: "t" }),
+    });
+    expect(response.status).toBe(200);
+    expect(upstreamCalls[0]?.url).toMatch(/\/invitations\/accept$/);
+  });
+
   it.each([
     [["organizations", "..", "auth", "me"]],
     [["organizations", ".", "x"]],
@@ -88,6 +96,8 @@ describe("backend proxy: which requests reach the API", () => {
     [["organizations", "a\\b"]],
     [["auth", "login"]],
     [["health"]],
+    [["invitations"]],
+    [["invitations", "abc"]],
   ])("answers 404 without calling the API for %j", async (segments) => {
     const response = await call("GET", segments);
     expect(response.status).toBe(404);
