@@ -11,11 +11,15 @@ import { createWorkflow, deleteWorkflow, listWorkflows, restoreWorkflow } from "
 import { useMembership } from "@/lib/useMembership";
 
 const workflowsApi: WorkflowsApi = {
-  list: listWorkflows,
+  list: (organizationId) => listWorkflows(organizationId),
   create: createWorkflow,
   remove: deleteWorkflow,
   async restore(organizationId, workflowId) {
     await restoreWorkflow(organizationId, workflowId);
+  },
+  async listDeleted(organizationId) {
+    const all = await listWorkflows(organizationId, { includeArchived: true });
+    return all.filter((w) => w.archived_at !== null);
   },
   async lastRuns(organizationId) {
     // One page of the most recent Executions; the first one seen per workflow is its last run.

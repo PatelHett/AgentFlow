@@ -206,6 +206,7 @@ class ApprovalRequest(IdMixin, TimestampMixin, Base):
             unique=True,
             postgresql_where=text("status = 'pending'"),
         ),
+        Index("ix_approval_requests_org_created", "organization_id", "created_at"),
         Index(
             "ix_approval_requests_pending_expiry",
             "organization_id",

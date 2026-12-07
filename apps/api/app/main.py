@@ -14,6 +14,7 @@ from app.api import (
     executions,
     generation,
     health,
+    insights,
     integrations,
     invitations,
     llm_providers,
@@ -85,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(integrations.org_router)
     app.include_router(integrations.callback_router)
     app.include_router(executions.router)
+    app.include_router(insights.router)
     app.include_router(schedules.router)
     app.include_router(billing.org_router)
     app.include_router(billing.webhook_router)

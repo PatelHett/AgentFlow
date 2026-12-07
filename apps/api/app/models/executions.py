@@ -98,6 +98,19 @@ class WorkflowExecution(IdMixin, TimestampMixin, Base):
             desc("created_at"),
         ),
         Index("ix_workflow_executions_organization_id_status", "organization_id", "status"),
+        # History list, date ranges and the usage dashboard (migration 0020)
+        Index(
+            "ix_workflow_executions_org_created",
+            "organization_id",
+            desc("created_at"),
+            desc("id"),
+        ),
+        Index(
+            "ix_workflow_executions_org_trigger_created",
+            "organization_id",
+            "trigger_type",
+            desc("created_at"),
+        ),
         Index(
             "ix_workflow_executions_org_schedule_created",
             "organization_id",

@@ -32,8 +32,14 @@ function fakeApi(
     lastRuns: vi.fn().mockResolvedValue(runs),
     remove: vi.fn().mockResolvedValue(undefined),
     restore: vi.fn().mockResolvedValue(undefined),
+    listDeleted: vi.fn().mockResolvedValue([]),
   };
 }
+
+const archived = (id: string, name: string): WorkflowSummary => ({
+  ...workflow(id, name),
+  archived_at: "2026-12-01T10:00:00Z",
+});
 
 beforeEach(() => {
   router.push.mockReset();
@@ -216,5 +222,50 @@ describe("deleting a workflow", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/not allowed to delete/i);
     expect(within(list).getByRole("link", { name: /Digest/ })).toBeInTheDocument();
+  });
+
+  it("Deleted shows archived workflows, and Restore brings one back to the list", async () => {
+    const api = fakeApi([workflow("w1", "Live one")]);
+    api.listDeleted.mockResolvedValue([archived("w9", "Old digest")]);
+    render(<WorkflowsScreen organizationId={ORG} api={api} />);
+    await screen.findByRole("list", { name: "Workflows" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Deleted" }));
+
+    const deleted = await screen.findByRole("list", { name: "Deleted workflows" });
+    expect(api.listDeleted).toHaveBeenCalledWith(ORG);
+    expect(within(deleted).getByText("Old digest")).toBeInTheDocument();
+    expect(within(deleted).queryByRole("link")).toBeNull(); // not editable while deleted
+
+    await userEvent.click(within(deleted).getByRole("button", { name: "Restore Old digest" }));
+
+    expect(api.restore).toHaveBeenCalledWith(ORG, "w9");
+    expect(await screen.findByText(/Restored Old digest/)).toBeInTheDocument();
+    expect(screen.getByText("No deleted workflows")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Workflows" }));
+    const live = await screen.findByRole("list", { name: "Workflows" });
+    expect(within(live).getByRole("link", { name: /Old digest/ })).toBeInTheDocument();
+  });
+
+  it("a restore refused because the name is taken says to rename the live workflow first", async () => {
+    const api = fakeApi([workflow("w1", "Digest")]);
+    api.listDeleted.mockResolvedValue([archived("w9", "Digest")]);
+    api.restore.mockRejectedValue(new ApiError(409, "name taken"));
+    render(<WorkflowsScreen organizationId={ORG} api={api} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Deleted" }));
+    const deleted = await screen.findByRole("list", { name: "Deleted workflows" });
+    await userEvent.click(within(deleted).getByRole("button", { name: "Restore Digest" }));
+
+    expect(await screen.findByText(/Rename the live workflow first/)).toBeInTheDocument();
+    expect(within(deleted).getByText("Digest")).toBeInTheDocument();
+  });
+
+  it("with nothing deleted the Deleted view says so", async () => {
+    render(<WorkflowsScreen organizationId={ORG} api={fakeApi([workflow("w1", "A")])} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Deleted" }));
+
+    expect(await screen.findByText("No deleted workflows")).toBeInTheDocument();
   });
 });

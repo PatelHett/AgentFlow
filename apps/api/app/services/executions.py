@@ -22,6 +22,7 @@ from app.models.enums import ActorType, ExecutionStatus, TriggerType
 from app.repositories.scoped import (
     AuditLogRepository,
     ExecutionEventRepository,
+    ExecutionFilters,
     ExecutionStepRepository,
     OrgScope,
     WorkflowExecutionRepository,
@@ -46,7 +47,13 @@ from app.schemas.executions import (
 )
 from app.services.auth import Clock
 from app.services.authorization import Permission, require
-from app.services.errors import ConflictError, DispatchError, NotFoundError, PayloadTooLargeError
+from app.services.errors import (
+    ConflictError,
+    DispatchError,
+    NotFoundError,
+    PayloadTooLargeError,
+    UnprocessableError,
+)
 from app.services.pagination import (
     decode_seq_cursor,
     decode_time_cursor,
@@ -376,11 +383,19 @@ class ExecutionService:
         cursor: str | None,
         status: str | None,
         workflow_id: uuid.UUID | None,
+        filters: ExecutionFilters | None = None,
     ) -> ExecutionPage:
         require(self._scope, Permission.EXECUTION_READ)
+        if (
+            filters is not None
+            and filters.created_from is not None
+            and filters.created_to is not None
+            and filters.created_to <= filters.created_from
+        ):
+            raise UnprocessableError("created_to must be after created_from")
         after = decode_time_cursor(cursor) if cursor else None
         rows = self._executions.page(
-            limit=limit, after=after, status=status, workflow_id=workflow_id
+            limit=limit, after=after, status=status, workflow_id=workflow_id, filters=filters
         )
         page = rows[:limit]
         usage = self._usage_by_execution([r.id for r in page])

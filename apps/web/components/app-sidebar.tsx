@@ -6,6 +6,7 @@ import {
   Brain,
   Inbox,
   KeyRound,
+  LayoutDashboard,
   LayoutTemplate,
   LogOut,
   Mail,
@@ -65,22 +66,25 @@ function navGroups(
     },
     {
       title: "Monitor",
-      items: organizationId
-        ? [
-            { href: `/executions/${organizationId}`, label: "Executions", icon: Activity },
-            // viewers cannot see approvals, so they get neither the page nor the count
-            ...(role && role !== "viewer"
-              ? [
-                  {
-                    href: "/approvals",
-                    label: "Approvals",
-                    icon: Inbox,
-                    badge: <PendingApprovalsBadge organizationId={organizationId} />,
-                  },
-                ]
-              : []),
-          ]
-        : [],
+      items: [
+        { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+        ...(organizationId
+          ? [
+              { href: `/executions/${organizationId}`, label: "Executions", icon: Activity },
+              // viewers cannot see approvals, so they get neither the page nor the count
+              ...(role && role !== "viewer"
+                ? [
+                    {
+                      href: "/approvals",
+                      label: "Approvals",
+                      icon: Inbox,
+                      badge: <PendingApprovalsBadge organizationId={organizationId} />,
+                    },
+                  ]
+                : []),
+            ]
+          : []),
+      ],
     },
     {
       title: "Settings",
