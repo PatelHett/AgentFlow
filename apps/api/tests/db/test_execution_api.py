@@ -120,6 +120,37 @@ def test_a_specific_version_of_the_workflow_can_be_run(
     assert dispatcher.started[0].workflow_version_id == alpha.version
 
 
+def test_run_again_starts_the_same_version_with_the_same_input_as_a_past_run(
+    client: TestClient, alpha: Tenant, dispatcher: FakeDispatcher, build: Builder
+) -> None:
+    first = start(client, alpha, input={"city": "Pune", "n": 2}).json()
+    build.version(alpha.org, alpha.workflow, number=2)  # a newer version was saved since
+
+    # The web "Run again" button sends the past run's own fields back.
+    again = start(
+        client, alpha, workflow_version_id=first["workflow_version_id"], input=first["input"]
+    )
+
+    assert again.status_code == 201, again.text
+    body = again.json()
+    assert body["id"] != first["id"]
+    assert body["workflow_version_id"] == str(alpha.version)
+    assert body["input"] == {"city": "Pune", "n": 2}
+    assert dispatcher.started[-1].workflow_version_id == alpha.version
+
+
+def test_an_archived_workflow_cannot_be_run_again(
+    client: TestClient, alpha: Tenant, dispatcher: FakeDispatcher
+) -> None:
+    deleted = client.delete(f"{alpha.base()}/workflows/{alpha.workflow}", headers=alpha.headers)
+    assert deleted.status_code in (200, 204), deleted.text
+
+    response = start(client, alpha, workflow_version_id=str(alpha.version))
+
+    assert response.status_code == 409
+    assert dispatcher.started == []
+
+
 def test_viewers_cannot_start_and_nothing_is_created_or_dispatched(
     client: TestClient, alpha: Tenant, dispatcher: FakeDispatcher, session: Session
 ) -> None:

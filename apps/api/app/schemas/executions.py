@@ -2,12 +2,16 @@ import datetime as dt
 import uuid
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 class ExecutionCreate(BaseModel):
     workflow_id: uuid.UUID
-    version_id: uuid.UUID | None = None  # default: the workflow's latest version
+    # Default: the workflow's latest version. ``workflow_version_id`` (the name an execution
+    # reports) is accepted too, so "Run again" can send a past run's own fields back.
+    version_id: uuid.UUID | None = Field(
+        default=None, validation_alias=AliasChoices("version_id", "workflow_version_id")
+    )
     input: dict[str, Any] = Field(default_factory=dict)
 
 

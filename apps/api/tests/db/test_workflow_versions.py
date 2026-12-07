@@ -205,3 +205,20 @@ def test_validate_is_scoped_to_the_organization(client: TestClient, world: World
     response = client.post(cross, json={"definition": {}}, headers=world.editor)
 
     assert response.status_code == 404
+
+
+def test_the_version_list_says_when_and_by_whom_each_version_was_saved(
+    client: TestClient, world: World
+) -> None:
+    client.post(
+        world.url("/versions"),
+        json={"definition": fixture("valid/linear.json")},
+        headers=world.editor,
+    )
+
+    [summary] = client.get(world.url("/versions"), headers=world.viewer).json()
+
+    editor_id = client.get("/auth/me", headers=world.editor).json()["user_id"]
+    assert summary["created_at"]
+    assert summary["created_by_id"] == editor_id
+    assert summary["created_by_name"]  # the editor's display name, for the history list
