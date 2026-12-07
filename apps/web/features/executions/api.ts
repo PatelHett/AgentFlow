@@ -3,6 +3,7 @@ import { validateWorkflowGraph, type WorkflowGraph } from "@agentflow/workflow-s
 
 import { apiFetch, ApiError, listWorkflows, type WorkflowVersionDto } from "@/lib/apiClient";
 
+import type { ApiFilters } from "./model/filters";
 import {
   parseEvent,
   parseExecutionDetail,
@@ -83,11 +84,15 @@ export async function listLogs(
 
 export async function listExecutions(
   organizationId: string,
-  options: { status?: string; workflowId?: string; cursor?: string | null },
+  options: ApiFilters & { cursor?: string | null },
 ): Promise<Page<ExecutionInfo>> {
   const query = new URLSearchParams({ limit: "50" });
   if (options.status) query.set("status", options.status);
   if (options.workflowId) query.set("workflow_id", options.workflowId);
+  if (options.triggerType) query.set("trigger_type", options.triggerType);
+  if (options.createdFrom) query.set("created_from", options.createdFrom);
+  if (options.createdTo) query.set("created_to", options.createdTo);
+  if (options.q) query.set("q", options.q);
   if (options.cursor) query.set("cursor", options.cursor);
   return parsed(
     parsePage(

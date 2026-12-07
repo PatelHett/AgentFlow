@@ -149,4 +149,67 @@ describe("ExecutionList", () => {
       expect(router.replace).toHaveBeenCalledWith("/login");
     });
   });
+
+  it("starts from the filters in the URL and sends them with every page", async () => {
+    api.listExecutions
+      .mockResolvedValueOnce({ items: [execution()], next_cursor: "next" })
+      .mockResolvedValueOnce({ items: [execution()], next_cursor: null });
+    render(
+      <ExecutionList
+        organizationId={ORG_ID}
+        initialQuery="trigger=schedule&q=quota&from=2030-01-02"
+      />,
+    );
+
+    expect(await screen.findByLabelText("Trigger")).toHaveValue("schedule");
+    expect(screen.getByLabelText("Search")).toHaveValue("quota");
+    expect(screen.getByLabelText("From")).toHaveValue("2030-01-02");
+    expect(api.listExecutions.mock.calls[0]?.[1]).toMatchObject({
+      triggerType: "schedule",
+      q: "quota",
+      createdFrom: new Date(2030, 0, 2).toISOString(),
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Load more" }));
+    await waitFor(() => {
+      expect(api.listExecutions).toHaveBeenCalledTimes(2);
+    });
+    expect(api.listExecutions.mock.calls[1]?.[1]).toMatchObject({
+      triggerType: "schedule",
+      q: "quota",
+      cursor: "next",
+    });
+  });
+
+  it("a changed filter is written to the URL so the view can be shared and reloaded", async () => {
+    api.listExecutions.mockResolvedValue({ items: [execution()], next_cursor: null });
+    render(<ExecutionList organizationId={ORG_ID} />);
+    await screen.findAllByRole("row");
+
+    await userEvent.selectOptions(screen.getByLabelText("Trigger"), "webhook");
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenLastCalledWith(`/executions/${ORG_ID}?trigger=webhook`, {
+        scroll: false,
+      });
+    });
+
+    await userEvent.type(screen.getByLabelText("Search"), "invoice{Enter}");
+    await waitFor(() => {
+      expect(router.replace).toHaveBeenLastCalledWith(
+        `/executions/${ORG_ID}?trigger=webhook&q=invoice`,
+        { scroll: false },
+      );
+    });
+    expect(api.listExecutions).toHaveBeenLastCalledWith(
+      ORG_ID,
+      expect.objectContaining({ triggerType: "webhook", q: "invoice", cursor: null }),
+    );
+  });
+
+  it("says the search covers names and failure reasons only", async () => {
+    api.listExecutions.mockResolvedValue({ items: [], next_cursor: null });
+    render(<ExecutionList organizationId={ORG_ID} />);
+
+    expect(await screen.findByText(/workflow names and failure reasons/i)).toBeInTheDocument();
+  });
 });
