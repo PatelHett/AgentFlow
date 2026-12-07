@@ -166,8 +166,11 @@ test("a waiting Step shows the waiting state and no action buttons", async ({ pa
   await row.click();
   const inspector = page.getByRole("complementary", { name: "Step send_email" });
   await expect(inspector.getByText("Waiting for approval").first()).toBeVisible();
+  // "Run again" (the whole Execution, from its header) is the only run action on the page.
   await expect(
-    page.getByRole("button", { name: /approve|reject|deny|cancel|run|execute/i }),
+    page
+      .getByRole("button", { name: /approve|reject|deny|cancel|run|execute/i })
+      .filter({ hasNotText: "Run again" }),
   ).toHaveCount(0);
 });
 
