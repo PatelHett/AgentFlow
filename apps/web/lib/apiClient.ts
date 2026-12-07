@@ -53,11 +53,17 @@ export interface WorkflowSummary {
   archived_at: string | null;
 }
 
-export interface WorkflowVersionDto {
+export interface WorkflowVersionSummary {
   id: string;
   workflow_id: string;
   version_number: number;
   created_at: string;
+  created_by_id?: string | null;
+  /** The author's display name (absent on older API builds). */
+  created_by_name?: string | null;
+}
+
+export interface WorkflowVersionDto extends WorkflowVersionSummary {
   definition: unknown;
 }
 
@@ -102,6 +108,17 @@ export async function getLatestVersion(
     throw error;
   }
 }
+
+/** Every saved version, oldest first (as the API returns them). */
+export const listVersions = (organizationId: string, workflowId: string) =>
+  apiFetch<WorkflowVersionSummary[]>(
+    `/organizations/${organizationId}/workflows/${workflowId}/versions`,
+  );
+
+export const getVersion = (organizationId: string, workflowId: string, versionNumber: number) =>
+  apiFetch<WorkflowVersionDto>(
+    `/organizations/${organizationId}/workflows/${workflowId}/versions/${String(versionNumber)}`,
+  );
 
 export const saveVersion = (organizationId: string, workflowId: string, definition: unknown) =>
   apiFetch<WorkflowVersionDto>(

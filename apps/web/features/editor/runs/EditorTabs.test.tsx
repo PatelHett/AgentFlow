@@ -40,6 +40,19 @@ describe("EditorTabs", () => {
     expect(onChange).toHaveBeenLastCalledWith("editor");
   });
 
+  it("offers the version history as a third tab, wrapping around with the arrow keys", async () => {
+    const user = userEvent.setup();
+    api.listExecutions.mockResolvedValue({ items: [], next_cursor: null });
+    const onChange = vi.fn();
+    render(<EditorTabs organizationId="o" workflowId="w" active="editor" onChange={onChange} />);
+
+    await user.click(screen.getByRole("tab", { name: "Versions" }));
+    expect(onChange).toHaveBeenLastCalledWith("versions");
+    screen.getByRole("tab", { name: "Editor" }).focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(onChange).toHaveBeenLastCalledWith("versions");
+  });
+
   it("shows how many runs the workflow has", async () => {
     api.listExecutions.mockResolvedValue({ items: [run, run, run], next_cursor: null });
     render(<EditorTabs organizationId="o" workflowId="w" active="editor" onChange={vi.fn()} />);

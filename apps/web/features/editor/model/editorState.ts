@@ -122,19 +122,40 @@ export function upgradeLlmNode(
   nodeId: string,
   agentVersionId: string,
 ): EditorState {
+  return upgradeLlmNodes(state, { [nodeId]: agentVersionId });
+}
+
+/** The deprecated `agent.llm` nodes of a graph (they cannot sit in a For-Each body). */
+export function legacyLlmNodes(
+  graph: WorkflowGraph,
+): Extract<WorkflowNode, { type: "agent.llm" }>[] {
+  return graph.nodes.filter(
+    (n): n is Extract<WorkflowNode, { type: "agent.llm" }> => n.type === "agent.llm",
+  );
+}
+
+/**
+ * Bulk upgrade: every `agent.llm` node named in `agentVersions` (node id -> the Agent Version
+ * created from its prompt) becomes an `agent.run`, exactly as `upgradeLlmNode` does, in ONE undo
+ * step. Nodes without an entry, or that are no longer `agent.llm`, are left alone.
+ */
+export function upgradeLlmNodes(
+  state: EditorState,
+  agentVersions: Readonly<Record<string, string>>,
+): EditorState {
   const { graph } = state.document;
-  const old = graph.nodes.find((n) => n.id === nodeId);
-  if (old?.type !== "agent.llm") return state;
-  const upgraded = {
-    ...buildNode("agent.run", old.id, old.metadata.position),
-    metadata: old.metadata,
-    execution: old.execution,
-    config: { agent_version_id: agentVersionId, inputs: { input: "{{ payload }}" } },
-  } as WorkflowNode;
-  return commit(state, {
-    ...graph,
-    nodes: graph.nodes.map((n) => (n.id === nodeId ? upgraded : n)),
+  const nodes = graph.nodes.map((old) => {
+    const agentVersionId = agentVersions[old.id];
+    if (old.type !== "agent.llm" || agentVersionId === undefined) return old;
+    return {
+      ...buildNode("agent.run", old.id, old.metadata.position),
+      metadata: old.metadata,
+      execution: old.execution,
+      config: { agent_version_id: agentVersionId, inputs: { input: "{{ payload }}" } },
+    } as WorkflowNode;
   });
+  const changed = nodes.some((n, i) => n !== graph.nodes[i]);
+  return changed ? commit(state, { ...graph, nodes }) : state;
 }
 
 export function removeNodes(state: EditorState, ids: string[]): EditorState {

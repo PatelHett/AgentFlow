@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest";
 
 import { acceptsInput, contractFor, sourceHandles } from "./catalog";
 import { checkConnection } from "./connections";
-import { addNode, connect, createEditorState, upgradeLlmNode } from "./editorState";
+import {
+  addNode,
+  connect,
+  createEditorState,
+  legacyLlmNodes,
+  undo,
+  upgradeLlmNode,
+  upgradeLlmNodes,
+} from "./editorState";
 
 const empty = () => createEditorState({ schema_version: "1.0", nodes: [], edges: [] });
 
@@ -81,5 +89,41 @@ describe("one-click upgrade of the deprecated agent.llm node", () => {
     const { state, trigger } = build();
 
     expect(upgradeLlmNode(state, trigger, "av-9")).toBe(state);
+  });
+});
+
+describe("bulk upgrade of every deprecated agent.llm node", () => {
+  const build = () => {
+    let state = addNode(empty(), "trigger.manual", { x: 0, y: 0 });
+    state = addNode(state, "agent.llm", { x: 200, y: 0 });
+    state = addNode(state, "agent.llm", { x: 400, y: 0 });
+    const [, a, b] = state.document.graph.nodes.map((n) => n.id) as [string, string, string];
+    return { state, a, b };
+  };
+
+  it("finds the agent.llm nodes", () => {
+    const { state, a, b } = build();
+
+    expect(legacyLlmNodes(state.document.graph).map((n) => n.id)).toEqual([a, b]);
+  });
+
+  it("upgrades all of them as one undo step", () => {
+    const { state, a, b } = build();
+
+    const upgraded = upgradeLlmNodes(state, { [a]: "av-1", [b]: "av-2" });
+
+    const types = upgraded.document.graph.nodes.map((n) => n.type);
+    expect(types).toEqual(["trigger.manual", "agent.run", "agent.run"]);
+    expect(upgraded.document.past).toHaveLength(state.document.past.length + 1);
+    expect(undo(upgraded).document.graph).toEqual(state.document.graph);
+    expect(validateWorkflowGraph(upgraded.document.graph).ok).toBe(true);
+  });
+
+  it("upgrades only the nodes it has an Agent for, and nothing when it has none", () => {
+    const { state, a, b } = build();
+
+    const partly = upgradeLlmNodes(state, { [a]: "av-1" });
+    expect(partly.document.graph.nodes.find((n) => n.id === b)?.type).toBe("agent.llm");
+    expect(upgradeLlmNodes(state, {})).toBe(state);
   });
 });

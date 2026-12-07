@@ -10,6 +10,7 @@ import { ApiError, getExecutionDetail, listWorkflowNames, openStream } from "./a
 import { Inspector } from "./components/Inspector";
 import { formatDateTime, formatDuration, formatTime } from "./components/format";
 import { RunGraph, nodeLabels } from "./components/RunGraph";
+import { RunAgain } from "./components/RunAgain";
 import { RunReport } from "./components/RunReport";
 import { StatusLabel } from "./components/StatusLabel";
 import { Timeline, type TimelineHandle } from "./components/Timeline";
@@ -295,6 +296,7 @@ export function ExecutionScreen({
               playground
             </span>
           )}
+          <RunAgain organizationId={organizationId} execution={execution} />
         </div>
         {execution.failure_reason !== null && (
           <p className="text-sm text-red-700 dark:text-red-300">
