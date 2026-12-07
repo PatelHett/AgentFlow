@@ -21,7 +21,8 @@ from app.api.dependencies import (
 )
 from app.api.rate_limits import rate_limited
 from app.core.config import Settings
-from app.repositories.scoped import OrgScope
+from app.models.enums import TriggerType
+from app.repositories.scoped import ExecutionFilters, OrgScope
 from app.schemas.executions import (
     EventPage,
     ExecutionCreate,
@@ -105,9 +106,33 @@ def list_executions(
     cursor: CursorParam = None,
     status: Annotated[str | None, Query()] = None,
     workflow_id: Annotated[uuid.UUID | None, Query()] = None,
+    trigger_type: Annotated[TriggerType | None, Query()] = None,
+    created_from: Annotated[
+        dt.datetime | None, Query(description="Created at or after this instant")
+    ] = None,
+    created_to: Annotated[
+        dt.datetime | None, Query(description="Created before this instant (exclusive)")
+    ] = None,
+    q: Annotated[
+        str | None,
+        Query(
+            min_length=1,
+            max_length=200,
+            description="Case-insensitive text in the workflow name or the failure reason. "
+            "Metadata only: inputs, outputs and step payloads are never searched.",
+        ),
+    ] = None,
 ) -> ExecutionPage:
     service = _service(session, scope, clock, dispatcher, settings)
-    return service.list_history(limit=limit, cursor=cursor, status=status, workflow_id=workflow_id)
+    filters = ExecutionFilters(
+        trigger_type=trigger_type.value if trigger_type else None,
+        created_from=created_from,
+        created_to=created_to,
+        search=q.strip() or None if q else None,
+    )
+    return service.list_history(
+        limit=limit, cursor=cursor, status=status, workflow_id=workflow_id, filters=filters
+    )
 
 
 @router.get("/{execution_id}", response_model=ExecutionResponse)

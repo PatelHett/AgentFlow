@@ -37,6 +37,21 @@ from app.models.enums import ActorType, Role
 PROTECTED_FIELDS = frozenset({"id", "organization_id"})
 
 
+def escape_like(text: str) -> str:
+    """``text`` with the LIKE wildcards escaped (backslash is the escape character)."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+@dataclass(frozen=True)
+class ExecutionFilters:
+    """Execution history filters beyond status and workflow. ``created_to`` is exclusive."""
+
+    trigger_type: str | None = None
+    created_from: dt.datetime | None = None
+    created_to: dt.datetime | None = None
+    search: str | None = None
+
+
 @dataclass(frozen=True)
 class OrgScope:
     """The organization a request is allowed to act on, and who is acting."""
@@ -166,13 +181,19 @@ class WorkflowExecutionRepository(ScopedRepository[WorkflowExecution]):
         after: tuple[dt.datetime, uuid.UUID] | None = None,
         status: str | None = None,
         workflow_id: uuid.UUID | None = None,
+        filters: ExecutionFilters | None = None,
     ) -> Sequence[WorkflowExecution]:
-        """Newest first, keyset-paginated; ``limit`` + 1 rows tell the caller if more exist."""
+        """Newest first, keyset-paginated; ``limit`` + 1 rows tell the caller if more exist.
+
+        Every filter is a plain ``WHERE`` on the same ordered query, so the cursor (created_at,
+        id) of the last row stays a correct resume point whatever the filters are."""
         query = self._scoped()
         if status is not None:
             query = query.where(WorkflowExecution.status == status)
         if workflow_id is not None:
             query = query.where(WorkflowExecution.workflow_id == workflow_id)
+        if filters is not None:
+            query = self._filtered(query, filters)
         if after is not None:
             created, row_id = after
             query = query.where(
@@ -183,6 +204,34 @@ class WorkflowExecutionRepository(ScopedRepository[WorkflowExecution]):
             )
         query = query.order_by(WorkflowExecution.created_at.desc(), WorkflowExecution.id.desc())
         return self.session.scalars(query.limit(limit + 1)).all()
+
+    def _filtered(
+        self, query: Select[tuple[WorkflowExecution]], filters: ExecutionFilters
+    ) -> Select[tuple[WorkflowExecution]]:
+        if filters.trigger_type is not None:
+            query = query.where(WorkflowExecution.trigger_type == filters.trigger_type)
+        if filters.created_from is not None:
+            query = query.where(WorkflowExecution.created_at >= filters.created_from)
+        if filters.created_to is not None:
+            query = query.where(WorkflowExecution.created_at < filters.created_to)
+        if filters.search:
+            # Metadata only: the workflow's name and the failure reason (the error's message and
+            # type, which the worker redacts before it stores them). Inputs, outputs and Step
+            # payloads are never searched: they can hold private mail content, and a substring
+            # search over them would let a reader probe text the views redact.
+            pattern = f"%{escape_like(filters.search)}%"
+            named = select(Workflow.id).where(
+                Workflow.organization_id == self.scope.organization_id,
+                Workflow.name.ilike(pattern, escape="\\"),
+            )
+            query = query.where(
+                or_(
+                    WorkflowExecution.workflow_id.in_(named),
+                    WorkflowExecution.error["message"].astext.ilike(pattern, escape="\\"),
+                    WorkflowExecution.error["type"].astext.ilike(pattern, escape="\\"),
+                )
+            )
+        return query
 
     def status_of(self, execution_id: uuid.UUID) -> str | None:
         """The current status straight from the database (never from the identity map)."""
