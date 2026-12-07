@@ -1,7 +1,7 @@
 .PHONY: schema install dev-api dev-web lint format typecheck test build cycles check \
 	env up up-local-llm ollama-pull down reset logs ps up-prod down-prod compose-config test-infra \
 	db-up db-migrate db-downgrade db-seed db-reencrypt test-db webhook-send \
-	search-up search-down aws-up aws-down aws-init db-backup db-backups \
+	search-up search-down aws-up aws-down aws-init aws-db-backup aws-db-backups db-backup db-restore \
 	ci ci-test ci-infra security prod-images prod-env prod-secrets prod-db-backup prod-db-restore-check
 
 COMPOSE_DEV = docker compose -f docker-compose.yml -f docker-compose.dev.yml
@@ -186,11 +186,27 @@ aws-init:
 	set -a && . ./.env && set +a && uv run python infrastructure/aws/init.py
 
 # Dump the dev Postgres (needs `make db-up`) and upload it to the local S3 bucket.
-db-backup:
+aws-db-backup:
 	set -a && . ./.env && set +a && uv run python infrastructure/aws/backup_db.py
 
-db-backups:
+aws-db-backups:
 	set -a && . ./.env && set +a && uv run python -c "import boto3; [print(o['LastModified'], o['Size'], o['Key']) for o in boto3.client('s3').list_objects_v2(Bucket='agentflow-backups').get('Contents', [])]"
+
+# --- Local backups (docs/runbooks/backup-and-restore.md) ---------------------------------------
+# make db-backup [KEEP=14] [BACKUP_DIR=backups] [DB=<database>]
+#   pg_dump -Fc of the compose postgres service -> $(BACKUP_DIR)/agentflow-<UTC timestamp>.dump
+# make db-restore FILE=backups/agentflow-<timestamp>.dump CONFIRM=yes [DB=<database>]
+#   replaces the database's tables with the dump; refuses without FILE and CONFIRM=yes.
+BACKUP_COMPOSE ?= $(COMPOSE_DEV)
+BACKUP_DIR ?= backups
+
+db-backup:
+	@COMPOSE="$(BACKUP_COMPOSE)" BACKUP_DIR="$(BACKUP_DIR)" DB="$(DB)" KEEP="$(KEEP)" \
+		bash infrastructure/ops/db_backup.sh backup
+
+db-restore:
+	@COMPOSE="$(BACKUP_COMPOSE)" FILE="$(FILE)" CONFIRM="$(CONFIRM)" DB="$(DB)" \
+		bash infrastructure/ops/db_backup.sh restore
 
 # --- Continuous integration (ADR-018): ONE command runs every gate -------------------------------
 # `make ci` is what .github/workflows/ci.yml runs and what a developer runs before merging.

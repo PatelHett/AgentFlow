@@ -25,6 +25,9 @@ __pycache__/
 .import_linter_cache/
 .claude/worktrees/
 
+# local database backups (make db-backup)
+backups/
+
 # production stack
 !.env.prod.example
 secrets/
