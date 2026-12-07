@@ -353,7 +353,8 @@ def test_the_proxy_serves_a_certificate_from_its_internal_ca_and_no_plain_http(
     stack: Stack,
 ) -> None:
     with stack.client() as client:  # verification against the exported CA: raises if untrusted
-        assert client.get("/").status_code == 200
+        # "/" redirects to /workflows; /status is a plain page that answers 200
+        assert client.get("/status").status_code == 200
     with pytest.raises(httpx.HTTPError):  # an unknown CA is not trusted by default
         httpx.get(f"https://localhost:{HTTPS_PORT}/", timeout=10)
     with pytest.raises(httpx.HTTPError):  # plain HTTP to the TLS port is not served

@@ -30,6 +30,7 @@ ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
 # Patch what the pinned base image still ships vulnerable (Debian fixed it after the base was
 # built); drop this line when a newer base digest contains the fix.
 RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade libzstd1 \
+      libssl3t64 openssl openssl-provider-legacy \
  && rm -rf /var/lib/apt/lists/*
 # No package or build tooling in the runtime image: pip/setuptools/wheel are not needed to run.
 RUN rm -rf /usr/local/lib/python3.13/site-packages/pip* /usr/local/lib/python3.13/site-packages/setuptools* \

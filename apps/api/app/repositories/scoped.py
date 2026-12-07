@@ -12,7 +12,18 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from sqlalchemy import Select, String, and_, case, cast, func, literal_column, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    String,
+    and_,
+    case,
+    cast,
+    func,
+    literal_column,
+    or_,
+    select,
+)
 from sqlalchemy.orm import InstrumentedAttribute, Session, defer
 
 from app.models import (
@@ -444,7 +455,7 @@ class ApprovalRequestRepository(AppendOnlyRepository[ApprovalRequest]):
         if status is not None:
             query = query.where(r.status == status)
         if statuses is not None:
-            matches = r.status.in_(list(statuses))
+            matches: ColumnElement[bool] = r.status.in_(list(statuses))
             if lapsed_pending_at is not None:
                 matches = or_(
                     matches, and_(r.status == "pending", r.expires_at <= lapsed_pending_at)

@@ -235,11 +235,12 @@ def test_cursor_pagination_keeps_every_filter(
         run(session, build_org.id, wf, at=at, trigger="manual")
         run(session, build_org.id, noise, at=at, trigger="schedule")
 
-    filters = {"q": "paged", "trigger_type": "schedule", "limit": 2}
+    filters: dict[str, Any] = {"q": "paged", "trigger_type": "schedule", "limit": 2}
     seen: list[str] = []
-    cursor = None
+    cursor: str | None = None
     for _ in range(4):
-        page = history(client, build_org, **filters, **({"cursor": cursor} if cursor else {}))
+        params = {**filters, **({"cursor": cursor} if cursor else {})}
+        page = history(client, build_org, **params)
         seen += ids(page)
         cursor = page["next_cursor"]
         if cursor is None:

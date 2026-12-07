@@ -6,3 +6,6 @@ minimumReleaseAgeExclude:
   - "@dagrejs/dagre@3.1.4"
   - "@dagrejs/graphlib@4.0.8"
   - lucide-react@1.80.0
+overrides:
+  # GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f and the batch-file advisory: eslint pulls 7.0.x
+  cross-spawn: ">=7.1.2 <8"
