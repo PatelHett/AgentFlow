@@ -16,6 +16,7 @@ from app.services.errors import (
     AuthenticationError,
     AuthProviderUnavailableError,
     BillingUnavailableError,
+    CodedConflictError,
     ConflictError,
     ConnectionUnusableError,
     CredentialsUnreadableError,
@@ -121,6 +122,14 @@ async def _separation_of_duties(request: Request, exc: Exception) -> JSONRespons
     )
 
 
+async def _coded_conflict(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, CodedConflictError):
+        raise exc
+    return JSONResponse(
+        {"detail": exc.detail, "code": exc.code}, status_code=status.HTTP_409_CONFLICT
+    )
+
+
 async def _too_many_streams(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse(
         {"detail": str(exc), "code": "too_many_streams"},
@@ -223,6 +232,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(CredentialsUnreadableError, _credentials_unreadable)
     app.add_exception_handler(InsufficientGrantError, _insufficient_grant)
     app.add_exception_handler(ApprovalConflictError, _approval_conflict)
+    app.add_exception_handler(CodedConflictError, _coded_conflict)
     app.add_exception_handler(UnprocessableError, _unprocessable)
     app.add_exception_handler(QuotaExceededError, _quota_exceeded)
     app.add_exception_handler(

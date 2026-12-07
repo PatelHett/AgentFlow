@@ -32,6 +32,31 @@ class ConflictError(Exception):
     """The request conflicts with current state, e.g. removing the last owner: HTTP 409."""
 
 
+class CodedConflictError(ConflictError):
+    """A conflict the user can act on: HTTP 409 with a fixed, service-authored ``detail`` and a
+    ``code``. Never carries request content."""
+
+    code = "conflict"
+    detail = "conflict"
+
+    def __init__(self) -> None:
+        super().__init__(self.detail)
+
+
+class LastOwnerError(CodedConflictError):
+    """Demoting or removing the only Owner of an organization."""
+
+    code = "last_owner"
+    detail = "an organization must keep at least one owner"
+
+
+class AlreadyMemberError(CodedConflictError):
+    """Inviting an address that already belongs to a member."""
+
+    code = "already_member"
+    detail = "already a member"
+
+
 class ApprovalConflictError(ConflictError):
     """A decision on an approval request that can no longer be taken: HTTP 409 with a ``code``
     (``approval_already_decided`` or ``approval_expired``). Never carries request content."""
