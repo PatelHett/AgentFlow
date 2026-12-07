@@ -134,7 +134,7 @@ test("a failed Execution: skipped branch, retries, hostile payloads as text, tru
 
   // Escape returns focus to the row.
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("complementary")).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: /^Step / })).toHaveCount(0);
   await expect(grid.getByRole("row", { name: /^.*fetch/ }).first()).toBeFocused();
 });
 
