@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EditorScreen } from "./EditorScreen";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }) }));
+// Stable like Next's router: a new object per render would re-run the load effect.
+const router = vi.hoisted(() => ({ replace: () => undefined, push: () => undefined }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 // React Flow needs real layout and measuring; the palette and toolbar are the interface under test.
 vi.mock("./components/Canvas", () => ({ Canvas: () => <div data-testid="canvas-stub" /> }));
 // The runs panel has its own tests; here only the switch between the two views matters.
@@ -401,5 +403,54 @@ describe("validation results lead to the node with the problem", () => {
     await user.click(await screen.findByRole("button", { name: /dismiss validation results/i }));
 
     expect(screen.queryByRole("region", { name: /validation results/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("a saved version the editor cannot open", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.endsWith("/versions/latest")) {
+          return Promise.resolve(
+            json({
+              id: "v1",
+              version_number: 1,
+              created_at: "2030-01-01",
+              definition: { name: "old" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          json({ id: "w1", project_id: "p", name: "Flow", description: null }),
+        );
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("explains it in plain words and offers a way back and a way out", async () => {
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/saved in an older format/i);
+    expect(within(alert).getByRole("link", { name: /back to workflows/i })).toHaveAttribute(
+      "href",
+      "/workflows",
+    );
+    expect(within(alert).getByRole("button", { name: /start over/i })).toBeInTheDocument();
+    // the validator's wording stays available for whoever needs it
+    expect(within(alert).getByText(/technical details/i)).toBeInTheDocument();
+  });
+
+  it("start over opens an empty canvas; saving it becomes the next version", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await user.click(await screen.findByRole("button", { name: /start over/i }));
+    // the editor opens on top of the broken version: saving makes version 2
+    expect(await screen.findByText("Version 1")).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: /search nodes/i })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

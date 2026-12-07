@@ -1,9 +1,11 @@
 "use client";
 
 import type { ValidationReport } from "@agentflow/workflow-schema";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import {
   ApiError,
   apiFetch,
@@ -63,7 +65,13 @@ interface Loaded {
 
 type LoadState =
   | { status: "loading" }
-  | { status: "error"; message: string; details?: string[] }
+  | {
+      status: "error";
+      message: string;
+      details?: string[];
+      /** A saved version that cannot be opened: the owner may start over on top of it. */
+      startOver?: Loaded;
+    }
   | { status: "ready"; loaded: Loaded };
 
 /**
@@ -113,8 +121,13 @@ export function EditorScreen({
         if (!parsed.ok) {
           setLoad({
             status: "error",
-            message: `Version ${String(latest.version_number)} does not match the workflow schema and cannot be opened.`,
+            message: `Version ${String(latest.version_number)} of this workflow was saved in an older format that the editor can no longer open.`,
             details: parsed.errors,
+            startOver: {
+              title: workflow.name,
+              version: latest.version_number,
+              state: createEditorState({ schema_version: "1.0", nodes: [], edges: [] }),
+            },
           });
           return;
         }
@@ -148,13 +161,45 @@ export function EditorScreen({
     return <p className="p-6 text-sm text-muted-foreground">Loading workflow…</p>;
   }
   if (load.status === "error") {
+    const { startOver } = load;
     return (
-      <div role="alert" className="p-6 text-sm">
-        <p className="font-medium text-destructive">{load.message}</p>
-        {load.details?.map((detail) => (
-          <p key={detail}>{detail}</p>
-        ))}
-      </div>
+      <main className="mx-auto max-w-xl p-6">
+        <div role="alert" className="space-y-4 rounded-lg border bg-card p-6 text-sm shadow-sm">
+          <h1 className="text-lg font-semibold">This workflow cannot be opened</h1>
+          <p>{load.message}</p>
+          {startOver && (
+            <p className="text-muted-foreground">
+              Start over opens an empty canvas. Nothing is lost: when you save, your work becomes
+              version {String((startOver.version ?? 0) + 1)} and the old version stays in the
+              history.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {startOver && (
+              <Button
+                onClick={() => {
+                  setLoad({ status: "ready", loaded: startOver });
+                }}
+              >
+                Start over
+              </Button>
+            )}
+            <Button variant="outline" asChild>
+              <Link href="/workflows">Back to workflows</Link>
+            </Button>
+          </div>
+          {load.details && load.details.length > 0 && (
+            <details className="text-xs text-muted-foreground">
+              <summary className="cursor-pointer">Technical details</summary>
+              {load.details.map((detail) => (
+                <p key={detail} className="mt-1 font-mono">
+                  {detail}
+                </p>
+              ))}
+            </details>
+          )}
+        </div>
+      </main>
     );
   }
   return (
