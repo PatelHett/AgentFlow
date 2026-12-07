@@ -79,6 +79,11 @@ describe("AppSidebar", () => {
     expect(onSignOut).toHaveBeenCalledOnce();
   });
 
+  it("has the theme switch in its footer", () => {
+    renderSidebar("/workflows");
+    expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
+  });
+
   it("on narrow screens the menu button opens and closes the navigation", async () => {
     renderSidebar("/workflows");
     const toggle = screen.getByRole("button", { name: "Open menu" });

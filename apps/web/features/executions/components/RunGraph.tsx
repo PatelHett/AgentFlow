@@ -18,6 +18,7 @@ import { useEffect, useMemo, type Ref } from "react";
 
 import { specFor } from "@/features/editor/model/catalog";
 import { computeLayout, NODE_HEIGHT, NODE_WIDTH } from "@/features/editor/model/layout";
+import { useResolvedTheme } from "@/lib/useTheme";
 import { cn } from "@/lib/utils";
 
 import { escapeText } from "../model/payload";
@@ -155,6 +156,7 @@ export interface RunGraphProps {
 
 function Flow({ definition, steps, selectedNodeId, onSelectNode }: RunGraphProps) {
   const { setCenter, getZoom } = useReactFlow();
+  const colorMode = useResolvedTheme();
   const positions = useMemo(() => positionsOf(definition), [definition]);
   const statuses = useMemo(() => nodeRunStatus(definition, steps), [definition, steps]);
   const raw = useMemo(
@@ -224,6 +226,7 @@ function Flow({ definition, steps, selectedNodeId, onSelectNode }: RunGraphProps
   return (
     <ReactFlow<RunFlowNode>
       aria-label="Run graph canvas"
+      forceColorMode={colorMode}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}

@@ -344,7 +344,7 @@ export function AgentScreen({ organizationId, agentId }: AgentScreenProps) {
           from the Tool permissions below.
         </p>
         {looksLikeSecret(draft.system_prompt) && (
-          <p role="alert" className="text-sm text-amber-800">
+          <p role="alert" className="text-sm text-amber-800 dark:text-amber-300">
             This prompt looks like it contains a secret (a key, token or password). Prompts must
             contain no secrets: remove it.
           </p>
