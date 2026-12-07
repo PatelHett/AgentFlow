@@ -41,6 +41,23 @@ describe("AppSidebar", () => {
     );
   });
 
+  it("lists Dashboard under Monitor, above Executions", () => {
+    renderSidebar("/dashboard");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const links = within(nav)
+      .getAllByRole("link")
+      .map((l) => l.textContent);
+    expect(within(nav).getByRole("link", { name: "Dashboard" })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
+    expect(within(nav).getByRole("link", { name: "Dashboard" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(links.indexOf("Dashboard")).toBe(links.indexOf("Executions") - 1);
+  });
+
   it("marks the current page, including its child pages", () => {
     renderSidebar("/agents/org-1/agent-9");
     expect(screen.getByRole("link", { name: "Agents" })).toHaveAttribute("aria-current", "page");

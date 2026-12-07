@@ -5,6 +5,7 @@ import {
   Bot,
   Brain,
   KeyRound,
+  LayoutDashboard,
   LayoutTemplate,
   LogOut,
   Mail,
@@ -58,9 +59,12 @@ function navGroups(organizationId: string | null): { title: string; items: NavIt
     },
     {
       title: "Monitor",
-      items: organizationId
-        ? [{ href: `/executions/${organizationId}`, label: "Executions", icon: Activity }]
-        : [],
+      items: [
+        { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+        ...(organizationId
+          ? [{ href: `/executions/${organizationId}`, label: "Executions", icon: Activity }]
+          : []),
+      ],
     },
     {
       title: "Settings",
