@@ -125,6 +125,25 @@ class ExecutionService:
         version_id = self._resolve_version(body)
         return self.launch(workflow.id, version_id, body.input, trace_id=trace_id)
 
+    def rerun(self, execution_id: uuid.UUID, trace_id: str | None = None) -> ExecutionResponse:
+        """Start a new manual execution of the same Workflow Version with the same input.
+
+        The stored input is used, not the redacted and truncated copy the read endpoints show, so
+        the new run gets exactly what the old one got. A Playground run has no workflow to rerun.
+        """
+        require(self._scope, Permission.EXECUTION_RUN)
+        past = self._load(execution_id)
+        if past.workflow_id is None or past.workflow_version_id is None:
+            raise ConflictError("this run has no workflow to run again")
+        workflow = self._workflows.get(past.workflow_id)
+        if workflow is None:
+            raise NotFoundError("workflow")
+        if workflow.archived_at is not None:
+            raise ConflictError("archived workflows cannot be run")
+        return self.launch(
+            workflow.id, past.workflow_version_id, dict(past.input or {}), trace_id=trace_id
+        )
+
     def run_schedule_now(
         self, schedule: WorkflowSchedule, trace_id: str | None = None
     ) -> ExecutionResponse:

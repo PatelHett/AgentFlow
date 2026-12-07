@@ -5,11 +5,12 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { listExecutions } from "@/features/executions/api";
 import { cn } from "@/lib/utils";
 
-export type EditorTab = "editor" | "executions";
+export type EditorTab = "editor" | "executions" | "versions";
 
 const TABS: { id: EditorTab; label: string }[] = [
   { id: "editor", label: "Editor" },
   { id: "executions", label: "Executions" },
+  { id: "versions", label: "Versions" },
 ];
 
 export const tabId = (tab: EditorTab) => `editor-tab-${tab}`;
@@ -34,7 +35,7 @@ function useRunCount(organizationId: string, workflowId: string, refresh: unknow
   return count;
 }
 
-/** The "Editor | Executions" switch at the top of a workflow. */
+/** The "Editor | Executions | Versions" switch at the top of a workflow. */
 export function EditorTabs({
   organizationId,
   workflowId,

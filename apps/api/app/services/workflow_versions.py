@@ -1,8 +1,9 @@
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import WorkflowVersion
+from app.models import User, WorkflowVersion
 from app.repositories.scoped import (
     AuditLogRepository,
     OrgScope,
@@ -58,7 +59,23 @@ class WorkflowVersionService:
     def list(self, workflow_id: uuid.UUID) -> list[VersionSummary]:
         require(self._scope, Permission.WORKFLOW_READ)
         self._require_workflow(workflow_id)
-        return [_summary(v) for v in self._versions.list_for_workflow(workflow_id)]
+        rows = self._versions.list_for_workflow(workflow_id)
+        authors = {r.created_by_id for r in rows if r.created_by_id is not None}
+        names = (
+            dict(
+                self._db.execute(select(User.id, User.display_name).where(User.id.in_(authors)))
+                .tuples()
+                .all()
+            )
+            if authors
+            else {}
+        )
+        return [
+            _summary(v).model_copy(update={"created_by_name": names.get(v.created_by_id)})
+            if v.created_by_id is not None
+            else _summary(v)
+            for v in rows
+        ]
 
     def latest(self, workflow_id: uuid.UUID) -> VersionResponse:
         require(self._scope, Permission.WORKFLOW_READ)

@@ -477,3 +477,171 @@ describe("a saved version the editor cannot open", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
+
+const node = (id: string, type: string, config: Record<string, unknown>, label = id) => ({
+  id,
+  type,
+  category: type.split(".")[0] === "trigger" ? "trigger" : "agent",
+  inputs: [],
+  outputs: [],
+  metadata: { label, description: null, position: { x: 0, y: 0 } },
+  config,
+});
+
+describe("the Versions tab (history, compare, restore)", () => {
+  const v1 = {
+    schema_version: "1.0",
+    nodes: [node("start", "trigger.manual", {}, "Start")],
+    edges: [],
+  };
+  const v2 = {
+    schema_version: "1.0",
+    nodes: [node("start", "trigger.manual", {}, "Begin")],
+    edges: [],
+  };
+  const version = (n: number, definition: unknown) => ({
+    id: `v${String(n)}`,
+    workflow_id: "w1",
+    version_number: n,
+    created_at: "2026-12-07T10:00:00Z",
+    created_by_id: "u1",
+    created_by_name: "Ana",
+    definition,
+  });
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.endsWith("/versions/latest")) return Promise.resolve(json(version(2, v2)));
+        if (url.endsWith("/versions/1")) return Promise.resolve(json(version(1, v1)));
+        if (url.endsWith("/versions/2")) return Promise.resolve(json(version(2, v2)));
+        if (url.endsWith("/versions")) {
+          return Promise.resolve(json([version(1, undefined), version(2, undefined)]));
+        }
+        if (url.includes("/executions?")) {
+          return Promise.resolve(json({ items: [], next_cursor: null }));
+        }
+        return Promise.resolve(
+          json({ id: "w1", project_id: "p", name: "Flow", description: null }),
+        );
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("restores an older version onto the canvas as an unsaved change that Undo reverts", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await user.click(await screen.findByRole("tab", { name: "Versions" }));
+
+    const current = await screen.findByRole("heading", { name: /Version 2/ });
+    expect(current).toHaveTextContent("Current");
+    await user.click(screen.getByRole("button", { name: "Restore version 1" }));
+
+    expect(await screen.findByRole("tab", { name: "Editor" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    expect(screen.getByTestId("notice")).toHaveTextContent("Version 1");
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByText("All changes saved")).toBeInTheDocument();
+  });
+});
+
+describe("upgrading every deprecated LLM step at once", () => {
+  const legacy = {
+    schema_version: "1.0",
+    nodes: [
+      node("start", "trigger.manual", {}, "Start"),
+      {
+        ...node("summarize", "agent.llm", { prompt: "Summarize" }, "Summarize"),
+        category: "agent",
+      },
+      {
+        ...node("translate", "agent.llm", { prompt: "Translate" }, "Translate"),
+        category: "agent",
+      },
+    ],
+    edges: [],
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.endsWith("/versions/latest")) {
+          return Promise.resolve(
+            json({
+              id: "v1",
+              workflow_id: "w1",
+              version_number: 1,
+              created_at: "",
+              definition: legacy,
+            }),
+          );
+        }
+        if (url.includes("/executions?")) {
+          return Promise.resolve(json({ items: [], next_cursor: null }));
+        }
+        return Promise.resolve(
+          json({ id: "w1", project_id: "p", name: "Flow", description: null }),
+        );
+      }),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const gateway = (fail: string | null = null) => ({
+    ensureBuiltinAgent: vi.fn(),
+    createAgentFromPrompt: vi.fn((prompt: string) =>
+      prompt === fail ? Promise.reject(new Error("no")) : Promise.resolve(`av-${prompt}`),
+    ),
+  });
+
+  it("offers Upgrade all and upgrades every step as one undoable edit", async () => {
+    const user = userEvent.setup();
+    const agents = gateway();
+    render(<EditorScreen organizationId="o1" workflowId="w1" agents={agents} />);
+
+    const banner = await screen.findByRole("status", { name: /old LLM agent type/ });
+    expect(banner).toHaveTextContent("2 steps use the old LLM agent type");
+    await user.click(within(banner).getByRole("button", { name: "Upgrade all" }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("status", { name: /old LLM agent type/ })).not.toBeInTheDocument();
+    });
+    expect(agents.createAgentFromPrompt).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("status", { name: /old LLM agent type/ })).toHaveTextContent(
+      "2 steps",
+    );
+  });
+
+  it("reports the steps that could not be upgraded and upgrades the rest", async () => {
+    const user = userEvent.setup();
+    render(<EditorScreen organizationId="o1" workflowId="w1" agents={gateway("Translate")} />);
+
+    const banner = await screen.findByRole("status", { name: /old LLM agent type/ });
+    await user.click(within(banner).getByRole("button", { name: "Upgrade all" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent('"Translate" (translate)');
+    expect(screen.getByRole("status", { name: /old LLM agent type/ })).toHaveTextContent(
+      "1 step uses the old LLM agent type",
+    );
+  });
+
+  it("is not offered without the Agents feature", async () => {
+    render(<EditorScreen organizationId="o1" workflowId="w1" />);
+    await screen.findByRole("tab", { name: "Editor" });
+    expect(screen.queryByRole("status", { name: /old LLM agent type/ })).not.toBeInTheDocument();
+  });
+});

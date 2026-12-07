@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from workflow_generator.registry import NodeTypeName
+from workflow_generator.registry import MAX_BODY_NODES, NodeTypeName
 from workflow_schema import ValidationReport
 from workflow_schema.models import ID_PATTERN
 
@@ -36,6 +36,23 @@ class ModelEdge(_Strict):
     source: NodeId
     target: NodeId
     source_handle: Literal["true", "false"] | None = None
+
+
+class ModelForEachBody(_Strict):
+    """A For-Each body as the model writes it: nodes and edges shaped like the top level."""
+
+    nodes: Annotated[list[ModelNode], Field(min_length=1, max_length=MAX_BODY_NODES)]
+    edges: Annotated[list[ModelEdge], Field(max_length=MAX_EDGES)] = []
+
+
+class ModelForEachConfig(_Strict):
+    """``control.for_each`` settings; the limits are checked again by the canonical schema."""
+
+    items: Annotated[str, Field(min_length=1, max_length=400)]
+    max_items: int | None = None
+    concurrency: int | None = None
+    on_item_failure: Literal["fail_fast", "continue"] | None = None
+    body: ModelForEachBody
 
 
 WarningKind = Literal["unsupported_integration", "unsupported_operation", "assumption"]

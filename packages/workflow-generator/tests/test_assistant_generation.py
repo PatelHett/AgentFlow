@@ -121,7 +121,7 @@ async def test_each_new_node_type_is_emitted_with_a_valid_config() -> None:
 
 
 @pytest.mark.anyio
-async def test_for_each_stays_outside_the_allow_list() -> None:
+async def test_a_for_each_without_body_nodes_is_rejected() -> None:
     gen, _ = generator(
         reply(
             [

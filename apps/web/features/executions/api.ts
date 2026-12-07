@@ -1,7 +1,13 @@
 /** Read-only calls of the Executions UI. Everything goes through the BFF (no token in the page). */
 import { validateWorkflowGraph, type WorkflowGraph } from "@agentflow/workflow-schema";
 
-import { apiFetch, ApiError, listWorkflows, type WorkflowVersionDto } from "@/lib/apiClient";
+import {
+  apiFetch,
+  ApiError,
+  getWorkflow,
+  listWorkflows,
+  type WorkflowVersionDto,
+} from "@/lib/apiClient";
 
 import {
   parseEvent,
@@ -104,6 +110,31 @@ export async function listWorkflowNames(organizationId: string): Promise<Map<str
   return new Map(
     workflows.map((w) => [w.id, w.archived_at === null ? w.name : `${w.name} (deleted)`]),
   );
+}
+
+/**
+ * Run again: a new execution of the same Workflow Version with the same input. The server uses
+ * the stored input (what the API shows is redacted and truncated, so it is never sent back).
+ */
+export async function rerunExecution(
+  organizationId: string,
+  executionId: string,
+): Promise<{ id: string }> {
+  const started = await apiFetch<unknown>(`${base(organizationId)}/${executionId}/rerun`, {
+    method: "POST",
+  });
+  const id = (started as { id?: unknown } | null)?.id;
+  if (typeof id !== "string") throw new UnexpectedResponse("unexpected response");
+  return { id };
+}
+
+/** Whether the workflow was deleted (archived): its runs stay readable but it cannot run. */
+export async function isWorkflowArchived(
+  organizationId: string,
+  workflowId: string,
+): Promise<boolean> {
+  const workflow = await getWorkflow(organizationId, workflowId);
+  return workflow.archived_at !== null;
 }
 
 interface VersionSummary {

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ValidationReport } from "@agentflow/workflow-schema";
+import type { ValidationReport, WorkflowGraph } from "@agentflow/workflow-schema";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -40,6 +40,7 @@ import {
   connect,
   createEditorState,
   isDirty,
+  legacyLlmNodes,
   markSaved,
   previewMove,
   redo,
@@ -53,11 +54,13 @@ import {
   undo,
   updateNodeConfig,
   upgradeLlmNode,
+  upgradeLlmNodes,
   type EditorState,
 } from "./model/editorState";
 import { loadWorkflowGraph, serializeWorkflow, toCanonicalGraph } from "./model/serialization";
 import { EditorTabs, panelId, tabId, type EditorTab } from "./runs/EditorTabs";
 import { WorkflowRuns } from "./runs/WorkflowRuns";
+import { VersionsPanel } from "./versions/VersionsPanel";
 
 interface Loaded {
   title: string;
@@ -463,6 +466,45 @@ function Editor({
     }
   };
 
+  const legacy = useMemo(() => legacyLlmNodes(state.document.graph), [state.document.graph]);
+  const [upgrading, setUpgrading] = useState(false);
+
+  /** Upgrade all: one Agent per step, then ONE undoable edit for every step that succeeded. */
+  const upgradeAll = async () => {
+    if (!agents || legacy.length === 0) return;
+    setUpgrading(true);
+    setProblem([]);
+    const results = await Promise.allSettled(
+      legacy.map((n) => agents.createAgentFromPrompt(n.config.prompt, n.config.model ?? null)),
+    );
+    const created: Record<string, string> = {};
+    const failed: string[] = [];
+    results.forEach((result, i) => {
+      const n = legacy[i];
+      if (n === undefined) return;
+      if (result.status === "fulfilled") created[n.id] = result.value;
+      else failed.push(`"${n.metadata.label}" (${n.id}) could not be upgraded. Try again.`);
+    });
+    setUpgrading(false);
+    const count = Object.keys(created).length;
+    if (count > 0) {
+      edit((s) => upgradeLlmNodes(s, created));
+      setNotice(
+        `Upgraded ${String(count)} ${count === 1 ? "step" : "steps"} to Agents. Undo to go back; Save to keep it.`,
+      );
+    }
+    // After the edit: `edit` clears the problem list.
+    if (failed.length > 0) setProblem(failed);
+  };
+
+  const restoreVersion = (graph: WorkflowGraph, versionNumber: number) => {
+    edit((s) => replaceDocument(s, graph));
+    setTab("editor");
+    setNotice(
+      `Version ${String(versionNumber)} loaded onto the canvas. Undo to go back; Save to make it a new version.`,
+    );
+  };
+
   const doUndo = () => {
     edit(undo);
   };
@@ -538,6 +580,22 @@ function Editor({
         active={tab}
         onChange={setTab}
       />
+      {tab === "versions" && (
+        <div
+          role="tabpanel"
+          id={panelId("versions")}
+          aria-labelledby={tabId("versions")}
+          className="flex min-h-0 flex-1"
+        >
+          <VersionsPanel
+            organizationId={organizationId}
+            workflowId={workflowId}
+            currentVersion={version}
+            dirty={dirty}
+            onRestore={restoreVersion}
+          />
+        </div>
+      )}
       {tab === "executions" && (
         <div
           role="tabpanel"
@@ -562,6 +620,21 @@ function Editor({
           agentPresetsAvailable={agents !== undefined}
         />
         <main className="flex min-w-0 flex-1 flex-col" aria-label="Workflow canvas area">
+          {agents && legacy.length > 0 && (
+            <div
+              role="status"
+              aria-label="Steps using the old LLM agent type"
+              className="flex items-center gap-3 border-b bg-amber-50 px-4 py-2 text-sm text-amber-900"
+            >
+              <p className="flex-1">
+                {String(legacy.length)} {legacy.length === 1 ? "step uses" : "steps use"} the old
+                LLM agent type. Upgrading makes each one an Agent you can reuse and test.
+              </p>
+              <Button size="sm" disabled={upgrading} onClick={() => void upgradeAll()}>
+                {upgrading ? "Upgrading…" : "Upgrade all"}
+              </Button>
+            </div>
+          )}
           <div className="min-h-0 flex-1" data-testid="canvas">
             <Canvas
               state={state}

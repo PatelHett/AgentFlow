@@ -24,7 +24,7 @@ from workflow_generator.prompt import (
     request_block,
     tool_catalogue,
 )
-from workflow_generator.registry import NODE_SPECS
+from workflow_generator.registry import FIELD_FILL_EXCLUDED, NODE_SPECS
 from workflow_generator.rules import (
     CONNECTION_WARNING,
     Allowances,
@@ -184,7 +184,7 @@ class FieldFiller:
         graph: Mapping[str, Any],
     ) -> ConfigSuggestion:
         text = instruction.strip()
-        if node_type not in NODE_SPECS:
+        if node_type not in NODE_SPECS or node_type in FIELD_FILL_EXCLUDED:
             raise InvalidFieldFillRequestError("AI fill does not support this node type")
         if not text:
             raise InvalidFieldFillRequestError("the instruction is empty")

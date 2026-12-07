@@ -50,6 +50,7 @@ class VersionSummary(BaseModel):
     version_number: int
     created_at: dt.datetime
     created_by_id: uuid.UUID | None
+    created_by_name: str | None = None  # the author's display name (the version history list)
 
 
 class VersionResponse(VersionSummary):

@@ -26,6 +26,8 @@ const api = vi.hoisted(() => ({
   listWorkflowNames: vi.fn(),
   openStream: vi.fn(),
   getRunDefinition: vi.fn(),
+  rerunExecution: vi.fn(),
+  isWorkflowArchived: vi.fn(),
 }));
 vi.mock("./api", async () => ({
   ...api,
@@ -50,6 +52,7 @@ beforeEach(() => {
   api.listLogs.mockResolvedValue({ items: [], next_cursor: null });
   api.getStepDetail.mockReturnValue(new Promise(() => undefined));
   api.getRunDefinition.mockReturnValue(new Promise(() => undefined));
+  api.isWorkflowArchived.mockResolvedValue(false);
 });
 
 const renderScreen = (executionId = EXECUTION_ID, organizationId = ORG_ID) =>
@@ -123,6 +126,23 @@ describe("ExecutionScreen: past Executions", () => {
       },
     },
   );
+
+  it("offers Run again in the header, which starts the same run and opens it", async () => {
+    const user = userEvent.setup();
+    api.getExecutionDetail.mockResolvedValue(finished);
+    api.rerunExecution.mockResolvedValue({ id: "99999999-9999-4999-8999-999999999999" });
+    renderScreen();
+
+    const header = await screen.findByRole("region", { name: "Execution summary" });
+    await user.click(within(header).getByRole("button", { name: "Run again" }));
+
+    expect(api.rerunExecution).toHaveBeenCalledWith(ORG_ID, EXECUTION_ID);
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(
+        `/executions/${ORG_ID}/99999999-9999-4999-8999-999999999999`,
+      );
+    });
+  });
 
   it("a terminal Execution never opens a stream and renders its header and Timeline", async () => {
     api.getExecutionDetail.mockResolvedValue(finished);
