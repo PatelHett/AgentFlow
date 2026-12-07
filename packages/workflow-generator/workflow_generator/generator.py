@@ -5,7 +5,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from agentflow_llm import LLMProvider, LLMRequest, LLMStructuredOutputError
-from workflow_generator.assemble import assemble_graph
+from workflow_generator.assemble import all_nodes, assemble_graph
 from workflow_generator.errors import InvalidDescriptionError, InvalidModelOutputError
 from workflow_generator.prompt import build_messages
 from workflow_generator.registry import TOOL_INTEGRATIONS, UNSUPPORTED_INTEGRATIONS
@@ -87,7 +87,8 @@ class WorkflowGenerator:
         return WorkflowProposal(
             graph=graph,
             explanations=[
-                NodeExplanation(node_id=n.id, explanation=n.explanation) for n in output.nodes
+                NodeExplanation(node_id=n["id"], explanation=n["metadata"]["description"])
+                for n in all_nodes(graph)
             ],
             warnings=warnings,
             clarification_questions=list(output.clarification_questions),
@@ -110,7 +111,7 @@ def _reply(output: ModelOutput) -> str:
 def _connection_warnings(graph: Mapping[str, Any], allow: Allowances) -> list[GenerationWarning]:
     """``connection_id`` is never chosen by the model: the person picks one in the editor."""
     warnings: list[GenerationWarning] = []
-    for node in graph["nodes"]:
+    for node in all_nodes(graph):
         tool = needed_connection(node["type"], node["config"], allow)
         if tool is not None:
             warnings.append(

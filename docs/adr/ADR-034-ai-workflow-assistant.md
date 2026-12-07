@@ -35,6 +35,13 @@ start with empty settings people must fill by hand, which is the slowest part of
 
 - + Much faster authoring; newcomers can build without knowing node configs.
 - - LLM quality varies; every output is validated and can be wrong in content, never in shape.
+- Amendment (2026-12): the chat builder may now propose `control.for_each` with a body. The model
+  writes the body's nodes and edges like top-level ones; `assemble` builds them with the same
+  config checks (granted tools, published Agents, no `connection_id`/`model`), allows only
+  transform, tool, HTTP, `agent.run`, branch, approval and join nodes in a body (no nesting, no
+  triggers/output/`agent.llm`), keeps ids unique across the graph and counts body nodes toward the
+  30-node limit. `{{ item }}` and the one-entry/one-exit body shape are checked by the ADR-024
+  validator as for hand-built bodies. Field fill still refuses `control.for_each` (422).
 
 ## Contracts (shared by API and web)
 
@@ -237,9 +244,8 @@ New backend tests: `packages/workflow-generator/tests/test_assistant_generation.
 
 Backend:
 
-- `control.for_each` is not on the generator allow-list and field fill refuses it (422): its
-  nested body graph would need its own assembly, ports and validation. People add For-Each nodes
-  by hand.
+- Field fill refuses `control.for_each` (422): a body is not one form field. (The chat builder
+  proposes For-Each since the 2026-12 amendment, see Consequences; nested For-Each is not proposed.)
 - `condition.branch` is proposed in the two-way `expression` form only (edge handles `true` /
   `false`); the ADR-024 `cases` form may be accepted as a config but its case edges cannot be
   proposed.

@@ -50,7 +50,7 @@ def offered_types(*, has_tools: bool, has_agents: bool) -> list[str]:
 
 def node_type_line(name: str) -> str:
     spec = NODE_SPECS[name]
-    schema = spec.config_model.model_json_schema().get("properties", {})
+    schema = spec.prompt_schema or spec.config_model.model_json_schema().get("properties", {})
     return f"- {name}: {spec.purpose} config schema: {json.dumps(schema, sort_keys=True)}"
 
 
