@@ -94,6 +94,26 @@ def start_execution(
     return _service(session, scope, clock, dispatcher, settings).start(body, trace_id)
 
 
+@router.post(
+    "/{execution_id}/rerun",
+    response_model=ExecutionResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limited("execution_start"))],
+)
+def rerun_execution(
+    execution_id: uuid.UUID,
+    scope: ScopeDep,
+    session: SessionDep,
+    clock: ClockDep,
+    dispatcher: DispatcherDep,
+    settings: SettingsDep,
+    trace_id: TraceDep,
+) -> ExecutionResponse:
+    """Run again: a new execution of the same Workflow Version with the same (stored) input."""
+    service = _service(session, scope, clock, dispatcher, settings)
+    return service.rerun(execution_id, trace_id)
+
+
 @router.get("", response_model=ExecutionPage)
 def list_executions(
     scope: ScopeDep,

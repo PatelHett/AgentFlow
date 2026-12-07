@@ -184,6 +184,45 @@ def test_viewers_can_read_an_execution_with_its_steps(
     ]
 
 
+def rerun(client: TestClient, tenant: Tenant, execution_id: str, **kw: Any) -> Any:  # noqa: ANN401
+    headers = kw.get("headers", tenant.headers)
+    return client.post(f"{tenant.base()}/executions/{execution_id}/rerun", headers=headers)
+
+
+def test_rerun_starts_the_same_version_with_the_stored_input_not_the_redacted_view(
+    client: TestClient, alpha: Tenant, dispatcher: FakeDispatcher, build: Builder
+) -> None:
+    secret_input = {"api_key": "sk-live-abcdef0123456789", "notes": "x" * 2000}
+    first = start(client, alpha, input=secret_input).json()
+    assert first["input"] != secret_input  # the read view is redacted and truncated
+    build.version(alpha.org, alpha.workflow, number=2)  # a newer version was saved since
+
+    again = rerun(client, alpha, first["id"])
+
+    assert again.status_code == 201, again.text
+    body = again.json()
+    assert body["id"] != first["id"]
+    assert body["workflow_version_id"] == str(alpha.version)
+    assert body["trigger_type"] == "manual"
+    request = dispatcher.started[-1]
+    assert request.workflow_version_id == alpha.version
+    assert request.trigger_input == secret_input
+
+
+def test_rerun_is_refused_for_viewers_archived_workflows_and_other_organizations(
+    client: TestClient, alpha: Tenant, beta: Tenant, dispatcher: FakeDispatcher
+) -> None:
+    first = start(client, alpha, input={"n": 1}).json()
+    started = len(dispatcher.started)
+
+    assert rerun(client, alpha, first["id"], headers=alpha.viewer_headers).status_code == 403
+    other = client.post(f"{beta.base()}/executions/{first['id']}/rerun", headers=beta.headers)
+    assert other.status_code == 404
+    client.delete(f"{alpha.base()}/workflows/{alpha.workflow}", headers=alpha.headers)
+    assert rerun(client, alpha, first["id"]).status_code == 409
+    assert len(dispatcher.started) == started
+
+
 def test_cancel_asks_temporal_to_cancel_and_returns_accepted(
     client: TestClient, alpha: Tenant, dispatcher: FakeDispatcher
 ) -> None:
