@@ -40,7 +40,7 @@ x-api-environment: &api-environment
   AGENTFLOW_TRUST_FORWARDED_FOR: "true"
   AGENTFLOW_GOOGLE_CLIENT_ID: ${AGENTFLOW_GOOGLE_CLIENT_ID:-}
   AGENTFLOW_GOOGLE_CLIENT_SECRET: ${AGENTFLOW_GOOGLE_CLIENT_SECRET:-}
-  AGENTFLOW_GOOGLE_REDIRECT_URI: ${AGENTFLOW_GOOGLE_REDIRECT_URI:-https://localhost:8443/integrations/gmail/callback}
+  AGENTFLOW_GOOGLE_REDIRECT_URI: ${AGENTFLOW_GOOGLE_REDIRECT_URI:-https://localhost:8443/api/integrations/gmail/callback}
 
 x-api-secrets: &api-secrets
   - source: agentflow_database_url

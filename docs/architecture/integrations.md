@@ -92,7 +92,7 @@ Nothing here was exercised against Google in the automated tests (they use `http
 1. In [Google Cloud Console](https://console.cloud.google.com/) create or pick a project.
 2. **APIs and Services > Library**: enable the **Gmail API**.
 3. **APIs and Services > OAuth consent screen** (Google Auth platform): user type **External**, fill in app name and your email. Add the scope `https://www.googleapis.com/auth/gmail.readonly` (a "restricted" scope). Leave the app in **Testing** and add your Google account under **Test users**. Testing mode needs no Google review but refresh tokens expire after 7 days, so you will have to reconnect weekly.
-4. **Credentials > Create credentials > OAuth client ID**: application type **Web application**. Under **Authorized redirect URIs** add exactly `http://localhost:8000/integrations/gmail/callback`. Copy the client ID and secret.
+4. **Credentials > Create credentials > OAuth client ID**: application type **Web application**. Under **Authorized redirect URIs** add exactly `http://localhost:3000/api/integrations/gmail/callback` (the web app's callback route, which relays to the API; in production `<PUBLIC_ORIGIN>/api/integrations/gmail/callback`). Copy the client ID and secret.
 5. Put real values only in your local `.env` (git-ignored):
 
    ```bash

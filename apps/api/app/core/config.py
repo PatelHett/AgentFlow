@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     encryption_keys: SecretStr | None = None
     google_client_id: str = ""
     google_client_secret: SecretStr | None = None
-    google_redirect_uri: str = "http://localhost:8000/integrations/gmail/callback"
+    google_redirect_uri: str = "http://localhost:3000/api/integrations/gmail/callback"
     oauth_state_ttl_seconds: int = Field(default=600, gt=0)
     # Durable execution (ADR-011): the API is only a Temporal client.
     temporal_address: str = "localhost:7233"
