@@ -10,7 +10,10 @@ async function login(page: Page, email: string) {
 
 test("Templates: clone a built-in Template and open the clone in the editor", async ({ page }) => {
   await login(page, "editor@agentflow.dev");
-  await page.getByRole("link", { name: "Templates" }).click();
+  await page
+    .getByRole("navigation", { name: "Main" })
+    .getByRole("link", { name: "Templates" })
+    .click();
   await expect(page.getByRole("heading", { name: "Templates", level: 1 })).toBeVisible();
   await expect(page.getByText("Unread Message Summary")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Daily Tech News")).toBeVisible();

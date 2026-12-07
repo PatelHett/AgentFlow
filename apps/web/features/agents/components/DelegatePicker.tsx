@@ -35,7 +35,7 @@ export function DelegatePicker({
         Agent&apos;s tool-call and token budget.
       </p>
       {depth === 0 && (
-        <p role="status" className="text-xs text-amber-900">
+        <p role="status" className="text-xs text-amber-900 dark:text-amber-200">
           Delegation depth is 0, so delegates cannot be used: set the depth to 1 or 2, or remove
           them.
         </p>

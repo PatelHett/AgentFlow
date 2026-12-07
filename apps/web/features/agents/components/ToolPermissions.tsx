@@ -46,16 +46,16 @@ export function ToolPermissions({
                 <p className="text-xs text-muted-foreground">{tool.description}</p>
                 <div className="flex flex-wrap gap-2 text-xs">
                   {tool.sensitive ? (
-                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900">
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200">
                       Sensitive: always needs an approval
                     </span>
                   ) : (
-                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-900">
+                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200">
                       Read-only: runs directly
                     </span>
                   )}
                   {!tool.enabled && (
-                    <span className="rounded bg-slate-200 px-1.5 py-0.5 text-slate-800">
+                    <span className="rounded bg-slate-200 px-1.5 py-0.5 text-slate-800 dark:bg-slate-700 dark:text-slate-100">
                       Not granted to this organization
                     </span>
                   )}

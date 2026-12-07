@@ -16,8 +16,8 @@ enforcement, no real email delivery). Re-evaluate for ADR-018 if we need service
 ```bash
 make aws-up        # starts Moto on http://localhost:4566 and creates the standard resources
 make db-up         # (if not running) the Postgres to back up
-make db-backup     # pg_dump -> s3://agentflow-backups/postgres/<timestamp>.dump
-make db-backups    # list backups
+make aws-db-backup     # pg_dump -> s3://agentflow-backups/postgres/<timestamp>.dump
+make aws-db-backups    # list backups
 make aws-down      # stop and delete everything in the emulator
 ```
 

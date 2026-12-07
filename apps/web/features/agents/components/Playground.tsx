@@ -91,7 +91,10 @@ export function Playground({ dirty, disabled, onRun }: PlaygroundProps) {
             </ul>
           )}
           {result.would_have_called.map((attempt, index) => (
-            <p key={`${attempt.tool}-${String(index)}`} className="rounded bg-amber-50 p-2">
+            <p
+              key={`${attempt.tool}-${String(index)}`}
+              className="rounded bg-amber-50 p-2 dark:bg-amber-500/10"
+            >
               Would have called <span className="font-mono">{attempt.tool}</span> with{" "}
               <code>{JSON.stringify(attempt.arguments)}</code>
             </p>

@@ -13,6 +13,7 @@ import {
   Menu,
   Sparkles,
   Upload,
+  Users,
   Workflow,
   X,
   type LucideIcon,
@@ -20,6 +21,7 @@ import {
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
+import { ThemeSwitch } from "@/components/theme-switch";
 import { Wordmark } from "@/components/wordmark";
 import { PendingApprovalsBadge } from "@/features/approvals/PendingApprovalsBadge";
 import { cn } from "@/lib/utils";
@@ -93,6 +95,7 @@ function navGroups(
         { href: "/settings/connections", label: "Gmail connections", icon: Mail },
         { href: "/settings/google-app", label: "Google app", icon: KeyRound },
         { href: "/settings/memory", label: "Memory", icon: Brain },
+        { href: "/settings/members", label: "Members", icon: Users },
       ],
     },
   ];
@@ -191,6 +194,7 @@ export function AppSidebar({ pathname, user, onSignOut }: AppSidebarProps) {
         </nav>
 
         <div className="border-t p-3">
+          <ThemeSwitch className="mb-2" />
           {user && (
             <div className="mb-2 flex items-center gap-3 rounded-md px-2 py-1.5">
               <span

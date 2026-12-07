@@ -78,6 +78,20 @@ describe("RunGraph", () => {
     expect(graph.querySelector(".react-flow__handle.connectable")).toBeNull();
   });
 
+  it("draws the graph in the page's theme", () => {
+    document.documentElement.classList.add("dark");
+    const { container } = render(
+      <RunGraph
+        definition={definition}
+        steps={steps}
+        selectedNodeId={null}
+        onSelectNode={vi.fn()}
+      />,
+    );
+    expect(container.querySelector(".react-flow")).toHaveClass("dark");
+    document.documentElement.classList.remove("dark");
+  });
+
   it("shows a status legend", () => {
     render(
       <RunGraph

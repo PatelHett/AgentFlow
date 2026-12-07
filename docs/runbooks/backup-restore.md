@@ -1,5 +1,7 @@
 # Backup, restore and verification
 
+For plain file backups on a development machine or single host (`make db-backup`, `make db-restore`), see [backup-and-restore.md](backup-and-restore.md).
+
 Backups go to S3-compatible storage. In this project that is **only the local Moto emulator** (`docker-compose.aws.yml`, bucket `agentflow-backups`); the scripts refuse to run unless `AWS_ENDPOINT_URL` points at an emulator or `AGENTFLOW_ALLOW_REAL_AWS=1` is set, so a stale `~/.aws` profile can never be used by accident.
 
 ## What a backup is

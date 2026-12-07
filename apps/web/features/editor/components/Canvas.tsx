@@ -15,6 +15,8 @@ import {
 import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useRef, type DragEvent } from "react";
 
+import { useResolvedTheme } from "@/lib/useTheme";
+
 import { checkConnection } from "../model/connections";
 import type { NodeType, Position } from "../model/catalog";
 import type { EditorState, Viewport } from "../model/editorState";
@@ -52,6 +54,7 @@ const NODE_SIZE = { width: 240, height: 80 };
 function Flow(props: CanvasProps) {
   const { state } = props;
   const { screenToFlowPosition, setCenter, getZoom, getNode } = useReactFlow();
+  const colorMode = useResolvedTheme();
   const wrapper = useRef<HTMLDivElement>(null);
   const { graph } = state.document;
 
@@ -131,6 +134,7 @@ function Flow(props: CanvasProps) {
     <div ref={wrapper} className="relative size-full">
       <ReactFlow<WorkflowFlowNode>
         aria-label="Workflow canvas"
+        forceColorMode={colorMode}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
@@ -175,7 +179,7 @@ function Flow(props: CanvasProps) {
           className="overflow-hidden !rounded-lg !border !shadow-sm"
           nodeBorderRadius={6}
           nodeColor={(node: WorkflowFlowNode) => sectionFor(node.data.node.type).minimap}
-          maskColor="rgb(100 116 139 / 0.12)"
+          maskColor={colorMode === "dark" ? "rgb(2 6 23 / 0.55)" : "rgb(100 116 139 / 0.12)"}
         />
       </ReactFlow>
       {graph.nodes.length === 0 && (

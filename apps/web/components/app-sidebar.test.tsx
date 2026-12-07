@@ -32,12 +32,17 @@ describe("AppSidebar", () => {
       "Gmail connections",
       "Google app",
       "Memory",
+      "Members",
     ]) {
       expect(within(nav).getByRole("link", { name })).toBeInTheDocument();
     }
     expect(within(nav).getByRole("link", { name: "Executions" })).toHaveAttribute(
       "href",
       "/executions/org-1",
+    );
+    expect(within(nav).getByRole("link", { name: "Members" })).toHaveAttribute(
+      "href",
+      "/settings/members",
     );
   });
 
@@ -89,6 +94,11 @@ describe("AppSidebar", () => {
     expect(screen.getByText("Acme")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(onSignOut).toHaveBeenCalledOnce();
+  });
+
+  it("has the theme switch in its footer", () => {
+    renderSidebar("/workflows");
+    expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
   });
 
   it("on narrow screens the menu button opens and closes the navigation", async () => {

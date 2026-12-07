@@ -11,7 +11,12 @@ from app.repositories.scoped import AuditLogRepository, OrgScope
 from app.schemas.organizations import MemberResponse, OrganizationCreate, OrganizationResponse
 from app.services.auth import Principal
 from app.services.authorization import Permission, require
-from app.services.errors import ConflictError, NotFoundError, PermissionDeniedError
+from app.services.errors import (
+    ConflictError,
+    LastOwnerError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 
 
 class OrganizationService:
@@ -63,7 +68,11 @@ class MembershipService:
         require(self._scope, Permission.ORG_READ)
         return [
             MemberResponse(
-                user_id=user.id, email=user.email, display_name=user.display_name, role=m.role
+                user_id=user.id,
+                email=user.email,
+                display_name=user.display_name,
+                role=m.role,
+                joined_at=m.created_at,
             )
             for m, user in self._members.list_with_users()
         ]
@@ -107,4 +116,4 @@ class MembershipService:
             raise PermissionDeniedError("only an owner may change ownership")
         losing_owner = current == Role.OWNER.value and new is not Role.OWNER
         if losing_owner and self._members.count_owners() <= 1:
-            raise ConflictError("an organization must keep at least one owner")
+            raise LastOwnerError

@@ -1,8 +1,10 @@
 @import "tailwindcss";
 
 /*
- * The app has one (light) theme. `dark:` classes apply only under an explicit `.dark` class, never
- * from the OS setting, so a Mac in dark mode no longer gets half-dark panels on a light page.
+ * Light and dark themes. The person picks System, Light or Dark (sidebar footer); the resolved
+ * theme is a `.dark` class on <html>, set before paint by the script in app/layout.tsx. `dark:`
+ * utilities key off that class only, never the OS media query directly, so the page and its
+ * panels always agree.
  */
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -21,6 +23,26 @@
   --border: oklch(0.9 0.01 265);
   --input: oklch(0.85 0.01 265);
   --ring: oklch(0.55 0.15 265);
+  color-scheme: light;
+}
+
+/* Every :root token has a dark counterpart. Text on these surfaces stays at WCAG AA or better. */
+.dark {
+  --background: oklch(0.17 0.015 265);
+  --foreground: oklch(0.96 0.005 265);
+  --card: oklch(0.21 0.018 265);
+  --primary: oklch(0.92 0.02 265);
+  --primary-foreground: oklch(0.21 0.03 265);
+  --muted: oklch(0.25 0.018 265);
+  --muted-foreground: oklch(0.72 0.02 265);
+  --accent: oklch(0.29 0.022 265);
+  --accent-foreground: oklch(0.96 0.005 265);
+  --destructive: oklch(0.7 0.17 25);
+  --destructive-foreground: oklch(0.17 0.015 265);
+  --border: oklch(0.32 0.02 265);
+  --input: oklch(0.38 0.02 265);
+  --ring: oklch(0.68 0.15 265);
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -61,8 +83,8 @@
     background-color: var(--background);
     /* A chevron drawn with two gradients: no image, so a strict CSP cannot block it. */
     background-image:
-      linear-gradient(45deg, transparent 50%, #6b7280 50%),
-      linear-gradient(135deg, #6b7280 50%, transparent 50%);
+      linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%),
+      linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
     background-position:
       calc(100% - 1.15rem) 50%,
       calc(100% - 0.8rem) 50%;
@@ -82,12 +104,26 @@
 }
 
 /*
- * The app has only a light theme, but React Flow's stylesheet follows the OS colour scheme: on a
- * Mac in dark mode the canvas turned near-black. Pin it to light (unlayered, so it wins over the
- * library's layer).
+ * React Flow (editor canvas, run graph) gets its colour mode from the page theme through the
+ * `forceColorMode` prop; these variables tie its chrome to the app's tokens in both themes
+ * (unlayered, so they win over the library's layer).
  */
 .react-flow {
-  color-scheme: light;
-  --lightningcss-light: initial;
-  --lightningcss-dark: ;
+  --xy-background-color: var(--background);
+  --xy-minimap-background-color: var(--card);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--accent);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--foreground);
+  --xy-controls-button-border-color: var(--border);
+  --xy-edge-label-background-color: var(--card);
+  --xy-edge-label-color: var(--foreground);
+  --xy-attribution-background-color: transparent;
+}
+.react-flow.dark {
+  --xy-edge-stroke: oklch(0.62 0.02 265);
+  --xy-edge-stroke-selected: oklch(0.85 0.02 265);
+  --xy-connectionline-stroke: oklch(0.62 0.02 265);
+  --xy-background-pattern-dots-color: oklch(0.4 0.02 265);
+  --xy-minimap-node-background-color: oklch(0.35 0.02 265);
 }

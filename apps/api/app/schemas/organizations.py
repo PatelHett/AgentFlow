@@ -21,6 +21,7 @@ class MemberResponse(BaseModel):
     email: str
     display_name: str
     role: str
+    joined_at: dt.datetime
 
 
 class RoleChange(BaseModel):

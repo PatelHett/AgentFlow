@@ -19,7 +19,7 @@ from app.schemas.organizations import (
 from app.services.auth import Clock, Principal
 from app.services.authorization import Permission, require
 from app.services.errors import (
-    ConflictError,
+    AlreadyMemberError,
     InvalidInvitationError,
     NotFoundError,
     PermissionDeniedError,
@@ -46,7 +46,7 @@ class InvitationService:
         email = body.email.strip().lower()
         now = self._clock()
         if any(user.email.lower() == email for _m, user in self._members.list_with_users()):
-            raise ConflictError("already a member")
+            raise AlreadyMemberError
         # A new invitation supersedes any still-open one for the same address.
         self._invitations.revoke_open_for_email(email, now)
         token = new_opaque_token()

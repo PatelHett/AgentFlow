@@ -25,6 +25,10 @@ test("Agent page: edit the Draft, publish versions, restore one and see the safe
   await expect(page.getByText("Sensitive: always needs an approval").first()).toBeVisible();
   await expect(page.getByText("Read-only: runs directly").first()).toBeVisible();
 
+  // Publishing checks that the model provider resolves (ADR-023). This stack has no real
+  // provider, so the Agent uses the built-in mock test double.
+  await page.getByLabel("Provider").fill("mock");
+
   // Save the Draft.
   const prompt = page.getByRole("textbox", { name: "System prompt" });
   await prompt.fill("Version one prompt.");
@@ -60,7 +64,10 @@ test("Agent page: edit the Draft, publish versions, restore one and see the safe
   await expect(prompt).toHaveValue("Version one prompt.");
   await expect(page.getByRole("list", { name: "Version history" })).toContainText("Version 2");
 
-  // The Playground reports plainly that this local stack has no model configured.
+  // The Playground reports plainly when the chosen provider is not configured (no OpenAI key here).
+  await page.getByLabel("Provider").fill("openai");
+  await page.getByRole("button", { name: "Save Draft" }).click();
+  await expect(page.getByRole("status")).toContainText("All changes saved");
   await page.getByLabel("Test input").fill("hello");
   await page.getByRole("button", { name: "Run Draft" }).click();
   await expect(

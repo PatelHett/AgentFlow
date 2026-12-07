@@ -320,7 +320,7 @@ export const Timeline = forwardRef<TimelineHandle, Props>(function Timeline(
                       step.status === "FAILED"
                         ? "bg-red-600"
                         : step.status === "WAITING_APPROVAL"
-                          ? "border border-dashed border-amber-600 bg-amber-200"
+                          ? "border border-dashed border-amber-600 bg-amber-200 dark:border-amber-400 dark:bg-amber-500/40"
                           : step.status === "RUNNING"
                             ? "bg-blue-600 motion-safe:animate-pulse"
                             : "bg-emerald-600"

@@ -134,7 +134,7 @@ test("a failed Execution: skipped branch, retries, hostile payloads as text, tru
 
   // Escape returns focus to the row.
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("complementary")).toHaveCount(0);
+  await expect(page.getByRole("complementary", { name: /^Step / })).toHaveCount(0);
   await expect(grid.getByRole("row", { name: /^.*fetch/ }).first()).toBeFocused();
 });
 
@@ -166,8 +166,11 @@ test("a waiting Step shows the waiting state and no action buttons", async ({ pa
   await row.click();
   const inspector = page.getByRole("complementary", { name: "Step send_email" });
   await expect(inspector.getByText("Waiting for approval").first()).toBeVisible();
+  // "Run again" (the whole Execution, from its header) is the only run action on the page.
   await expect(
-    page.getByRole("button", { name: /approve|reject|deny|cancel|run|execute/i }),
+    page
+      .getByRole("button", { name: /approve|reject|deny|cancel|run|execute/i })
+      .filter({ hasNotText: "Run again" }),
   ).toHaveCount(0);
 });
 

@@ -30,7 +30,7 @@ test("primary flow: log in, build a workflow, save, reload and it is restored", 
 
   // Drag two nodes from the palette onto the canvas.
   await dragFromPalette(page, /manual trigger/i, 120, 150);
-  await dragFromPalette(page, /http request/i, 480, 150);
+  await dragFromPalette(page, /http request/i, 640, 150);
   await expect(page.locator(".react-flow__node")).toHaveCount(2);
   await expect(page.getByRole("status")).toContainText("Unsaved changes");
 
@@ -65,7 +65,7 @@ test("primary flow: log in, build a workflow, save, reload and it is restored", 
   await expect(page.getByRole("combobox", { name: "Method" })).toHaveValue("POST");
 });
 
-test("Test stays disabled and nothing is executed from the editor", async ({ page }) => {
+test("Test stays disabled until the workflow is saved", async ({ page }) => {
   await login(page, "editor@agentflow.dev");
   await page.getByLabel("New workflow name").fill(`No exec ${String(Date.now())}`);
   await page.getByRole("button", { name: "Create workflow" }).click();
@@ -73,7 +73,9 @@ test("Test stays disabled and nothing is executed from the editor", async ({ pag
   const test_ = page.getByRole("button", { name: "Test" });
   await expect(test_).toHaveAttribute("aria-disabled", "true");
   await test_.hover();
-  await expect(page.getByRole("tooltip")).toContainText("execution API");
+  await expect(page.getByRole("tooltip")).toContainText(
+    "Save the workflow first: Test runs the latest saved version.",
+  );
 });
 
 test("an unauthenticated visitor is sent to the login screen", async ({ page, context }) => {
