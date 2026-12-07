@@ -13,7 +13,7 @@ import {
   type NodeChangeset,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useEffect, useMemo, useRef, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import { useResolvedTheme } from "@/lib/useTheme";
 
@@ -51,6 +51,41 @@ export interface CanvasProps {
 /** Approximate size of a node card, to centre a node added from the empty-canvas guide. */
 const NODE_SIZE = { width: 240, height: 80 };
 
+interface Size {
+  width: number;
+  height: number;
+}
+
+/**
+ * The React Flow nodes for the workflow graph. Each node keeps its measured size and drag state
+ * across rebuilds (the graph is rebuilt on every drag step), and starts with a known size, so a
+ * node is drawn at once and never disappears while it is being moved.
+ */
+export function toFlowNodes(
+  graph: EditorState["document"]["graph"],
+  view: {
+    selectedNodeId: string | null;
+    issueCounts: Record<string, number>;
+    sizes: Record<string, Size>;
+    dragging: ReadonlySet<string>;
+  },
+): WorkflowFlowNode[] {
+  return graph.nodes.map((node) => {
+    const size = view.sizes[node.id];
+    return {
+      id: node.id,
+      type: "workflow",
+      position: node.metadata.position,
+      selected: node.id === view.selectedNodeId,
+      dragging: view.dragging.has(node.id),
+      initialWidth: NODE_SIZE.width,
+      initialHeight: NODE_SIZE.height,
+      ...(size ? { measured: size } : {}),
+      data: { node, issueCount: view.issueCounts[node.id] ?? 0 },
+    };
+  });
+}
+
 function Flow(props: CanvasProps) {
   const { state } = props;
   const { screenToFlowPosition, setCenter, getZoom, getNode } = useReactFlow();
@@ -72,16 +107,19 @@ function Flow(props: CanvasProps) {
   }, [focus, setCenter, getZoom, getNode]);
   const { selectedNodeId, selectedEdgeId } = state.view;
 
+  // Measured sizes and the nodes being dragged survive each rebuild of the node list: without
+  // them React Flow treats every drag step as a new, unmeasured node and hides it until measured.
+  const [sizes, setSizes] = useState<Record<string, Size>>({});
+  const [dragging, setDragging] = useState<ReadonlySet<string>>(() => new Set());
   const nodes = useMemo<WorkflowFlowNode[]>(
     () =>
-      graph.nodes.map((node) => ({
-        id: node.id,
-        type: "workflow",
-        position: node.metadata.position,
-        selected: node.id === selectedNodeId,
-        data: { node, issueCount: props.issueCounts[node.id] ?? 0 },
-      })),
-    [graph.nodes, selectedNodeId, props.issueCounts],
+      toFlowNodes(graph, {
+        selectedNodeId,
+        issueCounts: props.issueCounts,
+        sizes,
+        dragging,
+      }),
+    [graph, selectedNodeId, props.issueCounts, sizes, dragging],
   );
   const edges = useMemo<Edge[]>(
     () =>
@@ -104,9 +142,36 @@ function Flow(props: CanvasProps) {
 
   const onNodesChange = (changes: NodeChangeset<WorkflowFlowNode>) => {
     const moves: Record<string, Position> = {};
+    const measured: Record<string, Size> = {};
+    const drag = new Map<string, boolean>();
     for (const change of changes.toArray()) {
-      if (change.type === "position" && change.position) moves[change.id] = change.position;
-      else if (change.type === "select" && change.selected) props.onSelectNode(change.id);
+      if (change.type === "position") {
+        if (change.position) moves[change.id] = change.position;
+        if (change.dragging !== undefined) drag.set(change.id, change.dragging);
+      } else if (change.type === "dimensions" && change.dimensions) {
+        measured[change.id] = change.dimensions;
+      } else if (change.type === "select" && change.selected) props.onSelectNode(change.id);
+    }
+    if (Object.keys(measured).length > 0) {
+      setSizes((current) => {
+        const changed = Object.entries(measured).some(([id, size]) => {
+          const known: Size | undefined = current[id];
+          return known === undefined || known.width !== size.width || known.height !== size.height;
+        });
+        return changed ? { ...current, ...measured } : current;
+      });
+    }
+    if (drag.size > 0) {
+      setDragging((current) => {
+        const next = new Set(current);
+        for (const [id, on] of drag) {
+          if (on) next.add(id);
+          else next.delete(id);
+        }
+        return next.size === current.size && [...next].every((id) => current.has(id))
+          ? current
+          : next;
+      });
     }
     if (Object.keys(moves).length > 0) props.onPreviewMove(moves);
   };

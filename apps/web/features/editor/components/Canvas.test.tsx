@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubReactFlowDom } from "@/features/executions/components/reactFlowTestDom";
 
 import { createEditorState } from "../model/editorState";
-import { Canvas } from "./Canvas";
+import { Canvas, toFlowNodes } from "./Canvas";
 
 stubReactFlowDom();
 
@@ -38,5 +38,49 @@ describe("Canvas colour mode", () => {
       await Promise.resolve();
     });
     expect(flow()).toHaveClass("dark");
+  });
+});
+
+describe("toFlowNodes (smooth dragging)", () => {
+  const graph = createEditorState({
+    schema_version: "1.0",
+    nodes: [
+      {
+        id: "start",
+        type: "trigger.manual",
+        category: "trigger",
+        config: {},
+        inputs: [],
+        outputs: [{ name: "payload", type: "object", required: true }],
+        metadata: { label: "Start", description: null, position: { x: 10, y: 20 } },
+      },
+    ],
+    edges: [],
+  }).document.graph;
+
+  it("keeps a node's measured size and drag state, so it never blinks out while moving", () => {
+    const [node] = toFlowNodes(graph, {
+      selectedNodeId: null,
+      issueCounts: {},
+      sizes: { start: { width: 240, height: 96 } },
+      dragging: new Set(["start"]),
+    });
+    expect(node?.measured).toEqual({ width: 240, height: 96 });
+    expect(node?.dragging).toBe(true);
+    expect(node?.position).toEqual({ x: 10, y: 20 });
+  });
+
+  it("gives an unmeasured node a known starting size so it is drawn at once", () => {
+    const [node] = toFlowNodes(graph, {
+      selectedNodeId: "start",
+      issueCounts: {},
+      sizes: {},
+      dragging: new Set(),
+    });
+    expect(node?.measured).toBeUndefined();
+    expect(node?.initialWidth).toBeGreaterThan(0);
+    expect(node?.initialHeight).toBeGreaterThan(0);
+    expect(node?.dragging).toBe(false);
+    expect(node?.selected).toBe(true);
   });
 });
